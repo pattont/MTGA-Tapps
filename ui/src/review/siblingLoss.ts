@@ -1,21 +1,24 @@
 import type { GameDetail } from '../api';
+import { replaceOpponentName } from '../share/names';
 import type { ReviewLoss } from './reviewApi';
 
 export function siblingLoss(d: GameDetail): ReviewLoss {
   const { game: g, player: p, opponent: o, draw_quality: q } = d;
+  const clean = (text: string) =>
+    replaceOpponentName(replaceOpponentName(text, o.display_name, 'Opponent'), p.display_name, 'You');
   return {
     game_id: g.game_id,
-    deck: p.deck_name ?? 'Unknown deck',
+    deck: clean(p.deck_name ?? 'Unknown deck'),
     started_at: g.started_at,
     format_label: g.format_label,
     game_number: g.game_number,
     best_of: 3,
-    opponent_deck: o.deck_label ?? null,
+    opponent_deck: o.deck_label ? clean(o.deck_label) : null,
     colors: o.colors ?? '',
     went_first: p.went_first == null ? null : !!p.went_first,
     mulligans: p.mulligans ?? 0,
     total_turns: g.total_turns,
-    outcome_reason: g.outcome_reason ?? '',
+    outcome_reason: clean(g.outcome_reason ?? ''),
     player_life: p.ending_life ?? null,
     opponent_life: o.ending_life ?? null,
     lands_seen: q?.lands_seen ?? null,

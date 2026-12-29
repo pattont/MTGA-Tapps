@@ -193,6 +193,15 @@ export const DEMO_LIVE: LivePayload = {
     },
     match_score: { wins: 1, losses: 0, draws: 0 },
     opponent_seen: DEMO_SEEN,
+    opponent_history: [{
+      game: 1,
+      cards: [
+        { name: 'Duress', type: 'Sorcery', mana_cost: '{B}', mana_value: 1, count: 2 },
+        { name: 'Negate', type: 'Instant', mana_cost: '{1}{U}', mana_value: 2, count: 0 },
+      ],
+    }],
+    opponent_lands: 4,
+    opponent_zones: { library: 47, size: 60, hand: 3, graveyard: 4, graveyard_mv: 6 },
     draw_quality: {
       lands_seen: 5,
       total_cards_seen: 12,

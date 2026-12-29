@@ -1,10 +1,11 @@
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Fragment, useId, useState } from 'react';
 import { COMMANDER_JOIN, commanderList, frontFace, opponentName } from '../commanderNames';
 import { CardLink } from '../components/CardLink';
 import { ColorPips } from '../components/ColorPips';
 import { ReasonChips } from './ReasonChips';
 import { reasonSettingsHash } from './reasonSettings';
-import type { ReviewCount, ReviewData, SideRate, WinSideRate } from './reviewApi';
+import type { ReviewCount, ReviewData, SideRate, WinSideRate, YouSaidRow } from './reviewApi';
 import {
   beforeText,
   deltaOf,
@@ -26,6 +27,8 @@ import {
   type LossFilter,
   type TrackerRow,
 } from './reviewModel';
+
+const REASONS_PER_PAGE = 10;
 
 export interface WhatRepeatsActions {
   /** Pick a reason on a loss (or a win) with a note and none yet. */
@@ -258,7 +261,7 @@ function TopDeck({
       <span className="review-top-opp-sub">
         {gamesWord(top.count, wins)}
         {top.before !== null && before ? `, ${top.before} in ${before}` : ''} ·{' '}
-        <a className="review-link review-link-gold" href={matchupHref(top.opponent_deck)}>
+        <a className="review-link review-link-primary" href={matchupHref(top.opponent_deck)}>
           Open matchup
         </a>
       </span>
@@ -293,6 +296,14 @@ export function WhatRepeats({
   const winSaw = winsSaw(data);
   const rows: TrackerRow[] = winSaw ? winTrackerRows(winSaw) : lossSaw ? trackerRows(lossSaw) : [];
   const said = data.you_said;
+  const [requestedPage, setPage] = useState(0);
+  const [showAll, setShowAll] = useState(false);
+  const pageCount = Math.ceil(said.length / REASONS_PER_PAGE);
+  const page = Math.min(requestedPage, Math.max(0, pageCount - 1));
+  const start = page * REASONS_PER_PAGE;
+  const pages = showAll ? [said] : Array.from({ length: pageCount }, (_, i) =>
+    said.slice(i * REASONS_PER_PAGE, (i + 1) * REASONS_PER_PAGE),
+  );
   const hasBefore = data.period.before !== null;
   const before = beforeText(data.period);
   const empty = nothingPicked(data);
@@ -313,12 +324,38 @@ export function WhatRepeats({
   const weeks = data.weeks.length > 1;
   const rowsClass = weeks ? 'review-rows' : 'review-rows review-rows-one-week';
 
+  function reasonRow(row: YouSaidRow) {
+    const candidate: LossFilter = { kind: 'reason', label: row.label };
+    return (
+      <CountRow
+        key={row.label}
+        data={data}
+        label={row.label}
+        pressed={isPressed(candidate)}
+        row={row}
+        sub={row.hidden ? 'hidden' : row.own ? 'your own' : undefined}
+        top={saidTop}
+        onClick={() => toggle(candidate)}
+      />
+    );
+  }
+
   return (
     <div className="review-repeats">
       <div className="review-source review-said">
         <div className="review-source-head">
           <h4>You said</h4>
           <span>{data.with_reason ? `${gamesWord(data.with_reason, wins)} with a reason` : 'reasons you pick'}</span>
+          {data.ready && !empty && pageCount > 1 ? (
+            <button
+              aria-expanded={showAll}
+              className="review-link-button review-reasons-expand"
+              type="button"
+              onClick={() => setShowAll(!showAll)}
+            >
+              {showAll ? `Show ${REASONS_PER_PAGE} per page` : `Show all ${said.length}`}
+            </button>
+          ) : null}
         </div>
         {!data.ready ? (
           <p className="review-plain">Reasons arrive after one tracker restart.</p>
@@ -327,21 +364,29 @@ export function WhatRepeats({
         ) : (
           <div className={rowsClass}>
             <ColumnHeads first="Reason" hasBefore={hasBefore} weeks={weeks} wins={wins} />
-            {said.map((row) => {
-              const candidate: LossFilter = { kind: 'reason', label: row.label };
-              return (
-                <CountRow
-                  key={row.label}
-                  data={data}
-                  label={row.label}
-                  pressed={isPressed(candidate)}
-                  row={row}
-                  sub={row.hidden ? 'hidden' : row.own ? 'your own' : undefined}
-                  top={saidTop}
-                  onClick={() => toggle(candidate)}
-                />
-              );
-            })}
+            <div className="review-reason-pages">
+              {pages.map((items, index) => {
+                const off = !showAll && index !== page;
+                return (
+                  <div className="review-reason-page" key={index} inert={off} aria-hidden={off}>
+                    {items.map(reasonRow)}
+                  </div>
+                );
+              })}
+            </div>
+            {!showAll && pageCount > 1 ? (
+              <nav className="review-reason-pager" aria-label="Review reasons">
+                <button className="review-button" type="button" aria-label="Previous reasons" disabled={!page} onClick={() => setPage(page - 1)}>
+                  <ChevronLeft aria-hidden="true" />
+                </button>
+                <span aria-live="polite" aria-atomic="true">
+                  {start + 1}–{Math.min(start + REASONS_PER_PAGE, said.length)} of {said.length}
+                </span>
+                <button className="review-button" type="button" aria-label="Next reasons" disabled={page === pageCount - 1} onClick={() => setPage(page + 1)}>
+                  <ChevronRight aria-hidden="true" />
+                </button>
+              </nav>
+            ) : null}
           </div>
         )}
         {data.ready ? (

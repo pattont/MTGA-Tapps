@@ -3,7 +3,7 @@
 Until migration 51 the game page had a Tags line beside the reason chips
 (``game_annotations.tags``, comma-joined). The chips do what tags were for
 and are counted, so the line is gone and ``convert`` turns every tag a player
-wrote into a reason. It runs inside the migration, and again after a backup
+wrote into a reason. It runs inside migration 54, and again after a backup
 merge (an older backup's games still carry tags).
 
 For each game with tags, on its side (a loss or a win):
@@ -11,13 +11,12 @@ For each game with tags, on its side (a loss or a win):
 - A tag that is a reason of that side (by ``review_store.fold``: a built-in
   reason under the name the player gave it, one of the player's own, or a
   name a rename rule leads from) gives the game that reason.
-- Every other tag becomes an own reason, grouped by ``fold`` over all games:
+- Every other tag becomes an own reason, grouped by ``fold`` on that side:
   named by the spelling on the most games (the oldest on a tie), marked
   ``origin = 'tags'``, and on each side shown when ``SHOWN_MIN_GAMES`` games
   of that side have it, off under that (still on its games and counted).
 - What cannot be a reason goes into the game's note as a last line
-  ``Tags: a, b``: a tag on a draw or an unfinished game, one naming the other
-  side's built-in reason or a best-of-three reason on a best-of-one game,
+  ``Tags: a, b``: a tag on a draw or an unfinished game, a best-of-three reason on a best-of-one game,
   one over 30 characters, and the groups past the own-reason cap (the groups
   on the most games become reasons first).
 
@@ -62,11 +61,10 @@ def _can_be_label(tag: str) -> bool:
 
 
 def ready(conn: sqlite3.Connection) -> bool:
-    """True when this database can convert: the review tables, migration 51's
-    edits and the ``tags_moved_at`` column."""
+    """Conversion needs the independent lists and ``tags_moved_at``."""
     return (
         review_store.tables_ready(conn)
-        and review_store.edits_ready(conn)
+        and review_store.independent(conn)
         and review_store.TAGS_MOVED_COLUMN in review_store._table_columns(conn, "game_annotations")
     )
 
@@ -95,32 +93,32 @@ def convert(conn: sqlite3.Connection) -> Dict[str, int]:
     ).fetchall()
     if not rows:
         return stats
-    rules = review_edits.renames(conn)
+    rules = {side: review_edits.renames(conn, side) for side in SIDES}
     by_side: Dict[str, Dict[str, review_store.Reason]] = {LOSS: {}, WIN: {}}
-    for reason in review_store.catalog(conn):
-        for side in reason.sides:
+    reserved = set()
+    for reason in review_store.catalog(conn, include_deleted=True):
+        side = reason.side
+        if reason.builtin:
+            reserved.add((side, fold(reason.builtin)))
+            reserved.add((side, fold(reason.label)))
+        if not reason.deleted:
             by_side[side][fold(reason.label)] = reason
             if reason.builtin:
                 by_side[side].setdefault(fold(reason.builtin), reason)
-    # Names no own reason may take: a built-in reason's, whatever its side or state.
-    reserved = set(review_store._BUILTIN_BY_FOLD)
-    for reason in review_store.catalog(conn, include_deleted=True):
-        if reason.builtin:
-            reserved.add(fold(reason.label))
 
     def on_list(tag: str, side: str, best_of: int) -> Optional[str]:
         """The reason of ``side`` a tag names, when this game can take it."""
         key = fold(tag)
         reason = by_side[side].get(key)
-        if reason is None and rules.get(key):
-            reason = by_side[side].get(fold(rules[key]))
+        if reason is None and rules[side].get(key):
+            reason = by_side[side].get(fold(rules[side][key]))
         if reason is None or (reason.bo3_only and best_of < 3):
             return None
         return reason.label
 
     # First pass: what each tag is. A tag that is no reason yet waits in its group.
     games: List[Dict[str, Any]] = []
-    groups: Dict[str, Dict[str, Any]] = {}
+    groups: Dict[Tuple[str, str], Dict[str, Any]] = {}
     for game_id, tags, note, outcome, best_of, noted_at in rows:
         side = review_store.SIDE_OF_OUTCOME.get(str(outcome))
         game = {
@@ -140,41 +138,34 @@ def convert(conn: sqlite3.Connection) -> Dict[str, int]:
             if label:
                 game["reasons"].append(label)
                 stats["matched"] += 1
-            elif key in reserved or not _can_be_label(tag):
+            elif (side, key) in reserved or key in rules[side] or not _can_be_label(tag):
                 game["leftover"].append(tag)
             else:
-                group = groups.setdefault(key, {"spellings": {}, LOSS: 0, WIN: 0})
+                group = groups.setdefault((side, key), {"spellings": {}, "count": 0})
                 group["spellings"][tag] = group["spellings"].get(tag, 0) + 1
-                group[side] += 1
-                game["waiting"].append((key, tag))
+                group["count"] += 1
+                game["waiting"].append(((side, key), tag))
         games.append(game)
     # The groups on the most games become reasons, up to the cap.
-    room = max(
-        0,
-        review_store.MAX_OWN_REASONS
-        - conn.execute(f"SELECT COUNT(*) FROM {review_store.OWN_TABLE}").fetchone()[0],
-    )
-    ranked = sorted(groups, key=lambda key: -(groups[key][LOSS] + groups[key][WIN]))
-    made: Dict[str, str] = {}
+    used = dict(conn.execute("SELECT side, COUNT(*) FROM review_reasons GROUP BY side"))
+    made: Dict[Tuple[str, str], str] = {}
     now = review_store._now()
-    for key in ranked[:room]:
-        group = groups[key]
-        # Python's sort is stable and dicts keep insertion order: the oldest wins a tie.
-        label = max(group["spellings"], key=lambda spelling: group["spellings"][spelling])
-        hidden = {side: group[side] < SHOWN_MIN_GAMES for side in SIDES}
-        added = conn.execute(
-            f"INSERT OR IGNORE INTO {review_store.OWN_TABLE} (label, hidden, created_at, "
-            f"{review_store.SIDE_COLUMN}, hidden_loss, hidden_win, origin) "
-            "VALUES (?, 0, ?, ?, ?, ?, ?)",
-            (label, now, LOSS, int(hidden[LOSS]), int(hidden[WIN]), review_store.ORIGIN_TAGS),
-        ).rowcount
-        if not added:
+    for key in sorted(groups, key=lambda key: -groups[key]["count"]):
+        side = key[0]
+        if used.get(side, 0) >= review_store.MAX_OWN_REASONS:
             continue
-        review_edits._sync_legacy(conn, label)
-        review_edits._drop_rule(conn, label)
+        group = groups[key]
+        # Dict insertion order breaks spelling ties in favor of the oldest.
+        label = max(group["spellings"], key=lambda spelling: group["spellings"][spelling])
+        hidden = group["count"] < SHOWN_MIN_GAMES
+        conn.execute(
+            "INSERT INTO review_reasons (side,label,hidden,created_at,origin) VALUES (?,?,?,?,?)",
+            (side, label, int(hidden), now, review_store.ORIGIN_TAGS),
+        )
+        used[side] = used.get(side, 0) + 1
         made[key] = label
         stats["reasons"] += 1
-        stats["shown"] += not (hidden[LOSS] and hidden[WIN])
+        stats["shown"] += not hidden
     # Second pass: the reasons onto the games, the rest into the notes.
     for game in games:
         stats["games"] += 1

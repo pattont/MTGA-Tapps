@@ -30,7 +30,7 @@ describe('deck report model', () => {
       ['Ranked', '25–18', '58.1%'],
       ['On the play', '9–9', '50%'],
       ['On the draw', '18–10', '64.3%'],
-      ['Mana', '2 · 1', 'Flood · screw games'],
+      ['Mana', { flood: 2, screw: 1 }, 'Flood · screw games'],
       ['Game length', '13.2', 'turns on average'],
     ]);
   });

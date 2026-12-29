@@ -6,12 +6,54 @@
  * `components/LiveTodayPanel.tsx` draws the box.
  */
 
-import type { LiveDeckScore, LivePayload, LiveScore } from './api';
+import type { LiveDeckScore, LiveGameRow, LivePayload, LiveScore } from './api';
 import { streak, todayGames, todayRecord } from './stream/liveView';
 
 export { todayGames };
 
 export const NO_GAMES_TEXT = 'No finished games yet today — go queue up!';
+
+interface TodayGroup {
+  matchId: string | null;
+  games: LiveGameRow[];
+}
+
+/** Keep the rail newest first, including the individual games within each match. */
+export function groupTodayGames(games: LiveGameRow[]): TodayGroup[] {
+  const groups: TodayGroup[] = [];
+  const matches = new Map<string, TodayGroup>();
+  for (const game of games) {
+    // A running older tracker embeds its session-scoped match ID in the game ID.
+    const matchId = game.best_of === 3
+      ? game.match_id ?? /^(.+:match:\d+):game:\d+$/.exec(game.id)?.[1]
+      : null;
+    if (!matchId) {
+      groups.push({ matchId: null, games: [game] });
+      continue;
+    }
+    let group = matches.get(matchId);
+    if (!group) {
+      group = { matchId, games: [] };
+      matches.set(matchId, group);
+      groups.push(group);
+    }
+    group.games.push(game);
+  }
+  return groups;
+}
+
+/** A lead alone doesn't settle a match. A concession can override the game score. */
+export function todayMatchResult(games: LiveGameRow[]) {
+  const latest = games[0];
+  const wins = latest.match_wins ?? games.filter(game => game.outcome === 'win').length;
+  const losses = latest.match_losses ?? games.filter(game => game.outcome === 'loss').length;
+  const score = `${wins}–${losses}`;
+  const byGames = wins >= 2 && wins > losses ? 'win' : losses >= 2 && losses > wins ? 'loss' : null;
+  const outcome = latest.match_result ?? byGames;
+  const label = outcome === 'win' ? 'Won' : outcome === 'loss' ? 'Lost' : 'Draw';
+  if (!outcome) return { outcome, text: `Game score ${score}` };
+  return { outcome, text: outcome === byGames ? `${label} ${score}` : `Match ${label.toLowerCase()}` };
+}
 
 export interface TodayView {
   wins: number;

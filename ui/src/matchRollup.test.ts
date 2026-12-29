@@ -50,6 +50,15 @@ describe('the Bo3 rollup', () => {
     expect(grouped[1]).toBe(rows[1]);
   });
 
+  it('only uses the recorded Game 1 for match turn order, even when the view starts later', () => {
+    const later = game('g2', { match_id: 'm', best_of: 3, game_number: 2, went_first: 0 });
+    const first = game('g1', { match_id: 'm', best_of: 3, game_number: 1, went_first: 1 });
+    expect(groupRecentGames([later, first])[0].went_first).toBe(1);
+    expect(groupRecentGames([later])[0].went_first).toBeNull();
+    expect(groupRecentGames([later, { ...first, went_first: null }])[0].went_first).toBeNull();
+    expect(later.went_first).toBe(0);
+  });
+
   it('keeps a Bo3 with one game in view a match row, so its result is the match\'s', () => {
     const grouped = groupRecentGames([
       game('g1', { match_id: 'm1', best_of: 3, game_number: 1, outcome: 'win', match_wins: 1, match_losses: 0, match_result: 'loss' }),

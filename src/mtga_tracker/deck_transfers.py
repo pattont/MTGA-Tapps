@@ -69,6 +69,8 @@ def add_import(
     progress=None,
     card_type=None,
     aliases=None,
+    *,
+    load_aliases=None,
 ):
     """Prepare text with Arena's parser, reject dropped cards, then use journaled restore.
 
@@ -91,6 +93,10 @@ def add_import(
         raise dm.DeckManagerError("Reconcile the interrupted transfer before adding another deck.")
     if report.get("deck_screen_open") is not True or report.get("limit_reached") is not False:
         raise dm.DeckManagerError("Open Arena on Decks outside a match with a free deck slot.")
+    saved_id = selection.get("saved_deck_id")
+    if saved_id:
+        # Refuse before preparing or promoting a draft over an existing backup.
+        _check_absent(conn, bridge.account_key, saved_id, roster_ids(report))
     expected = dm.parse_import(selection["text"], selection["name"], selection["format_name"])
     if selection.get("rename_if_taken"):
         taken = [deck.get("name", "") for deck in report.get("decks", [])]
@@ -111,22 +117,25 @@ def add_import(
     if actual["name"] != expected["name"] or archive["source_snapshot"]["arena_id"] != source_id:
         raise dm.DeckManagerError("Arena returned a different prepared deck. No deck was created.")
 
-    def quantities(cards):
-        return _quantities(cards, aliases)
+    def compare(left, right):
+        nonlocal aliases
+        counts = _quantities(left, aliases), _quantities(right, aliases)
+        if counts[0] != counts[1] and aliases is None and load_aliases:
+            aliases = load_aliases()
+            counts = _quantities(left, aliases), _quantities(right, aliases)
+        return counts
 
-    wanted, returned = quantities(expected["cards"]), quantities(actual["cards"])
+    wanted, returned = compare(expected["cards"], actual["cards"])
     if wanted != returned:
         raise dm.DeckManagerError(
             "Arena’s importer changed the card list, possibly because cards are missing. "
             "No deck was created. Use Arena’s text import to review missing cards. "
             + _import_differences(expected["cards"], actual["cards"], wanted, returned, aliases)
         )
-    saved_id = selection.get("saved_deck_id")
     if saved_id:
         previous = dm.deck_detail(conn, saved_id)
-        if previous["trashed_at"] or quantities(previous["deck"]["cards"]) != quantities(
-            expected["cards"]
-        ):
+        old, new = compare(previous["deck"]["cards"], expected["cards"])
+        if previous["trashed_at"] or old != new:
             raise dm.DeckManagerError("The saved deck changed. Refresh before adding it to Arena.")
         if previous["account_key"] not in (None, bridge.account_key):
             raise dm.DeckManagerError("This saved deck belongs to another Arena account.")
@@ -151,8 +160,9 @@ def add_import(
 def journal_phase(conn, transfer_id, phase, error=None):
     with conn:
         conn.execute(
-            "UPDATE managed_deck_transfers SET phase=?, error=?, updated_at=? WHERE id=?",
-            (phase, error, dm.now(), transfer_id),
+            "UPDATE managed_deck_transfers SET phase=?, error=?, updated_at=?,"
+            " recovery_archive_json=CASE WHEN ? THEN NULL ELSE recovery_archive_json END WHERE id=?",
+            (phase, error, dm.now(), phase in TERMINAL, transfer_id),
         )
 
 
@@ -182,6 +192,46 @@ def roster_ids(report, fresh=True):
     if len(ids) != len(set(ids)) or any(d.get("is_net_deck") is not False for d in decks):
         raise dm.DeckManagerError("Invalid Arena roster.")
     return ids
+
+
+def changed_decks(conn, account, report):
+    """Skip only a matching current, active native backup for this account.
+
+    A missing edit timestamp cannot prove equality. Compare the complete snapshots,
+    so changes to styles, piles or even a favorite are covered as well.
+    """
+    from .dashboard import _in_chunks
+
+    ids = roster_ids(report)
+    live = {deck["arena_id"]: deck for deck in report["decks"]}
+    unchanged = set()
+    for marks, chunk in _in_chunks(ids):
+        rows = conn.execute(
+            f"""SELECT b.arena_deck_id, r.payload_json
+                FROM managed_deck_bindings b JOIN managed_decks d ON d.id=b.deck_id
+                JOIN managed_deck_revisions r ON r.id=d.current_revision_id
+                WHERE b.account_key=? AND b.arena_deck_id IN ({marks})
+                  AND d.trashed_at IS NULL AND r.source='arena_native'""",
+            (account, *chunk),
+        )
+        for arena_id, payload in rows:
+            if _matching_backup(payload, live[arena_id], account):
+                unchanged.add(arena_id)
+    return [identity for identity in ids if identity not in unchanged]
+
+
+def _matching_backup(payload, snapshot, account):
+    try:
+        saved = json.loads(payload)
+        archive = na.revision_archive(saved)
+        return (
+            saved["metadata"].get("native_account_key") == account
+            and not na.import_draft(saved)
+            and na.equivalent(snapshot, archive["source_snapshot"])
+        )
+    except (ValueError, KeyError, TypeError, AttributeError):
+        # An unreadable or edited revision is never evidence of a safe backup.
+        return False
 
 
 def check_remaining(before, after, removed=None):
@@ -230,7 +280,7 @@ def created_matches(saved, actual, archive, arena_id):
     return na.equivalent(actual, archive["source_snapshot"], restored_id=arena_id)
 
 
-def save_arena_copy(conn, bridge, saved, arena_id, resolve_name):
+def save_arena_copy(conn, bridge, saved, arena_id, resolve_name, *, verified=None):
     """Save Arena's stored copy of a created deck as the backup's newest revision.
 
     Later moves compare snapshots exactly, so the backup must hold what Arena
@@ -239,6 +289,10 @@ def save_arena_copy(conn, bridge, saved, arena_id, resolve_name):
     archives = bridge.archive([arena_id])
     if len(archives) != 1 or archives[0]["source_snapshot"]["arena_id"] != arena_id:
         raise dm.DeckManagerError("Arena returned a different backup identity.")
+    if verified is not None and not na.equivalent(archives[0]["source_snapshot"], verified):
+        raise dm.DeckManagerError(
+            "The deck changed during the final backup. Reconcile before continuing."
+        )
     metadata = saved["deck"].get("metadata", {})
     persist_archive(
         conn,
@@ -262,46 +316,81 @@ def set_presence(conn, account, arena_id, deck_id, presence):
         )
 
 
-def begin(conn, transfer_id, account, saved, arena_id, action, baseline):
+def _check_backup(conn, saved, action):
+    locked = conn.execute("UPDATE managed_decks SET id=id WHERE id=?", (saved["id"],))
+    if (
+        not locked.rowcount
+        or not conn.execute(
+            "SELECT 1 FROM managed_deck_revisions WHERE id=? AND deck_id=?",
+            (saved["revision_id"], saved["id"]),
+        ).fetchone()
+    ):
+        raise dm.DeckManagerError(
+            "The local backup changed before transfer. No Arena request was made."
+        )
+    if (
+        action == "restore"
+        and conn.execute(
+            "SELECT trashed_at FROM managed_decks WHERE id=?", (saved["id"],)
+        ).fetchone()[0]
+    ):
+        raise dm.DeckManagerError("The backup was moved to Trash before transfer.")
+
+
+def begin(conn, transfer_id, account, saved, arena_id, action, baseline, recovery=None):
+    """For deletion without a library copy, the journal owns the archive until verified."""
     conn.execute("PRAGMA synchronous=FULL")
     with conn:
-        locked = conn.execute("UPDATE managed_decks SET id=id WHERE id=?", (saved["id"],))
-        if (
-            not locked.rowcount
-            or not conn.execute(
-                "SELECT 1 FROM managed_deck_revisions WHERE id=? AND deck_id=?",
-                (saved["revision_id"], saved["id"]),
-            ).fetchone()
-        ):
-            raise dm.DeckManagerError(
-                "The local backup changed before transfer. No Arena request was made."
-            )
-        if (
-            action == "restore"
-            and conn.execute(
-                "SELECT trashed_at FROM managed_decks WHERE id=?", (saved["id"],)
-            ).fetchone()[0]
-        ):
-            raise dm.DeckManagerError("The backup was moved to Trash before transfer.")
+        if recovery is None:
+            _check_backup(conn, saved, action)
         conn.execute(
             """INSERT INTO managed_deck_transfers
-                     (id,account_key,deck_id,revision_id,arena_deck_id,action,phase,baseline_ids_json,created_at,updated_at)
-                     VALUES(?,?,?,?,?,?,'prepared',?,?,?)""",
+                     (id,account_key,deck_id,revision_id,arena_deck_id,action,phase,baseline_ids_json,created_at,updated_at,recovery_archive_json)
+                     VALUES(?,?,?,?,?,?,'prepared',?,?,?,?)""",
             (
                 transfer_id,
                 account,
-                saved["id"],
-                saved["revision_id"],
+                saved["id"] if saved else "",
+                saved["revision_id"] if saved else "",
                 arena_id,
                 action,
                 dm.encoded(baseline),
                 dm.now(),
                 dm.now(),
+                dm.encoded(recovery) if recovery is not None else None,
             ),
         )
+    if recovery is not None:
+        stored = conn.execute(
+            "SELECT recovery_archive_json FROM managed_deck_transfers WHERE id=?", (transfer_id,)
+        ).fetchone()
+        if not stored or stored[0] != dm.encoded(recovery):
+            journal_phase(conn, transfer_id, "cancelled")
+            raise dm.DeckManagerError("Could not verify recovery data. No Arena request was made.")
 
 
-def transfer(conn, bridge, action, selection, request_id, report, resolve_name=None, progress=None):
+def _check_absent(conn, account, deck_id, baseline, source_id=None):
+    bindings = conn.execute(
+        "SELECT arena_deck_id FROM managed_deck_bindings WHERE account_key=? AND deck_id=?",
+        (account, deck_id),
+    )
+    ids = set(baseline)
+    if source_id in ids or any(row[0] in ids for row in bindings):
+        raise dm.DeckManagerError("This deck is already in Arena. Refresh before restoring.")
+
+
+def transfer(
+    conn,
+    bridge,
+    action,
+    selection,
+    request_id,
+    report,
+    resolve_name=None,
+    progress=None,
+    *,
+    reviewed_snapshot=None,
+):
     """One deck at a time. Persist write intent before calling Arena exactly once."""
     notify = progress or (lambda _step, _detail: None)
     account = bridge.account_key
@@ -331,6 +420,11 @@ def transfer(conn, bridge, action, selection, request_id, report, resolve_name=N
         raise dm.DeckManagerError(
             "Arena isn’t on its Decks screen. Go to Decks in Arena, outside a match, then try again."
         )
+    deleting = action == "delete_arena"
+    if deleting:
+        if reviewed_snapshot is None:
+            raise dm.DeckManagerError("Review the Arena decks before deleting them.")
+        action = "store"  # Same removal journal and verification, no library entry.
     if action == "store":
         arena_id = str(uuid.UUID(selection["id"]))
         if arena_id not in baseline:
@@ -339,20 +433,23 @@ def transfer(conn, bridge, action, selection, request_id, report, resolve_name=N
         if len(archives) != 1 or archives[0]["source_snapshot"]["arena_id"] != arena_id:
             raise dm.DeckManagerError("Arena returned a different backup identity.")
         archive = na.validate_archive(archives[0])
+        if reviewed_snapshot is not None and not na.equivalent(
+            reviewed_snapshot, archive["source_snapshot"]
+        ):
+            raise dm.DeckManagerError("The Arena deck changed during cleanup. Review it again.")
         # A chosen destination also moves a deck that was backed up earlier.
-        saved = persist_archive(
-            conn,
-            archive,
-            account,
-            resolve_name,
-            collection_id=selection.get("collection_id"),
-            assign_collection="collection_id" in selection,
-        )
-        # Fetch again after disk commit: an external edit must prevent deletion.
-        if not na.equivalent(bridge.fetch(arena_id), archive["source_snapshot"]):
-            raise dm.DeckManagerError(
-                "The Arena deck changed after backup; it has not been removed."
+        saved = (
+            None
+            if deleting
+            else persist_archive(
+                conn,
+                archive,
+                account,
+                resolve_name,
+                collection_id=selection.get("collection_id"),
+                assign_collection="collection_id" in selection,
             )
+        )
     elif action == "restore":
         if report.get("limit_reached") is not False:
             raise dm.DeckManagerError(
@@ -368,14 +465,7 @@ def transfer(conn, bridge, action, selection, request_id, report, resolve_name=N
             saved["account_key"] or saved["deck"].get("metadata", {}).get("native_account_key")
         ) != account:
             raise dm.DeckManagerError("This native backup belongs to another Arena account.")
-        bindings = conn.execute(
-            "SELECT arena_deck_id FROM managed_deck_bindings WHERE account_key=? AND deck_id=?",
-            (account, saved["id"]),
-        ).fetchall()
-        if archive["source_snapshot"]["arena_id"] in baseline or any(
-            r[0] in baseline for r in bindings
-        ):
-            raise dm.DeckManagerError("This deck is already in Arena. Refresh before restoring.")
+        _check_absent(conn, account, saved["id"], baseline, archive["source_snapshot"]["arena_id"])
         arena_id = str(uuid.uuid5(uuid.UUID(transfer_id), "arena-deck"))
         if arena_id in baseline:
             raise dm.DeckManagerError(
@@ -383,10 +473,25 @@ def transfer(conn, bridge, action, selection, request_id, report, resolve_name=N
             )
     else:
         raise dm.DeckManagerError("Unknown native transfer.")
-    begin(conn, transfer_id, account, saved, arena_id, action, baseline)
+    begin(
+        conn,
+        transfer_id,
+        account,
+        saved,
+        arena_id,
+        action,
+        baseline,
+        recovery=archive if deleting else None,
+    )
     dispatched = False
     try:
-        if action == "restore":
+        if action == "store":
+            # Fetch again after disk commit: an external edit must prevent deletion.
+            if not na.equivalent(bridge.fetch(arena_id), archive["source_snapshot"]):
+                raise dm.DeckManagerError(
+                    "The Arena deck changed after backup; it has not been removed."
+                )
+        else:
             notify(0, "Rebuilding the saved deck in Arena…")
             bridge.prepare_create(archive, arena_id)
         notify(
@@ -402,14 +507,15 @@ def transfer(conn, bridge, action, selection, request_id, report, resolve_name=N
         if action == "store":
             bridge.remove(archive["source_snapshot"])
         else:
-            actual = bridge.create_prepared(arena_id)
+            actual, after = bridge.create_prepared(arena_id)
             if not created_matches(saved, actual, archive, arena_id):
                 raise dm.DeckManagerError(
                     "Arena’s restored deck differs from the backup. It was retained for review."
                 )
         notify(2, "Checking Arena’s refreshed deck list…")
         journal_phase(conn, transfer_id, "verifying")
-        after = bridge.roster()
+        if action == "store":
+            after = bridge.roster()
         ids = roster_ids(after)
         if action == "store":
             if arena_id in ids:
@@ -417,19 +523,18 @@ def transfer(conn, bridge, action, selection, request_id, report, resolve_name=N
             check_remaining(baseline, after, arena_id)
             presence = "absent"
         else:
-            if arena_id not in ids or not created_matches(
-                saved, bridge.fetch(arena_id), archive, arena_id
-            ):
+            verified = bridge.fetch(arena_id) if arena_id in ids else None
+            if not verified or not created_matches(saved, verified, archive, arena_id):
                 raise dm.DeckManagerError(
                     "The restored deck could not be verified. Reconcile before continuing."
                 )
             check_remaining(baseline, after)
             if na.import_draft(saved["deck"]):
-                save_arena_copy(conn, bridge, saved, arena_id, resolve_name)
+                save_arena_copy(conn, bridge, saved, arena_id, resolve_name, verified=verified)
             presence = "present"
-        set_presence(conn, account, arena_id, saved["id"], presence)
+        if not deleting:
+            set_presence(conn, account, arena_id, saved["id"], presence)
         journal_phase(conn, transfer_id, "complete")
-        notify(3, "Transfer verified.")
     except Exception:
         journal_phase(
             conn,
@@ -442,7 +547,8 @@ def transfer(conn, bridge, action, selection, request_id, report, resolve_name=N
             ),
         )
         raise
-    if action == "store" and selection.get("trash"):
+    notify(3, "Transfer verified.")
+    if action == "store" and not deleting and selection.get("trash"):
         # Only after Arena confirmed the removal: the verified backup goes to Trash,
         # where it can still be restored.
         stamp = dm.now()
@@ -458,8 +564,12 @@ def reconcile(conn, bridge, report, resolve_name=None):
     """Never writes to Arena: verify committed outcomes or cancel uncommitted ones."""
     ids = roster_ids(report)
     for row in pending(conn, bridge.account_key):
-        saved = dm.deck_detail(conn, row["deck_id"], row["revision_id"])
-        archive = na.validate_archive(saved["deck"].get("metadata", {}).get("native_archive"))
+        recovery = row["recovery_archive_json"]
+        if recovery is not None:
+            archive = na.validate_archive(json.loads(recovery))
+        else:
+            saved = dm.deck_detail(conn, row["deck_id"], row["revision_id"])
+            archive = na.validate_archive(saved["deck"].get("metadata", {}).get("native_archive"))
         arena_id = row["arena_deck_id"]
         baseline = json.loads(row["baseline_ids_json"])
         if row["action"] == "store":
@@ -467,7 +577,9 @@ def reconcile(conn, bridge, report, resolve_name=None):
             if arena_id in ids:
                 # Removal did not commit; preserve both copies, require a new
                 # explicit move rather than ever replaying the old delete.
-                if not na.equivalent(bridge.fetch(arena_id), archive["source_snapshot"]):
+                if recovery is None and not na.equivalent(
+                    bridge.fetch(arena_id), archive["source_snapshot"]
+                ):
                     raise dm.DeckManagerError(
                         "An interrupted deck was edited in Arena. "
                         "Its saved backup remains; review it before continuing."
@@ -497,6 +609,7 @@ def reconcile(conn, bridge, report, resolve_name=None):
                     "Arena has not confirmed the interrupted restore. "
                     "Reconnect after Arena finishes syncing; no creation was retried."
                 )
-        set_presence(conn, bridge.account_key, arena_id, row["deck_id"], presence)
+        if recovery is None:
+            set_presence(conn, bridge.account_key, arena_id, row["deck_id"], presence)
         journal_phase(conn, row["id"], phase)
     return report

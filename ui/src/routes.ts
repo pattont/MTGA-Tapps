@@ -10,7 +10,7 @@ export interface DeckRoute {
 export interface GameRoute {
   id: string;
   returnHash: string;
-  /** A section to open at: the Timeline, or AI Coach and Review (back from a bookmark's replay). */
+  /** Section to scroll to when returning from a replay or following a game link. */
   focusId: GameFocus | null;
   turn?: number;
   /** `?share=1`: the page opens with its Share dialog open. */
@@ -84,7 +84,11 @@ export function deckRouteHashWithFilters(deckName: string, filters: SnapshotFilt
 }
 
 /** Game Detail sections a link can open at (`?focus=`). */
-export type GameFocus = 'game-timeline' | 'game-notes';
+export type GameFocus = 'game-timeline' | 'game-notes' | 'game-life';
+
+function isGameFocus(value: string | null | undefined): value is GameFocus {
+  return value === 'game-timeline' || value === 'game-notes' || value === 'game-life';
+}
 
 export function gameRouteHash(
   gameId: string,
@@ -96,7 +100,7 @@ export function gameRouteHash(
   if (returnHash?.startsWith('#')) {
     params.set('return', returnHash);
   }
-  if (focusId === 'game-timeline' || focusId === 'game-notes') {
+  if (isGameFocus(focusId)) {
     params.set('focus', focusId);
   }
   if (focusId === 'game-timeline' && options.turn) params.set('turn', String(options.turn));
@@ -245,7 +249,7 @@ export function parseGameRoute(hash: string): GameRoute | null {
   const requestedReturnHash = returnParam?.startsWith('#') ? returnParam : '#overview';
   const returnHash = requestedReturnHash === '#draw-quality' ? '#recent-games' : requestedReturnHash;
   const focus = params.get('focus');
-  const focusId: GameFocus | null = focus === 'game-timeline' || focus === 'game-notes' ? focus : null;
+  const focusId = isGameFocus(focus) ? focus : null;
   const turn = Number(params.get('turn'));
   const options = {
     ...(params.get('share') === '1' ? { share: true as const } : {}),
@@ -351,14 +355,19 @@ export function parseLiveRoute(hash: string): boolean {
 
 export function gamesRouteHash(filters: SnapshotFilters = {}): string {
   const params = new URLSearchParams(routeQuery(filters, true));
+  if (filters.queue) params.set('queue', filters.queue);
   for (const [key, value] of Object.entries(filters.search ?? {})) if (value) params.set(key, value);
   const query = params.toString();
   return `#/games${query ? `?${query}` : ''}`;
 }
 
+export const DECK_GAME_MINIMUMS = [5, 10, 20, 50];
+
 /** All Decks (#/decks): every deck with games, with Edit to delete decks. A deck filter shows that deck's row alone. */
 export function decksRouteHash(filters: SnapshotFilters = {}): string {
-  const query = routeQuery(filters, true);
+  const params = new URLSearchParams(routeQuery(filters, true));
+  if (filters.minGames) params.set('minGames', String(filters.minGames));
+  const query = params.toString();
   return `#/decks${query ? `?${query}` : ''}`;
 }
 
@@ -367,7 +376,10 @@ export function parseDecksRoute(hash: string): { filters: SnapshotFilters } | nu
     return null;
   }
   const query = hash.startsWith('#/decks?') ? hash.slice('#/decks?'.length) : '';
-  return { filters: parseFilters(query, true) };
+  const filters = parseFilters(query, true);
+  const minimum = Number(new URLSearchParams(query).get('minGames'));
+  if (DECK_GAME_MINIMUMS.includes(minimum)) filters.minGames = minimum;
+  return { filters };
 }
 
 export const OPPONENTS_ROUTE_HASH = '#/opponents';
@@ -389,7 +401,10 @@ export function parseGamesRoute(hash: string): { filters: SnapshotFilters } | nu
   }
   const query = hash.startsWith('#/games?') ? hash.slice('#/games?'.length) : '';
   const filters = parseFilters(query, true);
-  const search = readSearch(new URLSearchParams(query));
+  const params = new URLSearchParams(query);
+  const queue = params.get('queue');
+  if (queue) filters.queue = queue;
+  const search = readSearch(params);
   if (search) filters.search = search;
   return { filters };
 }
@@ -421,6 +436,7 @@ export interface ReplayRoute {
   exportSpeed?: PlaybackSpeed;
   /** `&anon=1` with `export`: the export dialog starts with Hide opponent's name ticked. */
   exportHide?: true;
+  exportClip?: true;
   /** `&name=<base>` with `export`: the file's base name the Share dialog shows (made safe where it is used). */
   exportName?: string;
 }
@@ -442,6 +458,7 @@ export function replayRouteHash(
     returnHash?: string | null;
     exportSpeed?: PlaybackSpeed | null;
     exportHide?: boolean;
+    exportClip?: boolean;
     exportName?: string | null;
   } = {},
 ): string {
@@ -466,6 +483,7 @@ export function replayRouteHash(
   }
   if (options.exportSpeed && EXPORT_SPEEDS.includes(options.exportSpeed)) {
     params.set('export', String(options.exportSpeed));
+    if (options.exportClip) params.set('clip', '1');
     if (options.exportHide) params.set('anon', '1');
     if (options.exportName) params.set('name', options.exportName);
   }
@@ -510,6 +528,7 @@ export function parseReplayRoute(hash: string): ReplayRoute | null {
   const exportParts = exportSpeed
     ? {
         exportSpeed,
+        ...(params.get('clip') === '1' ? { exportClip: true as const } : {}),
         ...(params.get('anon') === '1' ? { exportHide: true as const } : {}),
         ...(exportName ? { exportName } : {}),
       }

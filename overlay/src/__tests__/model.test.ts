@@ -73,8 +73,8 @@ describe('libraryNotice', () => {
   it('says how many cards left unseen and that counts are ceilings', () => {
     const state = { ...inGameState(), unseen: 24, log_gap: true };
     expect(unseenCount(state)).toBe(24);
-    expect(libraryNotice(state)).toBe("24 cards left your library and Arena's log didn't name them. Counts show the most that can be left.");
-    expect(libraryNotice({ ...state, unseen: 1 })).toContain("1 card left your library and Arena's log didn't name it.");
+    expect(libraryNotice(state)).toBe("24 cards are unaccounted for. ≤3 means up to 3 copies remain.");
+    expect(libraryNotice({ ...state, unseen: 1 })).toContain("1 card is unaccounted for.");
   });
 
   it('warns after a summarized message until the library is listed again', () => {

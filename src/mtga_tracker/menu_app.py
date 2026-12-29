@@ -7,12 +7,10 @@ import os
 import re
 import signal
 import socket
-import sqlite3
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Callable, Optional
-from urllib.parse import quote
 
 from PyQt6.QtCore import (
     QLockFile,
@@ -25,7 +23,6 @@ from PyQt6.QtCore import (
     pyqtSignal,
 )
 from PyQt6.QtGui import (
-    QAction,
     QCloseEvent,
     QColor,
     QCursor,
@@ -50,10 +47,11 @@ from PyQt6.QtWidgets import (
 
 from .app import CallbackTextStream, UnifiedLauncher, _update_flags
 from .overlay_launcher import get_manager as get_overlay_manager
+from .post_game_dialog import PostGamePrompts
 from .updater import UpdateBlocked, UpdateError
 from .updater import get_manager as get_update_manager
 from .paths import DATA_DIR, raise_open_file_limit
-from .tray_menu import tray_menu_origin
+from .tray_menu import newest_finished_game_id, replay_fragment, tray_menu_origin
 from .settings import AppSettings, load_app_settings
 
 
@@ -80,6 +78,8 @@ def _status_dot_icon(color: str) -> QIcon:
     # Keep the real colors on macOS — template masking would strip them.
     icon.setIsMask(False)
     return icon
+
+
 _APP_NAME = "Tapps Tracker"
 _XTERM_BASE_COLORS = (
     "#000000",
@@ -152,6 +152,8 @@ def _set_tray_tooltip(tray: QSystemTrayIcon) -> None:
 
 
 class AppSignals(QObject):
+    review_game = pyqtSignal(object)
+    reopen_review = pyqtSignal(str)
     log_text = pyqtSignal(str)
     status_changed = pyqtSignal(str)
     overlay_changed = pyqtSignal(dict)
@@ -238,42 +240,6 @@ class LiveLogWindow(QMainWindow):
         self.hide()
 
 
-def newest_finished_game_id(db_path: Path) -> Optional[str]:
-    """Id of the most recently finished persisted game, or None.
-
-    One indexed read-only query, run only when the menu item is clicked;
-    any database problem just means "no game" (the caller opens the list).
-    """
-    path = Path(db_path).expanduser()
-    if not path.is_file():
-        return None
-    try:
-        conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
-    except sqlite3.Error:
-        return None
-    try:
-        row = conn.execute(
-            """
-            SELECT id FROM games
-            WHERE ended_at IS NOT NULL
-            ORDER BY ended_at DESC, rowid DESC
-            LIMIT 1
-            """
-        ).fetchone()
-    except sqlite3.Error:
-        return None
-    finally:
-        conn.close()
-    return str(row[0]) if row and row[0] else None
-
-
-def replay_fragment(game_id: Optional[str]) -> str:
-    """Dashboard hash for a game's replay, or the Replay list without one."""
-    if not game_id:
-        return "/#/replay"
-    return f"/#/replay/{quote(game_id, safe='')}"
-
-
 class MenuBarController(QObject):
     """Coordinate the native menu, tracker worker, dashboard, and log window."""
 
@@ -309,9 +275,16 @@ class MenuBarController(QObject):
             log_path=args.log_path,
             output_stream=self.log_stream,
             status_callback=self.signals.status_changed.emit,
+            review_callback=self.signals.review_game.emit,
+            reopen_review_callback=self.signals.reopen_review.emit,
             use_colors=True,
             update_flags=_update_flags(args),
         )
+        self.review_prompts = PostGamePrompts(
+            self.launcher.db_path, self.app_icon, self.open_dashboard
+        )
+        self.signals.review_game.connect(self.review_prompts.game_changed)
+        self.signals.reopen_review.connect(self.review_prompts.reopen)
         self._shutting_down = False
         self._update_state: Optional[str] = None
         self._last_update_status: dict = {}
@@ -321,100 +294,79 @@ class MenuBarController(QObject):
         self.tray = QSystemTrayIcon(self._tray_icon(), self)
         _set_tray_tooltip(self.tray)
         self.menu = QMenu()
-
-        # Status lines. Kept enabled (a disabled item renders at half
-        # opacity on macOS and is hard to read); clicking one does nothing.
-        self.status_action = QAction("Tracker: Starting", self)
-        self.status_action.setIcon(_status_dot_icon(self.STATUS_COLORS["tracker-starting"]))
-        self.menu.addAction(self.status_action)
-        self.overlay_status_action = QAction("Overlay: Stopped", self)
-        self.overlay_status_action.setIcon(_status_dot_icon(self.STATUS_COLORS["tracker-stopped"]))
-        self.menu.addAction(self.overlay_status_action)
-        # In-app update: hidden until an update is available. First actionable
-        # item when shown ("Restart to Update (v0.6.6)").
-        self.update_action = QAction("Restart to Update", self)
-        self.update_action.setVisible(False)
-        self.update_action.triggered.connect(self.update_action_triggered)
-        self.menu.addAction(self.update_action)
+        self._build_menu()
         self.updates = get_update_manager()
         self.updates.add_listener(self.signals.update_changed.emit)
         self.signals.update_changed.connect(self._sync_update_action)
         self.signals.update_exit.connect(self._on_update_exit)
-        self.menu.addSeparator()
-
-        # Order matters (same on macOS and Windows): Live Scoreboard, Replays,
-        # Watch last replay, Dashboard, Deck Finder, Open Data Folder — then
-        # the overlay and tracker sections.
-        self.show_log_action = QAction("Live Scoreboard", self)
-        self.show_log_action.triggered.connect(self.open_live_log)
-        self.menu.addAction(self.show_log_action)
-
-        self.replays_action = QAction("Replays", self)
-        self.replays_action.triggered.connect(self.open_replays)
-        self.menu.addAction(self.replays_action)
-
-        self.last_replay_action = QAction("Watch last replay", self)
-        self.last_replay_action.triggered.connect(self.open_last_replay)
-        self.menu.addAction(self.last_replay_action)
-
-        self.open_dashboard_action = QAction("Dashboard", self)
-        self.open_dashboard_action.triggered.connect(lambda: self.open_dashboard())
-        self.menu.addAction(self.open_dashboard_action)
-
-        self.deck_downloader_action = QAction("Deck Finder", self)
-        self.deck_downloader_action.triggered.connect(self.open_deck_downloader)
-        self.menu.addAction(self.deck_downloader_action)
-
-        self.deck_manager_action = QAction("Deck Manager (Beta)", self)
-        self.deck_manager_action.triggered.connect(lambda: self.open_dashboard("/#/deck-manager"))
-        self.menu.addAction(self.deck_manager_action)
-
-        self.open_data_action = QAction("Open Data Folder", self)
-        self.open_data_action.triggered.connect(self.open_data_folder)
-        self.menu.addAction(self.open_data_action)
-
-        # Overlay section. The overlay is a separate process; this item and
-        # the Settings page's toggle drive the same OverlayManager. It has no
-        # menu-bar icon of its own, so its preferences open from here too.
-        self.menu.addSeparator()
         self.overlay = get_overlay_manager()
-        self.overlay_action = QAction("Start Overlay", self)
-        self.overlay_action.triggered.connect(self.toggle_overlay)
-        self.menu.addAction(self.overlay_action)
-        self.overlay_settings_action = QAction("Overlay Settings", self)
-        self.overlay_settings_action.triggered.connect(self.open_overlay_settings)
-        self.overlay_settings_action.setEnabled(False)
-        self.menu.addAction(self.overlay_settings_action)
         self.overlay.add_listener(self.signals.overlay_changed.emit)
         self.signals.overlay_changed.connect(self._sync_overlay_action)
         self._overlay_timer = QTimer(self)
         self._overlay_timer.setInterval(3000)
-        self._overlay_timer.timeout.connect(self._poll_overlay)
+        self._overlay_timer.timeout.connect(self.overlay.refresh)
 
-        # Tracker section.
-        self.menu.addSeparator()
-        self.toggle_tracker_action = QAction("Stop Tracking", self)
-        self.toggle_tracker_action.triggered.connect(self.toggle_tracker)
-        self.menu.addAction(self.toggle_tracker_action)
-        self.settings_action = QAction("Tracker Settings", self)
-        self.settings_action.triggered.connect(self.open_settings)
-        self.menu.addAction(self.settings_action)
-
-        self.menu.addSeparator()
-        self.quit_action = QAction("Quit Tapps Tracker", self)
-        self.quit_action.triggered.connect(self.quit_requested)
-        self.menu.addAction(self.quit_action)
-
+        self._single_click = QTimer(self)
+        self._single_click.setSingleShot(True)
+        self._single_click.setTimerType(Qt.TimerType.PreciseTimer)
+        self._single_click.timeout.connect(lambda: self.menu.popup(self._click_position))
         if sys.platform == "darwin":
-            # macOS places the registered menu itself, correctly.
             self.tray.setContextMenu(self.menu)
-        # Elsewhere the menu is opened by _tray_activated for both clicks,
-        # positioned so it never runs under the taskbar (Qt's own placement
-        # opens downward from a cursor at the very bottom of the screen).
         self.tray.activated.connect(self._tray_activated)
         self.signals.log_text.connect(self.log_window.append_text)
         self.signals.status_changed.connect(self._update_status)
         self.app.aboutToQuit.connect(self.shutdown)
+
+    def _build_menu(self) -> None:
+        """Build once. Session events can enable actions but never rearrange them."""
+
+        def page(menu: QMenu, label: str, fragment: str) -> None:
+            menu.addAction(label, lambda: self.open_dashboard(fragment))
+
+        self.status_action = self.menu.addAction("Tracker: Starting", self.show_live_log)
+        self.status_action.setIcon(_status_dot_icon(self.STATUS_COLORS["tracker-starting"]))
+        self.menu.addSeparator()
+        page(self.menu, "Live Scoreboard", "/#/live")
+        page(self.menu, "Dashboard", "")
+        self.menu.addAction("Watch Last Replay", self.open_last_replay)
+        self.menu.addSeparator()
+
+        games = self.menu.addMenu("Games")
+        page(games, "All Games", "/#/games")
+        page(games, "Replays", replay_fragment(None))
+        page(games, "Review", "/#/review")
+        games.addAction(self.review_prompts.resume_action)
+
+        decks = self.menu.addMenu("Decks")
+        page(decks, "All Decks", "/#/decks")
+        page(decks, "Deck Finder", "/#/deck-finder")
+        page(decks, "Deck Manager (Beta)", "/#/deck-manager")
+
+        overlay = self.menu.addMenu("Overlay: Stopped")
+        self.overlay_status_action = overlay.menuAction()
+        self.overlay_status_action.setIcon(_status_dot_icon(self.STATUS_COLORS["tracker-stopped"]))
+        self.overlay_controls = (
+            overlay.addAction("Show Overlay", lambda: self._send_overlay("show")),
+            overlay.addAction("Hide Overlay", lambda: self._send_overlay("hide")),
+            overlay.addAction("Customize Overlay…", lambda: self._send_overlay("open-settings")),
+        )
+        for action in self.overlay_controls:
+            action.setEnabled(False)
+        page(overlay, "Overlay Settings…", "/#/settings?section=settings-overlay")
+        overlay.addSeparator()
+        self.overlay_action = overlay.addAction("Start Overlay", self.toggle_overlay)
+
+        self.menu.addSeparator()
+        self.menu.addAction("Tracker Settings…", self.open_settings)
+        self.update_action = self.menu.addAction("Updates…", self.update_action_triggered)
+        help_menu = self.menu.addMenu("Help")
+        help_menu.addAction("View Tracker Log", self.show_live_log)
+        help_menu.addAction("Open Data Folder", self.open_data_folder)
+        page(help_menu, "Send Feedback…", "/?feedback=1")
+
+        self.menu.addSeparator()
+        self.toggle_tracker_action = self.menu.addAction("Stop Tracking", self.toggle_tracker)
+        self.menu.addAction("Quit Tapps Tracker", self.quit_requested)
 
     def _tray_icon(self) -> QIcon:
         if sys.platform == "win32":
@@ -432,8 +384,7 @@ class MenuBarController(QObject):
 
     def start(self) -> None:
         self.tray.show()
-        # The live log now lives in the dashboard (#/live). The Qt window is
-        # a buried debug fallback: set MTGA_TRACKER_QT_LOG=1 to get it back.
+        # Help → View Tracker Log can also open the diagnostic window later.
         if os.environ.get("MTGA_TRACKER_QT_LOG") == "1":
             self.show_live_log()
         try:
@@ -455,27 +406,21 @@ class MenuBarController(QObject):
             self.log_window.show()
             QMessageBox.critical(self.log_window, "Tapps Tracker", str(exc))
 
+    def _open_in_browser(self, fragment: str) -> None:
+        if not self.launcher.open_dashboard(fragment):
+            url = self.launcher.dashboard_url
+            detail = f" Open {url}{fragment} manually." if url else ""
+            raise RuntimeError("The default browser did not open." + detail)
+
     def open_dashboard(self, fragment: str = "") -> None:
         try:
-            self.launcher.open_dashboard(fragment)
+            self._open_in_browser(fragment)
         except Exception as exc:
             self.log_window.append_text(f"Could not open dashboard: {exc}\n")
             self.show_live_log()
 
-    def open_deck_downloader(self) -> None:
-        """Deck Finder lives inside the dashboard now (#/deck-finder)."""
-        self.open_dashboard("/#/deck-finder")
-
-    def open_live_log(self) -> None:
-        """The Live Scoreboard lives in the dashboard (#/live)."""
-        self.open_dashboard("/#/live")
-
-    def open_replays(self) -> None:
-        """The Replay list lives in the dashboard (#/replay)."""
-        self.open_dashboard(replay_fragment(None))
-
     def open_last_replay(self) -> None:
-        """Replay the newest finished game; the list when there is none yet."""
+        """Open the newest playable replay, falling back to the list."""
         self.open_dashboard(replay_fragment(newest_finished_game_id(self.launcher.db_path)))
 
     def show_live_log(self) -> None:
@@ -491,20 +436,21 @@ class MenuBarController(QObject):
         """Settings live in the dashboard now (#/settings); the old Qt
         dialog stays as a fallback if the browser can't be opened."""
         try:
-            self.launcher.open_dashboard("/#/settings")
+            self._open_in_browser("/#/settings")
             return
         except Exception as exc:
             self.log_window.append_text(f"⚠️ Could not open Settings page: {exc}\n")
 
-        from .settings_dialog import open_settings_dialog
-
         try:
+            from .settings_dialog import open_settings_dialog
+
             if open_settings_dialog(self.log_window):
                 self.log_window.append_text(
                     "⚙️ Settings saved — AI deck identification applies from the next game.\n"
                 )
         except Exception as exc:
             self.log_window.append_text(f"⚠️ Could not open Settings: {exc}\n")
+            self.show_live_log()
 
     def _start_overlay(self, dashboard_url: str) -> None:
         self.overlay.configure(dashboard_url)
@@ -530,32 +476,30 @@ class MenuBarController(QObject):
                 5000,
             )
 
-    def open_overlay_settings(self) -> None:
-        if not self.overlay.send("open-settings"):
+    def _send_overlay(self, request: str) -> None:
+        if not self.overlay.send(request):
             self.tray.showMessage(
                 "Tapps Tracker",
-                "Start the overlay first.",
-                QSystemTrayIcon.MessageIcon.Information,
+                self.overlay.status().get("error") or "Start the overlay first.",
+                QSystemTrayIcon.MessageIcon.Warning,
                 3000,
             )
-
-    def _poll_overlay(self) -> None:
-        # Catches "Quit overlay" from the overlay's own tray so the check
-        # mark (and the saved setting) follow it.
-        self.overlay.refresh()
 
     def _sync_overlay_action(self, status: dict) -> None:
         available = bool(status.get("available"))
         running = bool(status.get("running"))
         self.overlay_action.setEnabled(available)
-        self.overlay_settings_action.setEnabled(running)
+        for action in self.overlay_controls:
+            action.setEnabled(running)
         if not available:
             self.overlay_action.setText("Start Overlay (not in this build)")
         else:
             self.overlay_action.setText("Stop Overlay" if running else "Start Overlay")
         self.overlay_status_action.setText("Overlay: Running" if running else "Overlay: Stopped")
         self.overlay_status_action.setIcon(
-            _status_dot_icon(self.STATUS_COLORS["tracker-running" if running else "tracker-stopped"])
+            _status_dot_icon(
+                self.STATUS_COLORS["tracker-running" if running else "tracker-stopped"]
+            )
         )
 
     # -- updates -------------------------------------------------------------
@@ -567,14 +511,10 @@ class MenuBarController(QObject):
         state = str(status.get("state") or "")
         version = status.get("latest_version") or ""
         action = self.update_action
-        visible = not status.get("skipped") and state in (
-            "available",
-            "downloading",
-            "ready",
-            "installing",
-        )
         action.setEnabled(state != "installing")
-        if state == "available":
+        if status.get("skipped"):
+            action.setText("Updates…")
+        elif state == "available":
             action.setText(f"Update available: v{version}…")
         elif state == "downloading":
             fraction = (status.get("progress") or {}).get("fraction") or 0.0
@@ -583,7 +523,8 @@ class MenuBarController(QObject):
             action.setText(f"Restart to Update (v{version})")
         elif state == "installing":
             action.setText("Restarting…")
-        action.setVisible(bool(visible))
+        else:
+            action.setText("Updates…")
 
         if state == "ready" and self._update_state not in (None, "ready", "installing"):
             self.tray.showMessage(
@@ -624,9 +565,19 @@ class MenuBarController(QObject):
         self._update_state = state
 
     def update_action_triggered(self) -> None:
+        # The permanent Updates item must only initiate a restart if it
+        # already offered that version when clicked.
+        displayed = self._last_update_status
         status = self.updates.status()
-        if status.get("state") != "ready" or not status.get("can_install"):
-            self.open_dashboard("/#/settings")
+        if (
+            displayed.get("state") != "ready"
+            or displayed.get("skipped")
+            or displayed.get("latest_version") != status.get("latest_version")
+            or status.get("skipped")
+            or status.get("state") != "ready"
+            or not status.get("can_install")
+        ):
+            self.open_dashboard("/#/settings?section=settings-updates")
             return
         self._install_update()
 
@@ -730,7 +681,7 @@ class MenuBarController(QObject):
             if status == "tracker-error":
                 self.tray.showMessage(
                     "Tapps Tracker",
-                    "Tracking stopped. Open the live log for details.",
+                    "Tracking stopped. Choose Help → View Tracker Log for details.",
                     QSystemTrayIcon.MessageIcon.Warning,
                     5000,
                 )
@@ -740,6 +691,19 @@ class MenuBarController(QObject):
         # popping it there creates a second, overlapping copy of the menu.
         if sys.platform == "darwin":
             return
+        if sys.platform == "win32":
+            # Wait out the first click so a popup cannot steal the second.
+            # Capture placement now, before the pointer moves off the icon.
+            if reason == QSystemTrayIcon.ActivationReason.Trigger:
+                self._click_position = self._tray_menu_position()
+                self._single_click.start(self.app.doubleClickInterval())
+                return
+            if reason == QSystemTrayIcon.ActivationReason.DoubleClick:
+                self._single_click.stop()
+                self.open_dashboard()
+                return
+            if reason == QSystemTrayIcon.ActivationReason.Context:
+                self._single_click.stop()
         if reason not in (
             QSystemTrayIcon.ActivationReason.Trigger,
             QSystemTrayIcon.ActivationReason.Context,
@@ -768,6 +732,7 @@ class MenuBarController(QObject):
         if self._shutting_down:
             return
         self._shutting_down = True
+        self._single_click.stop()
         self.toggle_tracker_action.setEnabled(False)
         self._overlay_timer.stop()
         self.overlay.stop()

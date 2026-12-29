@@ -98,9 +98,9 @@
 /* Tabs: the dashboard's pressed-button look, as one strip. */
 .share-tabs {
   flex: 0 0 auto;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
   margin: 0 var(--share-pad);
   padding: 4px;
   border: 1px solid var(--border);
@@ -109,12 +109,13 @@
 }
 
 .share-tab {
+  flex: 1 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   min-height: 36px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
@@ -144,8 +145,9 @@
 }
 
 .share-tab:focus-visible {
+  border-color: transparent;
   outline: 2px solid var(--accent-strong);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .share-panels {
@@ -507,7 +509,7 @@
   font-size: 0.8rem;
 }
 
-/* X */
+/* Suggested posts and captions */
 .share-picks {
   display: grid;
   gap: 4px;
@@ -689,15 +691,36 @@
   min-height: 34px;
 }
 
-.share-pdf-download {
-  min-height: 36px;
+.deck-export-button.share-pdf-download {
+  margin-left: auto;
+  border-color: var(--review);
+  background: var(--review);
+  color: var(--panel);
+}
+
+.deck-export-button.share-pdf-download:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--review) 85%, var(--text));
+}
+
+.deck-export-button.share-pdf-download:focus-visible {
+  outline-color: var(--review);
+}
+
+.deck-export-button.share-pdf-download:disabled {
+  cursor: wait;
+  opacity: 0.85;
+}
+
+.share-pdf-download .share-spinner {
+  color: inherit;
 }
 
 .share-spinner {
   width: 14px;
   height: 14px;
-  border: 2px solid color-mix(in srgb, var(--accent-strong) 30%, transparent);
-  border-top-color: var(--accent-strong);
+  color: var(--accent-strong);
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
   border-radius: 50%;
   animation: share-spin 0.8s linear infinite;
 }
@@ -1564,6 +1587,30 @@
   min-height: 18px;
   padding: 0 7px;
   font-size: 0.66rem;
+}
+
+/* Keep the full X meter and actions in view on a laptop. */
+@media (min-width: 900px) and (max-height: 800px) {
+  .share-modal:not(.deck-share-modal) .share-panel {
+    gap: 10px;
+    padding-block: 10px 12px;
+  }
+
+  .share-modal:not(.deck-share-modal) .share-x-text { min-height: 108px; }
+}
+
+@media (max-width: 680px) {
+  .share-tab { flex-basis: 29%; }
+  /* With four tabs, use two pairs so YouTube and PDF stay together. */
+  .share-tabs:has(.share-tab[aria-label="YouTube"]:nth-child(3)) .share-tab { flex-basis: 45%; }
+  .share-tab:not([aria-label="X"]) svg { display: none; }
+  .share-x-buttons { flex-wrap: wrap; }
+}
+
+@media (max-width: 370px) {
+  .share-tab { flex-basis: 45%; }
+  /* An odd number of tabs needs the single tab at the start. */
+  .share-tabs:has(.share-tab[aria-label="YouTube"]:nth-child(even)) .share-tab:first-child { flex-basis: 100%; }
 }
 
 /* Phones: the dialog fills the screen and the tab body scrolls. */

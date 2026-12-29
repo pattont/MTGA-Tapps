@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -56,13 +57,29 @@ it.each([
   expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(['Back to dashboard']);
 });
 
+it('highlights the first deck link when the deck finishes loading inside the shell', async () => {
+  function DelayedDeck() {
+    const [ready, setReady] = useState(false);
+    return ready ? <section id="deck-combat" /> : <button onClick={() => setReady(true)}>Load deck</button>;
+  }
+  render(
+    <AppShell heading="Page" navItems={deckNavItems} theme="dark" onToggleTheme={() => {}}>
+      <DelayedDeck />
+    </AppShell>,
+  );
+  const nav = within(screen.getByRole('navigation', { name: 'Dashboard sections' }));
+  expect(nav.queryByRole('heading')).toBeNull();
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Load deck' }));
+  expect(nav.getByRole('link', { name: 'Deck Overview' })).toHaveAttribute('aria-current', 'true');
+});
+
 it('scrolls to a section of a page without replacing the page’s address', async () => {
   window.location.hash = '#/deck/Test%20Deck';
   const scrollIntoView = vi.fn();
   const nav = renderShell(deckNavItems, 'deck-combat');
   document.getElementById('deck-combat')!.scrollIntoView = scrollIntoView;
 
-  await userEvent.setup().click(nav.getByRole('link', { name: 'Combat Profile' }));
+  await userEvent.setup().click(nav.getByRole('link', { name: 'Deck Overview' }));
   expect(scrollIntoView).toHaveBeenCalled();
   expect(window.location.hash).toBe('#/deck/Test%20Deck');
 });

@@ -340,7 +340,7 @@ def test_download_against_a_local_http_server(tmp_path, monkeypatch, honour_rang
     _RangeHandler.honour_range = honour_range
     _RangeHandler.requests = []
     server = ThreadingHTTPServer(("127.0.0.1", 0), _RangeHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     monkeypatch.setattr(
         updater_download, "URL_POLICY", UrlPolicy(hosts=("127.0.0.1",), require_https=False)
@@ -1304,7 +1304,7 @@ def test_manifest_url_override_serves_a_local_validation_release(tmp_path):
     import requests
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _ReleaseServer)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     try:
         base = f"http://127.0.0.1:{server.server_address[1]}"
         entry = asset(payload=PAYLOAD)

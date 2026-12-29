@@ -40,9 +40,12 @@ and a read-only report on one history.
 The evidence is the opponent's nonland cards seen over every game of the match:
 each `game_card_summary` row of theirs (cards played, and cards milled, discarded or
 exiled in view), each name once, copies not counted. Lands and "Card #N" rows are
-left out. Their colours are the colour identity of those cards in the `cards` table;
-a card of unknown colour adds none. Card names are compared lower case, front face
-only.
+left out. Tapps starts with each card’s colour identity and removes colours
+that appear only as hybrid mana options in its cost. Skyward Spider costs
+`{W/U}{W/U}`, so it can fit a mono-white or mono-blue deck. It still counts
+as a creature for matching, and other cards determine the deck colours.
+An unknown identity adds no colours. Card names are compared lower case,
+front face only.
 
 With **fewer than three nonland cards** there is no name, and the colour name stays.
 
@@ -126,8 +129,15 @@ with source `renamed`. Fixed names come first so a deck reads the same in every 
 and the matchup records add up. During a game the live pages try the commander (Brawl), then a list or rule
 name, then the guess from your own Deck AI-named history, then a role or makeup
 name, then the colours, and rename rules apply to those names too (the rules are kept
-in memory, so a poll makes no query). Live naming uses the current game's cards only;
-the stored name uses every game of the match.
+in memory, so a poll makes no query).
+
+In Best-of-3, the overlay, Live Scoreboard and Stream Kit start Games 2 and 3
+with the opponent's known deck and colours from this match. New cards can
+refine an automatic identification. A manual correction holds for the match.
+The current game's plays and zone counts start fresh. The stored matcher
+uses every game of the match. Once the opponent has shown
+colours, a guess from past games with a recognised colour combination must
+match the colours shown so far.
 
 ### Types, and Deck AI's vocabulary
 
@@ -138,11 +148,28 @@ roles Aggro, Midrange, Control, Ramp, Combo and Tempo, each once.
 name editor: `[]` for no format or one with no deck pool, the six roles when no file
 can be read. It reads no database.
 
+For **Unnamed opponent decks**, adding `by_color=1` returns a `by_color` map
+alongside `types`. The newest ladder lists supply the types for each exact
+colour combination, most played first. The colour word in the deck name
+takes precedence over incidental colours in the list. If no list matches,
+the editor looks for types from the full menu among same-colour opponents
+on the Matchups page. Changing colours updates the suggestions locally.
+Use **Show all** to browse all types alphabetically, including your own.
+You can also type to search the full menu or enter your own type.
+Automatic naming is unchanged.
+
 Deck AI's prompt asks for "<colour word> <type>": a type from the format's list when
 one fits (at most 40 are listed, most played first), otherwise one of the six roles.
 The colour word must name colours among the cards seen (`fits_seen_colors`, as
-before). A reply in that shape with another type is kept. Still one request per game
-on a background thread, and stored Deck AI names are not changed.
+before). A reply in that shape with another type is kept. Deck AI still runs in
+the background after each tracked game when enabled.
+
+In constructed Best-of-3, the earliest game with a Deck AI name supplies the
+fallback for the whole match. For example, a Game 1 name that arrives after
+Game 2 still takes priority. This keeps sideboard changes from splitting one
+match across multiple matchup records. The tracker keeps each original guess
+and applies the same rule to existing matches on upgrade and to merged games.
+Your corrections and list or rule matches still take priority.
 
 ## The file
 
@@ -158,8 +185,17 @@ format (`standard`, `alchemy`, `explorer`, `historic`, `timeless`, `brawl`):
 - **periods**: the ladder's meta periods, each with one entry per deck name: how
   much it is played, its colours, whether the name is colours only, and the share of
   its lists holding each nonland card (5% or more). No win rates and no single lists.
+- **ladder** (optional) holds the open period’s reported archetype match
+  counts for Personal Meta. Each sample has `best_of`, `start`, `through`
+  (time fetched) and `counts` by name in Bronze, Silver, Gold, Platinum order.
+  The empty name keeps color-only and unidentified entries in the denominator.
+  The builder uses the existing Untapped.gg archetype response before any
+  list filtering. A queue without named archetypes supplies no sample.
+  The dashboard uses the newest sample per queue across the active file
+  and the packaged `ladder_reference.json`. The latter is a standalone
+  schema 1 file containing only these counts. Neither file contains player data.
 
-Bo1 and Bo3 ladders of a format are merged into one entry per name. The reader
+For deck naming only, Bo1 and Bo3 lists merge into one entry per name. The reader
 (`deck_names.parse_file`, `parse_bytes`) is strict: at most 8 MB, schema 1 only, and
 fixed limits on periods, decks, cards, rules, roles and name lengths; anything outside
 them raises `DeckFileError` and the file is not used. Unknown keys and formats are
@@ -249,9 +285,14 @@ suggestions that narrow as you type (the format's types, then the types you have
 <name>" line. A type is trimmed, runs of spaces inside it become one, and an empty type,
 one over 30 characters or one with a character that does not print is refused.
 
-- **Change (one match).** On the game page, in the Opponent Deck card of a
-  constructed game. It saves the name on the opponent's row of every game of the match
-  with source `user`, shown before every other name. **Use the automatic name again**
+- **Change (one match).** For a constructed game, use the Opponent Deck card on
+  the game page or the yellow pencil beside the opponent's deck in the desktop
+  [post-game review](REVIEW.md#post-game-review). Saving sets the name on the
+  opponent's row of every game of the match with source `user`, shown before
+  every other name. Game Detail shows the corrected mana symbols and opens the
+  editor with those colors selected. A **4c** name does not specify which four
+  colors, so the editor uses the colors seen in the game. The correction leaves
+  recorded cards and color statistics unchanged. On the game page, **Use the automatic name again**
   clears it and names the match again at once with the file in use (with no file, the
   next history pass names it). `POST /api/game/deck-name` `{game_id, colors, type}` or
   `{game_id, reset: true}`: 400 for bad colours or type and for Brawl or Limited games,
@@ -288,7 +329,11 @@ The records against each name are counted the same way everywhere:
 
 - by the shown name, over the page's filters;
 - **Not named** holds the games whose opponent has only a colour name. It always
-  sorts last and does not open;
+  sorts last in Decks. Click it to see all distinct public opponent cards per
+  game. Known types colour the pills. Lands follow the other cards and stay
+  visible with **Exclude lands from count** on. The filter starts at more
+  than two distinct cards. Clear it to include even games without cards.
+  Use **Name deck** to name a match. A type can be a custom category like Non-Meta.
 - Game 1 and Games 2–3 count only Bo3 matches, by Arena's own game number, so a
   filter that leaves out game 1 never makes game 2 the first;
 - win rates over fewer than five decided games are shown faint, in brackets;
@@ -309,12 +354,12 @@ colour, or the single most seen. The tag is the source most of its games gave.
 their colours. "Mono-White Lifegain" and "Orzhov Lifegain" are both "Lifegain";
 "Azorius Control" stays apart from "Dimir Control". The Overview grid and the deck
 page's Matchups section show one row per group, labelled by its name when it holds one
-and by the group otherwise, with the pips of its most-faced name and a tag only when
+and by the group otherwise, with pips only when its colours agree and a tag only when
 all its names share a source. A switch beside the search box, **Group: Archetype |
 Exact name** (kept in the browser, Archetype by default), shows the exact names
 instead. It is hidden when the payload has no groups (an older tracker), which then
 shows exact names. A group's page covers all its names and lists "Names in this
-group", each with its games. Its address names only the group
+group", each with its own pips, games, record, win rate and link to that variant. Its address names only the group
 (`#/matchup/<group>?group=1`); `GET /api/matchup?group=<group>` finds the names with
 `_matchup_deck_info` over the games in view, the same names the grid row holds.
 (`opponent_deck` may also be given more than once for a list of names.)
@@ -324,29 +369,53 @@ nav entry:
 
 - tiles for the opponent deck faced most, the best matchup and the toughest (those
   two need 8 decided games, 5 on a deck page; the toughest is left out when its rate equals the
-  best's);
+  best's). Overview tiles show an opponent card, the share of all constructed
+  games in view outside Brawl, and up to five recent results, newest on the right.
+  The artwork comes from the nonland card played in the most games.
 - **Decks**: a grid with a row per opponent deck (pips, tag, and a bar for how often
   it is faced, scaled to the most-faced named deck) and columns for all your decks
-  and your seven most played decks. A cell is the win rate over W-L on a red-to-green
+  and your seven most played decks by default. A cell is the win rate over W-L on a red-to-green
   tint that reaches full strength at five decided games. Every column sorts (most
   faced first by default), you can search, and 12 rows a page;
-- **Colors**: the same grid by opponent colour combination; a colour links to All
-  Games for those colours;
-- **People**: the 50 most faced opponents in view, 15 a page with full pagination,
-  and the All opponents link for the rest.
+- **Colors** groups by observed colours. The cards link to All Games, as do
+  the row label and total. A deck cell also filters to that deck. Expand a
+  row for the six most common named constructed archetypes and **Show all**
+  for the rest. You might have seen only one colour of a multicolour deck.
+  Each archetype opens its matchup across observed colours.
+- **People** searches all opponents matching your page filters, 15 a page.
+  **Repeat opponents only** requires at least two matches. A Best-of-3 counts
+  once. Recent results run oldest to newest. The deck shown is the last named
+  constructed deck recorded against that opponent in view.
+- **[Personal Meta](../README.md#personal-meta)** compares field share and win
+  rate by archetype over adjacent calendar periods. The unnamed game count in
+  each period opens the same list and editor as **Not named**.
+
+On **Decks** and **Colors**, **Compare decks** lets you choose up to seven decks in the order
+you want to compare them. Remove a selected deck to make room, or use **Clear all**
+and search for the decks you want. **Use most played** restores the default.
+**Min. games** filters opponent rows by games played. **Hide small samples**
+requires five wins and losses combined across the row. The browser tab remembers
+these choices. The highlights, field shares and **All your decks** records always
+use all games matching the page filters.
+
+On **Decks**, select a deck's cell to open that pairing. Select the opponent name or total
+to keep the page's deck filter. The sideboard icon opens the guide for that
+pairing. A check marks a saved plan, a triangle means your registered list
+changed since saving, and a dashed circle marks Best-of-3 play without a plan.
+Exact names use the same saved plan as their archetype group.
 
 The chosen view is remembered in the browser. An opponent deck (its name, a cell or a
-tile) links to its own page, `#/matchup/<name>`: its record, with On the play and On
-the draw beside it in the header over the art of the card it played against you most;
-Ranked and Casual cards (Ranked: a queue whose label says "(Ranked)"; Casual: every
-other queue and event, the word Deck Manager uses; a side with no games shows a dash);
-then, with Bo3 games in view, Best-of-1 and Best-of-3 cards, the
-Best-of-3 card holding the match record (each match once) and Game 1, Game 2 and
-Game 3 by Arena's game number (Best-of-3 alone, full width, when every game was Bo3);
-your decks against it, the 12
-nonland cards that deck played in the most games (from 3 games), and the last 30
-games across the page, with the Overview's Recent Games columns (a group's page adds
-each game's opponent deck), each linking to its game page. A game page's Opponent Deck
+tile) links to its own page, `#/matchup/<name>`. The header shows your record
+overall, on the play and on the draw over art from the most frequently played
+nonland card. Overview shows average turns, how often you mulliganed and cards
+that appeared in multiple games. Ranked and Casual get separate records when
+both are present. A single queue appears in the header.
+
+Best-of-3 shows your match record, results by game number and a comparison of
+Game 1 with Games 2 and 3 combined. Select a deck to see its saved sideboard
+plan. From the first game, up to 12 nonland cards show how often the opponent
+played each one. Latest games groups the most recent 30 games by match.
+Expand a match to open a game or its replay. A game page's Opponent Deck
 Type links back to the matchup of its exact name when the matchup page counts the game
 (constructed, with a deck name rather than a colour label). The address carries the exact name, or the
 group's name with `group=1`, and the Overview's deck, format, days, since and until
@@ -355,7 +424,7 @@ Matchups section, with the grid's sort, page and search as they were (kept for t
 browser tab's session).
 
 **On each deck page**, one Matchups section (after Formats) looks like the
-Overview's: the same tiles, Decks / Colors switch (and Commanders, for a deck that has
+Overview's: the same tiles, Decks / Colors / Personal Meta switch (and Commanders, for a deck that has
 faced commanders), search and grouping, over this deck's games. Decks has a Record
 column, and Bo3 game 1 and Bo3 games 2–3 columns when the rows hold Bo3 games; Colors
 has the Best Against / Worst Against cards and a Record column. A named deck links to

@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BOOKMARK_UNDO_MS, sortBookmarks, type BookmarkAnchor, type ReplayBookmark } from './bookmarks';
-import { addBookmark, fetchBookmarks, removeBookmark, setBookmarkNote } from './bookmarksApi';
+import { addBookmark, fetchBookmarks, removeBookmark, setBookmarkNote, onBookmarksChanged, reviewBookmark } from './bookmarksApi';
 
 export interface GameBookmarks {
   status: 'loading' | 'loaded' | 'error';
@@ -18,6 +18,7 @@ export interface GameBookmarks {
   /** The bookmark just removed, while Undo is offered. */
   removed: ReplayBookmark | null;
   add: (anchor: BookmarkAnchor, note?: string | null) => Promise<{ bookmark: ReplayBookmark; created: boolean }>;
+  review: (bookmark: ReplayBookmark) => Promise<void>;
   setNote: (id: number, note: string | null) => Promise<ReplayBookmark>;
   remove: (bookmark: ReplayBookmark) => Promise<void>;
   undo: () => Promise<void>;
@@ -37,24 +38,35 @@ export function useGameBookmarks(gameId: string, enabled = true): GameBookmarks 
   }>({ gameId, status: 'loading', ready: false, bookmarks: [] });
   const [error, setError] = useState<string | null>(null);
   const [removed, setRemoved] = useState<ReplayBookmark | null>(null);
+  const undoCandidate = useRef<ReplayBookmark | null>(null);
+  const pendingRemovals = useRef(new Set<number>());
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!enabled) return undefined;
-    const controller = new AbortController();
-    fetchBookmarks(gameId, controller.signal).then(
-      (answer) =>
-        setState({
-          gameId,
-          status: 'loaded',
-          ready: answer.ready === true,
-          bookmarks: Array.isArray(answer.bookmarks) ? sortBookmarks(answer.bookmarks) : [],
-        }),
-      () => {
-        if (!controller.signal.aborted) setState({ gameId, status: 'error', ready: false, bookmarks: [] });
-      },
-    );
-    return () => controller.abort();
+    let controller: AbortController;
+    const load = () => {
+      controller?.abort();
+      const request = new AbortController();
+      controller = request;
+      fetchBookmarks(gameId, request.signal).then(
+        (answer) => {
+          if (request.signal.aborted) return;
+          setState({
+            gameId,
+            status: 'loaded',
+            ready: answer.ready === true,
+            bookmarks: Array.isArray(answer.bookmarks) ? sortBookmarks(answer.bookmarks) : [],
+          });
+        },
+        () => {
+          if (!request.signal.aborted) setState({ gameId, status: 'error', ready: false, bookmarks: [] });
+        },
+      );
+    };
+    load();
+    const unsubscribe = onBookmarksChanged(load);
+    return () => { controller.abort(); unsubscribe(); };
   }, [gameId, enabled]);
 
   useEffect(
@@ -78,10 +90,10 @@ export function useGameBookmarks(gameId: string, enabled = true): GameBookmarks 
   );
 
   const add = useCallback(
-    async (anchor: BookmarkAnchor, note?: string | null) => {
+    async (anchor: BookmarkAnchor, note?: string | null, pending?: boolean) => {
       setError(null);
       try {
-        const answer = await addBookmark(gameId, anchor, note);
+        const answer = await addBookmark(gameId, anchor, note, pending);
         put(answer.bookmark);
         return answer;
       } catch (reason) {
@@ -107,40 +119,55 @@ export function useGameBookmarks(gameId: string, enabled = true): GameBookmarks 
     [put],
   );
 
+  const review = useCallback(async (bookmark: ReplayBookmark) => {
+    setError(null);
+    try {
+      put((await reviewBookmark(bookmark.id)).bookmark);
+    } catch (reason) {
+      setError(message(reason, 'The bookmark was not marked reviewed.'));
+    }
+  }, [put]);
+
   const clearUndo = useCallback(() => {
     if (undoTimer.current) clearTimeout(undoTimer.current);
     undoTimer.current = null;
+    undoCandidate.current = null;
     setRemoved(null);
   }, []);
 
   const remove = useCallback(
     async (bookmark: ReplayBookmark) => {
+      if (pendingRemovals.current.has(bookmark.id)) return;
+      pendingRemovals.current.add(bookmark.id);
       setError(null);
-      setState((current) => ({ ...current, bookmarks: current.bookmarks.filter((entry) => entry.id !== bookmark.id) }));
       try {
         await removeBookmark(bookmark.id);
+        setState((current) => ({ ...current, bookmarks: current.bookmarks.filter((entry) => entry.id !== bookmark.id) }));
       } catch (reason) {
-        put(bookmark);
         setError(message(reason, 'The bookmark was not removed.'));
         throw reason;
+      } finally {
+        pendingRemovals.current.delete(bookmark.id);
       }
       if (undoTimer.current) clearTimeout(undoTimer.current);
+      undoCandidate.current = bookmark;
       setRemoved(bookmark);
       undoTimer.current = setTimeout(() => {
         undoTimer.current = null;
+        undoCandidate.current = null;
         setRemoved(null);
       }, BOOKMARK_UNDO_MS);
     },
-    [put],
+    [],
   );
 
   const undo = useCallback(async () => {
-    const bookmark = removed;
+    const bookmark = undoCandidate.current;
     clearUndo();
     if (!bookmark) return;
     const anchor: BookmarkAnchor = { row_id: bookmark.row_id, step: bookmark.step, turn: bookmark.turn, t: bookmark.t };
-    await add(anchor, bookmark.note).catch(() => undefined);
-  }, [removed, clearUndo, add]);
+    await add(anchor, bookmark.note, bookmark.pending).catch(() => undefined);
+  }, [clearUndo, add]);
 
   const current = state.gameId === gameId ? state : { gameId, status: 'loading' as const, ready: false, bookmarks: [] };
   return {
@@ -151,6 +178,7 @@ export function useGameBookmarks(gameId: string, enabled = true): GameBookmarks 
     removed: removed?.game_id === gameId ? removed : null,
     add,
     setNote,
+    review,
     remove,
     undo,
   };

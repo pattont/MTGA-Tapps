@@ -31,6 +31,8 @@ export interface ExportOptions {
   fileBase: string | null;
   quality: VideoQuality;
   format: VideoFormat;
+  variable?: boolean;
+  stageSize?: { width: number; height: number } | null;
 }
 
 export interface VideoExportController {
@@ -64,7 +66,15 @@ export function useVideoExport(
     return () => URL.revokeObjectURL(url);
   }, [state]);
 
-  const open = useCallback(() => setState((s) => (s.status === 'running' ? s : { status: 'dialog' })), []);
+  // Resume only untouched playback. Seeking to set an endpoint or interrupting
+  // a bounded preview must never start unrestricted playback on close.
+  const pausedAt = useRef<number | null>(null);
+  const open = useCallback(() => {
+    if (active.current || state.status === 'dialog') return;
+    pausedAt.current = clock.isPlaying && !clock.previewing ? clock.seq : null;
+    clock.pause();
+    setState({ status: 'dialog' });
+  }, [clock, state.status]);
   // Late completions from a cancelled renderer must never finish a later job.
   const finish = useCallback(
     (id: number, next: () => ExportState) => {
@@ -78,8 +88,12 @@ export function useVideoExport(
   );
   const close = useCallback(() => {
     if (active.current) finish(active.current.id, () => ({ status: 'idle' }));
-    else setState({ status: 'idle' });
-  }, [finish]);
+    else {
+      setState({ status: 'idle' });
+      if (pausedAt.current === clock.seq) clock.play();
+      pausedAt.current = null;
+    }
+  }, [clock, finish]);
 
   const start = useCallback(
     (options: ExportOptions) => {
@@ -104,9 +118,12 @@ export function useVideoExport(
         fileBase: options.fileBase,
         quality: options.quality,
         format: options.format,
+        variable: options.variable ?? false,
+        stageSize: options.stageSize,
       };
       nextJobId += 1;
-      active.current = { id: job.id, resume: clock.isPlaying };
+      active.current = { id: job.id, resume: clock.isPlaying || pausedAt.current === clock.seq };
+      pausedAt.current = null;
       clock.pause();
       setState({ status: 'running', job, progress: null });
     },
@@ -122,6 +139,13 @@ export function useVideoExport(
       stream: job.hideOpponentName ? withoutOpponentName(stream) : stream,
       // Shares the immutable stream and keyframes, never the viewer's event index or timers.
       clock: new PlaybackClock(timeline, { seq: stream.events[job.plan.fromIndex].seq }),
+      timeline,
+      onTimingFallback: () => {
+        if (active.current?.id !== job.id || !job.variable) return;
+        const retry = { ...job, id: nextJobId++, variable: false, retried: true };
+        active.current = { ...active.current, id: retry.id };
+        setState({ status: 'running', job: retry, progress: null });
+      },
       onProgress: (progress) => setState((s) => (s.status === 'running' && s.job.id === job.id ? { ...s, progress } : s)),
       onDone: (result) => finish(job.id, () => ({ status: 'done', result, url: URL.createObjectURL(result.blob) })),
       onError: (message) => finish(job.id, () => ({ status: 'error', message })),

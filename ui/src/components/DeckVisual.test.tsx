@@ -1,9 +1,76 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { DeckVisual as DeckVisualData } from '../api';
-import { ART_LOAD_TIMEOUT_MS, DeckVisual } from './DeckVisual';
+import { ART_LOAD_TIMEOUT_MS, ART_RETRY_MS, DeckVisual } from './DeckVisual';
+
+const visualWithFallback: DeckVisualData = {
+  card_id: 123,
+  card_name: 'Mouse Mentor',
+  type_category: 'Creature',
+  image_url: '/arena',
+  image_fallback_url: '/by-name',
+  source: 'local_metadata',
+};
 
 describe('DeckVisual', () => {
+  it('keeps lazy images eligible until scrolled into view and pauses timeouts in hidden tabs', () => {
+    vi.useFakeTimers();
+    let intersect!: (near: boolean) => void;
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        intersect = (near) => callback([{ isIntersecting: near }]);
+      }
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      render(<DeckVisual deckName="Boros Mouse" visual={visualWithFallback} />);
+      const first = screen.getByRole('img');
+      act(() => vi.advanceTimersByTime(3 * ART_LOAD_TIMEOUT_MS));
+      expect(first).toBeInTheDocument();
+      act(() => intersect(true));
+      visibility.mockReturnValue('hidden');
+      fireEvent(document, new Event('visibilitychange'));
+      act(() => vi.advanceTimersByTime(3 * ART_LOAD_TIMEOUT_MS));
+      expect(first).toBeInTheDocument();
+      visibility.mockReturnValue('visible');
+      fireEvent(document, new Event('visibilitychange'));
+      act(() => vi.advanceTimersByTime(ART_LOAD_TIMEOUT_MS));
+      const fallback = screen.getByRole('img');
+      expect(fallback).toHaveAttribute('src', '/by-name');
+      act(() => intersect(false));
+      act(() => vi.advanceTimersByTime(ART_LOAD_TIMEOUT_MS));
+      fireEvent.load(fallback);
+      act(() => vi.advanceTimersByTime(ART_RETRY_MS));
+      expect(fallback).toHaveClass('deck-visual-art-loaded');
+    } finally {
+      visibility.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('retries a failed pair once and starts fresh for changed artwork', () => {
+    vi.useFakeTimers();
+    try {
+      const view = render(<DeckVisual deckName="Boros Mouse" visual={visualWithFallback} />);
+      for (const retry of [true, false]) {
+        expect(screen.getByRole('img')).toHaveAttribute('src', '/arena');
+        fireEvent.error(screen.getByRole('img'));
+        fireEvent.error(screen.getByRole('img'));
+        act(() => vi.advanceTimersByTime(ART_RETRY_MS - 1));
+        expect(screen.queryByRole('img')).toBeNull();
+        act(() => vi.advanceTimersByTime(1));
+        expect(Boolean(screen.queryByRole('img'))).toBe(retry);
+      }
+      view.rerender(<DeckVisual deckName="Boros Mouse" visual={{ ...visualWithFallback, image_url: '/new' }} />);
+      expect(screen.getByRole('img')).toHaveAttribute('src', '/new');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('renders card art when an image url is available', () => {
     render(
       <DeckVisual

@@ -2,9 +2,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DeckAiProviderSettings } from '../api';
+import type { ReasonEntry } from '../review/reviewApi';
 import { updateStatus } from '../test/updateFixtures';
 import type { UpdateStatus } from '../updateStatus';
 import { SettingsPage } from './SettingsPage';
+import { PostGamePreview } from './settings/PostGamePreview';
 
 function json(body: unknown, init: ResponseInit = {}) {
   return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' }, status: 200, ...init });
@@ -51,6 +53,8 @@ function stubSettings({
       practice: false,
     } as Record<string, boolean>,
     trackingSaves: [] as unknown[],
+    postGameReview: true,
+    reasons: [] as ReasonEntry[],
     restores: [] as unknown[],
     restoreErrors: [] as string[],
     deckAi: {
@@ -152,6 +156,11 @@ function stubSettings({
       state.modelRequests.push(body);
       return json({ provider: body.provider, models: body.provider === 'ollama' ? state.localModels : [] });
     }
+    if (init?.method === 'POST' && path === '/api/settings/post-game-review') {
+      const body = JSON.parse(String(init.body));
+      state.postGameReview = body.enabled;
+      return json({ post_game_review: state.postGameReview });
+    }
     if (init?.method === 'POST' && path === '/api/settings/tracking') {
       const body = JSON.parse(String(init.body));
       state.trackingSaves.push(body);
@@ -168,8 +177,8 @@ function stubSettings({
       return json({ overlay: state.overlay });
     }
     if (path === '/api/review/reasons') {
-      // Settings → Review reasons: its own tests are in settings/ReviewReasons.test.tsx.
-      return json({ ready: true, editable: true, reasons: [], own: 0, max_own: 50, max_label: 30 });
+      const list = { ready: true, editable: true, reasons: state.reasons, own: 0, max_own: 50, max_label: 30 };
+      return json(init?.method === 'POST' ? { list } : list);
     }
     if (path === '/api/settings') {
       return json({
@@ -198,6 +207,7 @@ function stubSettings({
         buy_on_paper: state.buyOnPaper,
         ...(state.deckNames ? { deck_names: state.deckNames } : {}),
         tracking: state.tracking,
+        post_game_review: state.postGameReview,
         updates: {
           check: true,
           auto_download: true,
@@ -244,14 +254,96 @@ function sectionOf(heading: HTMLElement): HTMLElement {
   return heading.closest('section') as HTMLElement;
 }
 
+describe('Settings search', () => {
+  async function setup(options: Parameters<typeof stubSettings>[0] = {}) {
+    const api = stubSettings(options);
+    const { rerender } = render(<header />);
+    const host = screen.getByRole('banner');
+    rerender(<><header /><SettingsPage searchHost={host} /></>);
+    const input = within(host).getByRole('combobox', { name: 'Search settings' });
+    await waitFor(() => expect(input).toBeEnabled());
+    return { ...api, input, search: within(host) };
+  }
+
+  it('opens a collapsed card at the matching control and preserves unsaved edits', async () => {
+    const { input, search, fetchMock } = await setup();
+    const user = userEvent.setup();
+    const draft = screen.getByLabelText('YouTube');
+    fireEvent.change(draft, { target: { value: 'Unfinished edit' } });
+    const target = draft.closest<HTMLElement>('[data-setting]')!;
+    target.scrollIntoView = vi.fn();
+    await user.click(screen.getByRole('button', { name: 'Collapse Deck Finder Creators' }));
+    await user.type(input, 'YouTube');
+    await user.click(search.getByRole('option', { name: /YouTube.*Deck Finder Creators/ }));
+    await waitFor(() => expect(target).toHaveFocus());
+    expect(target.scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+    expect(draft).toBeVisible();
+    expect(draft).toHaveValue('Unfinished edit');
+    expect(input).toHaveValue('');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/search'))).toBe(false);
+  });
+
+  it('combines group and control words and prioritizes the main overlay card', async () => {
+    const { input, search } = await setup({ ai: { monthly_limit_cents: null } });
+    for (const [value, label] of [
+      ['overlay', 'In-game overlay'],
+      ['overlay minimal', 'Minimized appearance'],
+      ['review example', 'Preview post-game review'],
+      ['dark mode', 'Theme'],
+      ['AI budget', 'Monthly spending limit'],
+      ['API key', 'API key'],
+      ['obs', 'Stream Kit'],
+    ]) {
+      fireEvent.change(input, { target: { value } });
+      expect(search.getByRole('option', { selected: true })).toHaveTextContent(label);
+    }
+  });
+
+  it('ranks labels first, steps through matches and jumps without toggling a switch', async () => {
+    const { input, search, state } = await setup();
+    const user = userEvent.setup();
+    await user.type(input, 'review');
+    expect(search.getByRole('option', { selected: true })).toHaveTextContent('Review reasons');
+    await user.keyboard('{ArrowDown}');
+    const second = search.getAllByRole('option')[1];
+    expect(input).toHaveAttribute('aria-activedescendant', second.id);
+    await user.keyboard('{ArrowUp}{Escape}');
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+    await user.type(input, 'sparky{Enter}');
+    await waitFor(() => expect(screen.getByText('Practice vs Sparky').closest('li')).toHaveFocus());
+    expect(state.trackingSaves).toEqual([]);
+  });
+
+  it('excludes absent controls and form values, and dismisses on blur', async () => {
+    const { input, search } = await setup({ collectionExport: false });
+    const user = userEvent.setup();
+    await user.click(input);
+    for (const value of ['archidekt', 'sk-test', 'CovertGoBlue', 'wildcard calculator']) {
+      fireEvent.change(input, { target: { value } });
+      expect(search.getByText(/No matching settings/)).toBeVisible();
+      expect(search.getByRole('button')).toBeDisabled();
+    }
+    fireEvent.change(input, { target: { value: 'post GAME' } });
+    expect(search.getByRole('option', { name: /^Post-game review/ })).toBeVisible();
+    fireEvent.change(input, { target: { value: 'minimize' } });
+    expect(search.getByRole('option', { name: /^Post-game review/ })).toBeVisible();
+    fireEvent.change(input, { target: { value: 'post GAME' } });
+    await user.click(screen.getByRole('heading', { name: 'Startup' }));
+    expect(search.queryByRole('listbox')).toBeNull();
+    await user.click(input);
+    await user.click(search.getByRole('button', { name: 'Search' }));
+    await waitFor(() => expect(sectionOf(screen.getByRole('heading', { name: 'Post-game review' }))).toHaveFocus());
+  });
+});
+
 describe('Settings page layout', () => {
-  it('groups the cards under General, Tracking, Features, AI, Review, Streaming, Your data and Defaults after the Tracker card', async () => {
+  it('groups the cards under General, Tracking, Features, AI, Review, Sharing, Streaming, Your data and Defaults after the Tracker card', async () => {
     stubSettings();
     render(<SettingsPage />);
     await screen.findByText('Games captured');
 
     const groups = screen.getAllByRole('heading', { level: 2 }).map((node) => node.textContent);
-    expect(groups).toEqual(['General', 'Tracking', 'Features', 'AI', 'Review', 'Streaming', 'Your data', 'Defaults']);
+    expect(groups).toEqual(['General', 'Tracking', 'Features', 'AI', 'Review', 'Sharing', 'Streaming', 'Your data', 'Defaults']);
     const cards = screen.getAllByRole('heading', { level: 3 }).map((node) => node.textContent);
     expect(cards).toEqual([
       'Tracker',
@@ -260,6 +352,7 @@ describe('Settings page layout', () => {
       'Updates',
       'Saved game modes',
       'In-game overlay',
+      'Post-game review',
       'Buy on Paper',
       'Deck Finder Creators',
       'Deck naming',
@@ -271,6 +364,7 @@ describe('Settings page layout', () => {
       'Sideboard plan',
       'Losses review',
       'Review reasons',
+      'Share options',
       'Stream Kit',
       'Backup & restore',
       'Export MTGA Collection',
@@ -279,6 +373,24 @@ describe('Settings page layout', () => {
     // The Stream Kit card only points to the Stream Kit page.
     expect(screen.getByRole('link', { name: 'Open Stream Kit' })).toHaveAttribute('href', '#/stream-kit');
     expect(screen.queryByRole('article', { name: 'Full overlay' })).not.toBeInTheDocument();
+  });
+
+  it('remembers social destinations in this browser and always offers PDF', async () => {
+    stubSettings();
+    const view = render(<SettingsPage />);
+    const options = within(sectionOf(await screen.findByRole('heading', { name: 'Share options' })));
+    expect(options.getAllByRole('switch').map((item) => item.getAttribute('aria-checked')))
+      .toEqual(['true', 'true', 'false', 'true', 'true']);
+    expect(options.getByRole('switch', { name: 'Show Threads in Share' })).not.toBeChecked();
+    expect(options.getByText('Always on')).toBeVisible();
+    expect(options.queryByRole('switch', { name: /PDF/ })).toBeNull();
+    fireEvent.click(options.getByRole('switch', { name: 'Show X in Share' }));
+    fireEvent.click(options.getByRole('switch', { name: 'Show Threads in Share' }));
+    view.unmount();
+    render(<SettingsPage />);
+    expect(await screen.findByRole('switch', { name: 'Show X in Share' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Show Threads in Share' })).toBeChecked();
+    localStorage.clear();
   });
 
   it('puts Appearance under Startup in General, its two switches following the theme it is given', async () => {
@@ -355,6 +467,33 @@ describe('Settings page layout', () => {
     expect(await screen.findByText('Up to date', { selector: '.settings-badge' })).toBeInTheDocument();
   });
 
+  it('keeps other settings usable when the overlay status check fails', async () => {
+    const { state } = stubSettings();
+    state.overlay = {
+      enabled: null, available: null, running: null, binary: null, log: null,
+      error: 'Could not check the overlay. Reload Settings to try again.',
+    };
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    const card = sectionOf(await screen.findByRole('heading', { name: 'In-game overlay' }));
+    expect(await within(card).findByText('Status unavailable')).toBeInTheDocument();
+    expect(within(card).getByRole('status')).toHaveTextContent(/Reload Settings/);
+    expect(within(card).queryByRole('switch')).toBeNull();
+    expect(within(card).queryByRole('radio')).toBeNull();
+    expect(within(card).queryByRole('button', { name: /Start now|Preview overlay/ })).toBeNull();
+    await user.click(screen.getByRole('switch', { name: 'Post-game review' }));
+    await waitFor(() => expect(state.postGameReview).toBe(false));
+  });
+
+  it('keeps a normal overlay quit distinct from an unavailable status', async () => {
+    const { state } = stubSettings();
+    state.overlay.error = 'The overlay exited with code 23.';
+    render(<SettingsPage />);
+    const toggle = await screen.findByRole('switch', { name: 'In-game overlay' });
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByText(/exited with code|Status unavailable/)).toBeNull();
+  });
+
   it('starts and stops a sample preview without changing panel settings', async () => {
     const api = stubSettings();
     Object.assign(api.state.overlay, { enabled: true, running: true, panels: 'both' });
@@ -368,7 +507,9 @@ describe('Settings page layout', () => {
     await waitFor(() => expect(api.state.overlay.request).toBe('preview'));
     await user.click(within(card).getByRole('radio', { name: /^My deck only/ }));
     await waitFor(() => expect(api.state.overlay.panels).toBe('deck'));
-    expect(preview).toHaveAccessibleDescription(/after a minute/);
+    expect(preview).toHaveAccessibleDescription(/Edits save automatically.*game start/);
+    await user.click(within(card).getByRole('button', { name: 'Customize' }));
+    await waitFor(() => expect(api.state.overlay.request).toBe('open-settings'));
     expect(preview).toHaveAttribute('data-active', 'true');
     await user.click(within(card).getByRole('button', { name: 'Stop preview' }));
     await waitFor(() => expect(api.state.overlay.request).toBe('end-preview'));
@@ -421,7 +562,7 @@ describe('Settings page layout', () => {
     // A tracker from before the choice reports none: the rail.
     expect(rail).toBeChecked();
     expect(bar).not.toBeChecked();
-    expect(within(chooser).getByText('A slim strip attached to the left or right edge of the screen, one per panel.')).toBeInTheDocument();
+    expect(within(chooser).getByText('A slim strip on the left or right edge for each panel. Open Customize rails in overlay settings to choose and reorder stats for each side.')).toBeInTheDocument();
     const pictures = Array.from(chooser.querySelectorAll('img')).map((image) => image.getAttribute('src'));
     expect(pictures).toEqual(['/overlay/minimized-rail.png', '/overlay/minimized-bar.png', '/overlay/minimized-minimal.png']);
     // It comes after Panels in the card.
@@ -695,6 +836,112 @@ describe('Settings page layout', () => {
     expect(within(notice).queryByRole('button', { name: 'Use Ollama' })).toBeNull();
     await user.click(within(notice).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('previews both desktop examples without making requests', async () => {
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      this.removeAttribute('open');
+    };
+    // Isolate the preview from background requests made by other Settings cards.
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    const loss: ReasonEntry = {
+      label: 'Missed land drops', builtin: 'Mana screw', own: false, sides: ['loss'], suggested: true,
+      hidden_win: false, hidden_loss: false, deleted: false, origin: null, bo3_only: false, wins: 0, losses: 0,
+    };
+    const win: ReasonEntry = { ...loss, sides: ['win'], label: 'My sequencing', builtin: 'Play sequencing', suggested: false };
+    const custom: ReasonEntry = { ...win, label: 'My win tag', own: true, builtin: null };
+    render(<PostGamePreview reasons={[
+      win, { ...win, label: 'Boarded well', builtin: 'Sideboarding', bo3_only: true },
+      custom, { ...custom, label: 'Hidden win', hidden_win: true },
+      { ...loss, label: 'Flood', builtin: 'Flood' }, loss,
+      { ...loss, label: 'Sideboarding', builtin: 'Sideboarding', bo3_only: true },
+      { ...loss, label: 'Deleted', deleted: true }, { ...loss, label: 'Hidden loss', hidden_loss: true },
+      { ...custom, sides: ['loss'], label: 'My loss tag' },
+    ]} />);
+    const preview = screen.getByRole('button', { name: 'Preview post-game review' });
+    await user.click(preview);
+    const sample = within(screen.getByRole('dialog', { name: 'Post-game review' }));
+    expect(sample.getByRole('button', { name: 'Bo3 win', pressed: true })).toBeVisible();
+    expect(sample.getByRole('img', { name: /Flood detected/ })).toHaveAttribute('src', '/review/post-game-win.png');
+    expect(sample.getAllByRole('listitem').map(item => item.textContent)).toEqual([
+      'My sequencing (selected)', 'Boarded well', 'My win tag',
+    ]);
+    await user.click(sample.getByRole('button', { name: 'Bo1 loss' }));
+    expect(sample.getByRole('img', { name: /Mana screw detected/ })).toHaveAttribute('src', '/review/post-game-loss.png');
+    expect(sample.getAllByRole('listitem').map(item => item.textContent)).toEqual([
+      'Missed land drops Detected by Tracker', 'Flood', 'My loss tag',
+    ]);
+    await user.click(sample.getByRole('button', { name: 'Close dialog' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(preview).toHaveFocus();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('updates the preview after a saved reason edit without another read or a fallback tag', async () => {
+    const { state, fetchMock } = stubSettings();
+    const reason: ReasonEntry = {
+      label: 'Mana screw', builtin: 'Mana screw', own: false, sides: ['loss'], suggested: true,
+      hidden_win: false, hidden_loss: false, deleted: false, origin: null, bo3_only: false, wins: 0, losses: 0,
+    };
+    state.reasons = [reason];
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    const preview = await screen.findByRole('button', { name: 'Preview post-game review' });
+    await user.click(preview);
+    await user.click(screen.getByRole('button', { name: 'Bo1 loss' }));
+    expect(screen.getByRole('list', { name: 'Loss reasons' })).toHaveTextContent('Mana Screw Detected by Tracker');
+    await user.click(screen.getByRole('button', { name: 'Close dialog' }));
+    state.reasons = [{ ...reason, hidden_loss: true }];
+    await user.click(screen.getByRole('switch', { name: 'Show Mana screw on losses' }));
+    await user.click(preview);
+    await user.click(screen.getByRole('button', { name: 'Bo1 loss' }));
+    const sample = within(screen.getByRole('dialog', { name: 'Post-game review' }));
+    expect(sample.queryByRole('list')).toBeNull();
+    expect(sample.getByRole('img', { name: /Mana screw detected/ })).toBeVisible();
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/review/reasons')).toHaveLength(2);
+  });
+
+  it('keeps the preview and reason editor available with both features off', async () => {
+    const { state } = stubSettings({ games: 0 });
+    state.postGameReview = false;
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    const preview = await screen.findByRole('button', { name: 'Preview post-game review' });
+    expect(preview.querySelector('img')).toHaveAttribute('src', '/review/post-game-thumbnail.png');
+    const card = sectionOf(preview);
+    expect(card.previousElementSibling).toHaveAttribute('id', 'settings-overlay');
+    expect(within(card).getByRole('switch', { name: 'Post-game review' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'In-game overlay' })).not.toBeChecked();
+    expect(preview).toBeEnabled();
+    const reasons = sectionOf(screen.getByRole('heading', { name: 'Review reasons' }));
+    await user.click(within(reasons).getByRole('button', { name: 'Collapse Review reasons' }));
+    await user.click(within(card).getByRole('button', { name: 'Edit review reasons' }));
+    await waitFor(() => expect(reasons).toHaveFocus());
+    expect(within(reasons).getByRole('button', { name: 'Collapse Review reasons' })).toBeVisible();
+  });
+
+  it('saves post-game review independently of the overlay and saved modes', async () => {
+    const { state } = stubSettings();
+    const user = userEvent.setup();
+    const page = render(<SettingsPage />);
+    const toggle = await screen.findByRole('switch', { name: 'Post-game review' });
+    expect(toggle).toBeChecked();
+    expect(screen.getByText(/Drag the header to move the review/)).toBeVisible();
+    expect(screen.queryByRole('switch', { name: /Start minimized while sideboarding/ })).toBeNull();
+    const overlay = state.overlay.enabled;
+    await user.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(state.postGameReview).toBe(false);
+    expect(state.overlay.enabled).toBe(overlay);
+    expect(state.trackingSaves).toEqual([]);
+    page.unmount();
+    render(<SettingsPage />);
+    expect(await screen.findByRole('switch', { name: 'Post-game review' })).not.toBeChecked();
   });
 
   it('lists every saved game mode with Direct Challenge on, and saves one switch at a time', async () => {

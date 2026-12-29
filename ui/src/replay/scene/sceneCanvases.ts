@@ -1,7 +1,7 @@
 /**
  * Small procedural canvases used by the scene: the rounded-corner alpha mask
- * shared by every card, the soft card shadow, highlight rings, the dashed
- * "inferred" outline and the "?" back for unknown cards. Like materials.ts,
+ * shared by every card, the soft card shadow, highlight rings and the
+ * "?" back for unknown cards. Like materials.ts,
  * each returns a blank canvas when no 2D context exists (jsdom).
  */
 import { createSleeveCanvas } from '../materials';
@@ -90,28 +90,7 @@ export function createRingCanvas(): HTMLCanvasElement {
   return canvas;
 }
 
-/** Dashed outline with an "inferred" tag below the card. */
-export function createInferredCanvas(): HTMLCanvasElement {
-  const { canvas, ctx } = canvas2d(160, 250);
-  if (!ctx) return canvas;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-  ctx.lineWidth = 4;
-  ctx.setLineDash([12, 8]);
-  roundRectPath(ctx, 8, 8, 144, 200, 10);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.fillStyle = 'rgba(16, 20, 24, 0.82)';
-  roundRectPath(ctx, 34, 214, 92, 28, 8);
-  ctx.fill();
-  ctx.fillStyle = '#e8eef5';
-  ctx.font = '600 18px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('inferred', 80, 229);
-  return canvas;
-}
-
-/** Dashed outline (no tag) for a card castable from the graveyard; sized like the ring. */
+/** Dashed outline for a card castable from the graveyard; sized like the ring. */
 export function createCastableCanvas(): HTMLCanvasElement {
   const { canvas, ctx } = canvas2d(160, 214);
   if (!ctx) return canvas;

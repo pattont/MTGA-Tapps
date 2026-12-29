@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Bookmark, Check, Eye, FileText, Pencil, Plus, Share2 } from 'lucide-react';
+import { Bookmark, Check, Eye, FileText, Pencil, Share2 } from 'lucide-react';
 import { bookmarkCountText } from '../bookmarks';
 import { commanderMatchup } from '../commanderNames';
 import { MatchResult } from './MatchContext';
@@ -7,7 +7,7 @@ import { Badge } from '../components/Badge';
 import { ColorPips } from '../components/ColorPips';
 import { ReplayLink } from '../components/ReplayLink';
 import { CommanderMatchup } from './CommanderMatchup';
-import { OwnReasonPicker, ReasonChips } from './ReasonChips';
+import { AddReasonButton, OwnReasonPicker, ReasonChips } from './ReasonChips';
 import type { ReasonOption, ReviewLoss } from './reviewApi';
 import { useReviewSelection } from './reviewSelection';
 import {
@@ -147,7 +147,7 @@ export function LossCard({
           <time dateTime={loss.started_at}>{whenText(loss.started_at)}</time>
           {loss.match?.review ? <span className="review-ai-badge">Match review</span> : null}
           {loss.has_second_opinion ? <span className="review-ai-badge">AI Coach</span> : null}
-          {loss.bookmarks ? <BookmarkPill count={loss.bookmarks} /> : null}
+          {loss.bookmarks ? <BookmarkPill count={loss.bookmarks} pending={loss.pending_bookmarks} /> : null}
         </div>
       </div>
 
@@ -193,7 +193,7 @@ export function LossCard({
               onChange={(event) => setDraft(event.target.value)}
             />
             <div className="review-note-row">
-              <button className="review-button review-button-gold" disabled={noteBusy} type="button" onClick={() => void saveNote()}>
+              <button className="review-button review-button-primary" disabled={noteBusy} type="button" onClick={() => void saveNote()}>
                 {noteBusy ? 'Saving…' : 'Save note'}
               </button>
               <button
@@ -265,10 +265,7 @@ export function LossCard({
             </button>
           ) : null}
           {ready && !picking && !loss.nothing_to_learn ? (
-            <button className="review-chip review-chip-add" type="button" onClick={() => setPicking(true)}>
-              <Plus aria-hidden="true" />
-              Your own reason
-            </button>
+            <AddReasonButton wins={wins} onClick={() => setPicking(true)} />
           ) : null}
           {ready && !loss.nothing_to_learn && loss.reasons.length === 0 ? (
             <button
@@ -283,7 +280,7 @@ export function LossCard({
             <button
               aria-describedby={titleId}
               aria-haspopup="dialog"
-              className="review-pill"
+              className="review-pill review-pill-details"
               data-recap-pill={loss.game_id}
               type="button"
               onClick={(event) => links.onDetails(loss, event.currentTarget)}
@@ -301,11 +298,11 @@ export function LossCard({
 }
 
 /** "2 bookmarks", gold: the replay moments the player marked in this game. */
-export function BookmarkPill({ count }: { count: number }) {
+export function BookmarkPill({ count, pending }: { count: number; pending?: number }) {
   return (
-    <span className="review-bookmark-pill" title="Moments you bookmarked in the replay; Game details lists them">
+    <span className="review-bookmark-pill" title="Open Game details to see your bookmarked moments">
       <Bookmark aria-hidden="true" />
-      {bookmarkCountText(count)}
+      {bookmarkCountText(count)}{pending ? ` · ${pending} to review` : ''}
     </span>
   );
 }
@@ -371,10 +368,7 @@ export function LossFacts({ loss, wins = false }: { loss: ReviewLoss; wins?: boo
           <b>
             {lands.seen} of {lands.total}
           </b>
-          <span aria-hidden="true" className="review-landbar">
-            <i style={{ width: `${lands.seenPct}%` }} />
-            <u style={{ left: `${lands.expectedPct}%` }} />
-          </span>
+          <LandBarMeter lands={lands} />
           expected {lands.expected.toFixed(1)}
         </span>
       ) : null}
@@ -382,13 +376,30 @@ export function LossFacts({ loss, wins = false }: { loss: ReviewLoss; wins?: boo
       {verdict === 'screw' ? <Badge tone="screw">Mana screw</Badge> : null}
       {verdict === 'land_streak' ? <Badge tone="streak">Land streak</Badge> : null}
       {mulligan ? <Badge tone="mull">{mulligan}</Badge> : null}
+      <ReviewFlags loss={loss} />
+    </div>
+  );
+}
+
+export function LandBarMeter({ lands }: { lands: { seenPct: number; expectedPct: number } }) {
+  return (
+    <span aria-hidden="true" className="review-landbar">
+      <i style={{ width: `${lands.seenPct}%` }} />
+      <u style={{ left: `${lands.expectedPct}%` }} />
+    </span>
+  );
+}
+
+export function ReviewFlags({ loss }: { loss: ReviewLoss }) {
+  return (
+    <>
       {loss.after_two_losses ? <span className="review-fact">After two losses in a row</span> : null}
-      {flags.map((flag) => (
+      {worthTexts(loss).map((flag) => (
         <span key={flag.key} className="review-fact review-worth" title="Why the tracker hands this win over for a look">
           <Eye aria-hidden="true" />
           {flag.text}
         </span>
       ))}
-    </div>
+    </>
   );
 }

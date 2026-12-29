@@ -58,7 +58,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from .colors import COLOR_NAMES, COMBO_NAMES, colors_from_label, normalize_colors
+from .colors import COLOR_NAMES, COMBO_NAMES, HYBRID, colors_from_label, normalize_colors
 from .deck_names import ROLE_TYPES, canonical_name
 
 _config: Any = None
@@ -439,19 +439,21 @@ def local_url(provider: str) -> str:
 
 
 def _get_gemini_model() -> str:
-    return _get_model("gemini")
+    return getattr(_calls, "destination", (None, None))[0] or _get_model("gemini")
 
 
 def _seen_colors(colors_by_name: Optional[Mapping[str, str]]) -> str:
-    """WUBRG letters across every card whose color identity is known."""
+    """WUBRG letters supported by the seen cards, excluding flexible mana."""
     return normalize_colors(
-        "".join(ch for value in (colors_by_name or {}).values() for ch in str(value or "")).replace(
-            "C", ""
-        )
+        "".join(
+            value for value in (colors_by_name or {}).values() if value and value != HYBRID
+        ).replace("C", "")
     )
 
 
 def _color_tag(identity: str) -> str:
+    if identity == HYBRID:
+        return HYBRID
     letters = normalize_colors(str(identity or "").replace("C", ""))
     return letters or "colorless"
 
@@ -514,7 +516,7 @@ def _build_prompt(
     if seen:
         seen_names = ", ".join(COLOR_NAMES[letter] for letter in seen)
         colors_line = (
-            f"\nColors seen: {seen_names} ({seen}). Each card's color identity is in brackets"
+            f"\nColors seen: {seen_names} ({seen}). Each card's deck color evidence is in brackets"
             " (W white, U blue, B black, R red, G green).\n"
         )
         color_rule = (
@@ -1565,9 +1567,9 @@ def identify_deck(
     request was sent (whatever came back), for the usage log; a failing
     ``on_usage`` never costs the name.
 
-    colors_by_name maps a card name to its WUBRG color identity ("" or "C"
-    for colorless, None when unknown); the prompt shows it and a reply that
-    names a color no card had is dropped (see fits_seen_colors). ``types``
+    colors_by_name maps a card name to its WUBRG deck color evidence ("" or "C"
+    for colorless, HYBRID for flexible mana alone, None when unknown).
+    The prompt shows it and fits_seen_colors drops unsupported colors. ``types``
     are the format's deck types, most played first (``deck_names.deck_types``):
     the prompt asks for "<color word> <type>" with one of them when one fits,
     else one of the six roles; a reply in that shape with another type is kept,

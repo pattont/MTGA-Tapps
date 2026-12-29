@@ -43,7 +43,7 @@ export function ArenaDeckDetail({ deck, record, copy, cards, error, statusPills,
 
       <div className="deck-detail-controls deck-arena-controls">
         <p className="deck-arena-copy">
-          {copy ? <>Saved copy: <time dateTime={copy.updated_at}>{formatDateTime(copy.updated_at)}</time> · {copyKind(copy)}</> : 'Not saved locally yet'}
+          {copy ? <>Saved copy: <time dateTime={copy.saved_at}>{formatDateTime(copy.saved_at)}</time> · {copyKind(copy)}</> : 'Not saved locally yet'}
         </p>
         <div className="deck-detail-secondary">
           <button type="button" className={`deck-arena-favorite${deck.is_favorite ? ' is-favorite' : ''}`} aria-pressed={Boolean(deck.is_favorite)} disabled={busy || Boolean(arenaBlocked)}

@@ -1138,6 +1138,13 @@ class TrackerOpeningDeckMixin:
             # (Arena logs the duel scene as "None" -> "Home"): the overlay
             # drops the finished game's library.
             self._overlay_left_results_screen()
+            if scene_target in ("Home", "EventLanding", "Decks"):
+                self._leave_sideboarding()
+                # The result and the return to the menu can arrive in the
+                # same batch, before the deferred game summary runs.
+                if self.game_state.match_complete:
+                    self._left_review_screen = True
+                self._notify_desktop_review(None)
         if scene_target == "Home":
             # Entering Home abandons the previously visited event queue. Without
             # clearing this, a later Play match can inherit a stale Midweek label.

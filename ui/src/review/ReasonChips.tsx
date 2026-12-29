@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
-import { Check } from 'lucide-react';
+import { Check, Plus } from 'lucide-react';
 import type { ReasonOption } from './reviewApi';
 import { ownReasonSuggestions, type OfferedChip, type ReasonSuggestion } from './reviewModel';
 
@@ -29,6 +29,7 @@ export function ReasonChips({
         if (chip.own) classes.push('review-chip-own');
         if (chip.picked) classes.push('review-chip-on');
         if (chip.suggested) classes.push('review-chip-suggested');
+        if (chip.detectedScrew) classes.push('review-chip-screw');
         return (
           <button
             key={chip.label}
@@ -49,24 +50,37 @@ export function ReasonChips({
   );
 }
 
-/**
- * "+ Your own reason": type, and an existing reason is offered before a new
- * one is made.
- */
+function addLabel(wins: boolean) {
+  return wins ? 'Add win reason' : 'Add loss reason';
+}
+
+export function AddReasonButton({ wins, small = false, onClick }: {
+  wins: boolean;
+  small?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button className={`review-chip review-chip-add${small ? ' review-chip-small' : ''}`} type="button" onClick={onClick}>
+      <Plus aria-hidden="true" />
+      {addLabel(wins)}
+    </button>
+  );
+}
+
+/** Suggest existing reasons from this outcome before offering a new one. */
 export function OwnReasonPicker({
   options,
   picked,
   onPick,
   onClose,
-  wins = false,
+  wins,
 }: {
   options: readonly ReasonOption[];
   /** Reasons the game already has: not offered again. */
   picked: readonly string[];
   onPick: (choice: ReasonSuggestion) => Promise<void>;
   onClose: () => void;
-  /** Offered from a win: a reason added here shows on every win. */
-  wins?: boolean;
+  wins: boolean;
 }) {
   const id = useId().replace(/:/gu, '');
   const [text, setText] = useState('');
@@ -111,7 +125,7 @@ export function OwnReasonPicker({
   return (
     <div className="review-own">
       <label className="review-own-label" htmlFor={`own-reason-${id}`}>
-        Your own reason <small>a reason you add once shows on every {wins ? 'win' : 'loss'}</small>
+        {addLabel(wins)} <small>{wins ? 'Available for wins only.' : 'Available for losses only.'}</small>
       </label>
       <div className="review-own-row">
         <input
@@ -121,7 +135,7 @@ export function OwnReasonPicker({
           aria-controls={listId}
           aria-expanded={suggestions.length > 0}
           autoComplete="off"
-          // The picker opens on a click of "+ Your own reason": typing starts at once.
+          // Start typing as soon as the picker opens.
           autoFocus
           className="review-own-input"
           disabled={busy}
@@ -153,7 +167,7 @@ export function OwnReasonPicker({
               onClick={() => void choose(choice)}
               onMouseEnter={() => setActive(index)}
             >
-              <b>{choice.kind === 'new' ? `Add "${choice.label}" as a new reason` : choice.label}</b>
+              <b>{choice.kind === 'new' ? `Add "${choice.label}" to ${wins ? 'wins' : 'losses'}` : choice.label}</b>
               <span>{choice.detail}</span>
             </li>
           ))}

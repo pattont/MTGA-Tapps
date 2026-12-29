@@ -59,7 +59,7 @@ export function deckSortOptionId(sort: DeckSort): string {
   );
 }
 
-export function renderDeckCell(row: DeckWithCombatRow, showLastPlayed: boolean) {
+function renderDeckCell(row: DeckWithCombatRow, showLastPlayed: boolean, inlineColors = false) {
   const lastPlayed = showLastPlayed && row.last_played ? formatTimeAgo(row.last_played) : null;
   return (
     <div className="deck-cell">
@@ -68,15 +68,13 @@ export function renderDeckCell(row: DeckWithCombatRow, showLastPlayed: boolean) 
         <DeckLink deckName={row.deck_name}>
           <strong>{row.deck_name}</strong>
         </DeckLink>
-        <span>
-          {lastPlayed ? (
-            <span title={formatDateTime(row.last_played ?? '')}>Played {lastPlayed}</span>
-          ) : row.deck_visual.source === 'local_metadata' && row.deck_visual.card_name ? (
-            formatCardName(row.deck_visual.card_name)
-          ) : (
-            'No card data yet'
-          )}
-        </span>
+        {inlineColors && <ColorPips colors={row.colors} size={13} />}
+        {lastPlayed ? (
+          <span title={formatDateTime(row.last_played ?? '')}>Played {lastPlayed}</span>
+        ) : !inlineColors && (
+          <span>{row.deck_visual.source === 'local_metadata' && row.deck_visual.card_name
+            ? formatCardName(row.deck_visual.card_name) : 'No card data yet'}</span>
+        )}
       </div>
     </div>
   );
@@ -109,7 +107,7 @@ function profileTitle(row: {
   return detail ? `${pace}. ${detail}` : pace;
 }
 
-export const deckColumns: Column<DeckWithCombatRow>[] = [
+const deckColumns: (Column<DeckWithCombatRow> & { detail?: boolean })[] = [
   {
     key: 'deck_visual',
     header: 'Deck',
@@ -118,7 +116,8 @@ export const deckColumns: Column<DeckWithCombatRow>[] = [
   },
   {
     key: 'aggression_profile',
-    header: 'Profile',
+    header: 'Playstyle',
+    detail: true,
     render: (row) =>
       reliableDamage(row, row.aggression_profile) ? (
         <span title={profileTitle(row)}>
@@ -139,13 +138,14 @@ export const deckColumns: Column<DeckWithCombatRow>[] = [
   {
     key: 'win_rate',
     header: 'Win Rate',
-    render: (row) => <WinRateBar losses={row.losses} winRate={row.win_rate} wins={row.wins} />,
+    render: (row) => <WinRateBar showRecord losses={row.losses} winRate={row.win_rate} wins={row.wins} />,
     sortValue: (row) => row.win_rate,
     numeric: true,
   },
   {
     key: 'avg_damage_dealt',
     header: 'Dmg Dealt / Game',
+    detail: true,
     render: (row) => damageCell(row, row.avg_damage_dealt),
     sortValue: (row) => reliableDamage(row, row.avg_damage_dealt),
     numeric: true,
@@ -153,6 +153,7 @@ export const deckColumns: Column<DeckWithCombatRow>[] = [
   {
     key: 'avg_damage_taken',
     header: 'Dmg Taken / Game',
+    detail: true,
     render: (row) => damageCell(row, row.avg_damage_taken),
     sortValue: (row) => reliableDamage(row, row.avg_damage_taken),
     numeric: true,
@@ -160,6 +161,7 @@ export const deckColumns: Column<DeckWithCombatRow>[] = [
   {
     key: 'avg_attack_steps',
     header: 'Attacks / Game',
+    detail: true,
     render: (row) => formatNumber(row.avg_attack_steps),
     sortValue: (row) => row.avg_attack_steps,
     numeric: true,
@@ -167,6 +169,7 @@ export const deckColumns: Column<DeckWithCombatRow>[] = [
   {
     key: 'attackers_per_attack',
     header: 'Attackers / Attack',
+    detail: true,
     render: (row) => formatNumber(row.attackers_per_attack),
     sortValue: (row) => row.attackers_per_attack,
     numeric: true,
@@ -174,21 +177,40 @@ export const deckColumns: Column<DeckWithCombatRow>[] = [
   {
     key: 'avg_player_turns',
     header: 'Avg Turns',
+    detail: true,
     render: (row) => formatNumber(row.avg_player_turns),
     sortValue: (row) => row.avg_player_turns,
     numeric: true,
   },
 ];
 
-/** The columns for a sort: sorting by last played shows each deck's last game in place of its card name. */
-export function deckColumnsFor(sortKey: string): Column<DeckWithCombatRow>[] {
-  return sortKey === 'last_played'
-    ? deckColumns.map((column) =>
-        column.key === 'deck_visual'
-          ? { ...column, render: (row: DeckWithCombatRow) => renderDeckCell(row, true) }
-          : column,
-      )
-    : deckColumns;
+export type DeckLayout = 'full' | 'compact' | 'phone';
+
+export function deckColumnsFor(sortKey: string, layout: DeckLayout): Column<DeckWithCombatRow>[] {
+  return deckColumns.map((column) => {
+    if (column.key === 'deck_visual') {
+      return { ...column, render: (row) => renderDeckCell(row, sortKey === 'last_played', layout === 'phone') };
+    }
+    if ((column.detail && layout !== 'full') || (column.key === 'colors' && layout === 'phone')) {
+      return { ...column, hidden: true };
+    }
+    return column;
+  });
+}
+
+const details = deckColumns.filter((column) => column.detail);
+
+export function deckDetails(row: DeckWithCombatRow) {
+  return (
+    <dl className="deck-table-details">
+      {details.map((column) => (
+        <div key={column.key}>
+          <dt>{column.header}</dt>
+          <dd>{column.render?.(row)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 /** The sort menu's label for a header sort that matches none of its choices. */

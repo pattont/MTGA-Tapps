@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameDetail, GameParticipantStatsRow } from '../api';
 import { damageBasisOf, damageCoverage, damageTitle, isNewDamageCount } from '../damageCount';
@@ -121,5 +121,37 @@ describe('damage counted the new way or the old way', () => {
     expect(life.getByRole('row', { name: /Life lost/ })).toHaveTextContent('Life lost44');
     expect(screen.queryByText(/old count/i)).not.toBeInTheDocument();
     expect(screen.queryByText('Life paid')).not.toBeInTheDocument();
+  });
+
+  it('keeps all game rows and private draw counts straight with or without comparison bars', async () => {
+    serve(
+      game([
+        stats('player', {
+          damage_to_permanents: 0,
+          counters_drawn: 3,
+          counters_played: 2,
+          scry_top: 1,
+          scry_bottom: 3,
+          lands_lost: 2,
+          lands_replaced: 1,
+        }),
+        stats('opponent', { damage_to_permanents: 0, counters_drawn: 9, spells_countered: 1 }),
+      ]),
+    );
+    const { container } = render(<GameDetailPage gameId="g1" />);
+    const toggle = await screen.findByRole('checkbox', { name: 'Comparison bars' });
+    expect(toggle).toBeChecked();
+    const combat = container.querySelector('#game-combat')!;
+    expect(combat.querySelectorAll('.battle-row')).toHaveLength(44);
+    expect(combat).toHaveTextContent('You drew 3');
+    expect(combat).not.toHaveTextContent('You drew 9');
+    expect(combat).toHaveTextContent('Counters successful1');
+    expect(combat).toHaveTextContent('Counters failed1');
+    expect(combat).toHaveTextContent('Scried to top1(25%)');
+    expect(combat).toHaveTextContent('Land replacement rate50%');
+    const before = combat.textContent;
+    fireEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(combat.textContent).toBe(before);
   });
 });

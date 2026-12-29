@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import argparse
 import re
-import shutil
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable, List, Optional
 
-from . import game_delete
+from . import game_delete, game_derived, interrupted_games
 from .analytics import AnalyticsStore
 from .date_repair import repair_swapped_log_dates
 from .format_normalizer import trusted_queue_raw
@@ -519,8 +518,11 @@ def _missing_completed_game_records(conn: sqlite3.Connection) -> List[_MissingGa
         """
     ).fetchall()
 
+    protected = interrupted_games.protected_session(conn)
     records: List[_MissingGameRecord] = []
     for session_id, game_id, match_id, first_event, last_event in event_groups:
+        if session_id == protected:
+            continue
         group = next(
             (
                 item
@@ -682,6 +684,25 @@ def _missing_completed_game_findings(conn: sqlite3.Connection) -> Iterable[Audit
         )
 
 
+def _interrupted_game_findings(conn: sqlite3.Connection) -> Iterable[AuditFinding]:
+    for game in interrupted_games.find(conn):
+        when = f"Game started {game.start.replace('T', ' ')}. " if game.start else ""
+        turn = f" on turn {game.turn}" if game.turn else ""
+        yield AuditFinding(
+            code=interrupted_games.CODE,
+            severity="warning",
+            table_name="game_events" if game.events else "tracker_sessions",
+            row_id=game.key,
+            message=(
+                f"{when}Tracking stopped{turn} before a result was recorded. "
+                "The tracker removes the partial game at startup without changing your record."
+            ),
+            current_value=f"{game.events} events",
+            suggested_value="remove partial game",
+            repairable=True,
+        )
+
+
 def _ghost_game_findings(conn: sqlite3.Connection) -> Iterable[AuditFinding]:
     """Flag post-concede ghost games: zero turns, zero duration, no cards seen."""
     for row in conn.execute(
@@ -777,6 +798,7 @@ def audit_database(
     if not db_path.exists():
         raise FileNotFoundError(f"Analytics DB not found: {db_path}")
     with _connect(db_path, readonly=readonly) as conn:
+        conn.execute("BEGIN")
         findings = []
         findings.extend(_format_queue_findings(conn))
         findings.extend(_turn_count_findings(conn))
@@ -786,6 +808,7 @@ def audit_database(
         findings.extend(_ghost_game_findings(conn))
         findings.extend(_unknown_card_label_findings(conn))
         findings.extend(_missing_completed_game_findings(conn))
+        findings.extend(_interrupted_game_findings(conn))
         findings.extend(_game_event_assignment_findings(conn))
         findings.extend(_empty_game_findings(conn))
         return findings
@@ -1025,16 +1048,19 @@ def _delete_empty_game(conn: sqlite3.Connection, game_id: str) -> int:
 def repair_database(db_path: Path = DEFAULT_DB_PATH, *, backup: bool = False) -> RepairResult:
     """Repair safe DB inconsistencies and return findings seen before repair."""
     db_path = Path(db_path)
-    findings = audit_database(db_path)
+    findings = audit_database(db_path, readonly=True)
     repairable = [finding for finding in findings if finding.repairable]
+    interrupted = {f.row_id for f in repairable if f.code == interrupted_games.CODE}
     backup_path: Optional[Path] = None
-    if repairable and backup:
-        backup_path = db_path.with_name(
-            f"{db_path.name}.backup.{datetime.now().strftime('%Y%m%d%H%M%S')}.audit-repair"
-        )
-        shutil.copy2(db_path, backup_path)
+    if repairable and (backup or interrupted):
+        backup_path = interrupted_games.online_backup(db_path, "audit-repair")
 
-    with _connect(db_path) as conn:
+    # A partial-game cleanup needs no schema maintenance. In particular,
+    # don't expire the console evidence between the scan and the recheck.
+    only_interrupted = bool(interrupted) and len(interrupted) == len(repairable)
+    connect = sqlite3.connect if only_interrupted else _connect
+    with game_derived.WRITE_LOCK, connect(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
         repaired_count = 0
         missing_records = {
             record.game_id: record for record in _missing_completed_game_records(conn)
@@ -1071,14 +1097,19 @@ def repair_database(db_path: Path = DEFAULT_DB_PATH, *, backup: bool = False) ->
                 repaired_count += _delete_unknown_card_label(
                     conn, finding.table_name, finding.row_id, str(finding.current_value)
                 )
-        AnalyticsStore.backfill_estimated_game_turn_times(conn)
-        AnalyticsStore.backfill_game_turn_counts(conn)
+        if not only_interrupted:
+            AnalyticsStore.backfill_estimated_game_turn_times(conn)
+            AnalyticsStore.backfill_game_turn_counts(conn)
         if repaired_count:
             # A repair can rebuild or remove games and their card rows; the
             # stored per-game values are recomputed at the next launch.
-            from . import game_derived
-
             game_derived.invalidate_all(conn)
+        if interrupted:
+            # Recheck after any reconstructions or event reassignments, with
+            # the writer lock held. A newly finished game must always win.
+            repaired_count += interrupted_games.remove(
+                conn, [g for g in interrupted_games.find(conn) if g.key in interrupted]
+            )
         conn.commit()
     return RepairResult(findings=findings, repaired_count=repaired_count, backup_path=backup_path)
 
@@ -1108,7 +1139,7 @@ def main() -> None:
             print(f"Backup: {result.backup_path}")
         print(f"Repaired: {result.repaired_count}")
     else:
-        _print_findings(audit_database(args.db))
+        _print_findings(audit_database(args.db, readonly=True))
 
 
 if __name__ == "__main__":

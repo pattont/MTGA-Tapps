@@ -8,6 +8,7 @@
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { formatCardName } from '../../format';
+import { ABILITY_COLORS, ABILITY_GLYPHS } from '../scene/abilities';
 import { PICTURES_MAX, UNDER_MAX_ROWS, previewPosition, underPictures } from '../scene/hoverStore';
 import type { HoverStore, HoverUnder, PreviewBox } from '../scene/hoverStore';
 import type { TextureStore } from '../scene/textureStore';
@@ -99,7 +100,10 @@ function UnderList({ store, under }: { store: TextureStore; under: readonly Hove
             <span className="replay-preview-under-thumb" aria-hidden="true">
               {item.name ? <PreviewCard store={store} card={item.card} name={item.name} /> : null}
             </span>
-            <span className="replay-preview-under-name">{item.name ? formatCardName(item.name) : 'Face-down card'}</span>
+            <span className="replay-preview-under-name">
+              {item.name ? formatCardName(item.name) : 'Face-down card'}
+              {item.grants?.length ? <small>Grants {item.grants.join(', ')} (estimated)</small> : null}
+            </span>
             {item.zone === 'exile' ? <span className="replay-preview-under-tag">exiled</span> : null}
           </li>
         ))}
@@ -152,6 +156,13 @@ export function CardPreview({ hover, store }: { hover: HoverStore; store: Textur
             <PreviewCard key={`${info.card ?? ''}|${info.name}`} store={store} card={info.card} name={info.name} />
           </div>
           {info.note ? <div className="replay-preview-note">{info.note}</div> : null}
+          {info.abilities?.length ? (
+            <div className="replay-preview-abilities">
+              {info.abilities.map(name => (
+                <span key={name}><i aria-hidden="true" style={{ color: ABILITY_COLORS[name] }}>{ABILITY_GLYPHS[name]}</i>{name}</span>
+              ))}
+            </div>
+          ) : null}
           {under.length ? <UnderList store={store} under={under} /> : null}
         </div>
         {box.pictureColumns ? <UnderPictures store={store} under={under} box={box} /> : null}

@@ -1,7 +1,20 @@
 """Mutable tracker state and event models."""
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, NamedTuple, Optional, Set, Union
+
+
+class GameStarted(NamedTuple):
+    """A game started. Release the plan reservation without disturbing the review."""
+
+
+class Sideboarding(NamedTuple):
+    """Arena has opened its deck editor for the next game."""
+
+    game_id: str
+
+
+ReviewEvent = Optional[Union[str, GameStarted, Sideboarding]]
 
 
 class CardEvent:
@@ -181,6 +194,7 @@ class GameState:
         self.library_departures: Dict[str, int] = {}
         self.library_returns: Dict[str, int] = {}
         self.library_seen_annotations: set = set()
+        self.overlay_zones: Dict[int, Dict[str, Any]] = {}
         self.library_size_by_seat: Dict[int, int] = {}
         #: Seats whose library size may be out of date: Arena summarized a
         #: message (no zones logged) since it last listed that library.
@@ -311,6 +325,7 @@ class GameState:
         #: or a finalMatchResult) — distinguishes "game over, match continues"
         #: from "match over" for Bo3.
         self.arena_match_over = False
+        self.sideboarding = False
         self.player_display_name: Optional[str] = None
         self.opponent_display_name: Optional[str] = None
         self.player_deck_name: Optional[str] = None

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onBookmarksChanged } from '../bookmarksApi';
 import { fetchReview, type ReviewData, type ReviewQuery } from './reviewApi';
 import { withChanges, type LossChange } from './reviewModel';
 
@@ -55,6 +56,7 @@ export function useReview(query: ReviewQuery) {
 
   useEffect(() => {
     load();
+    return onBookmarksChanged(load);
   }, [load]);
 
   /** Show `changes` at once, run `request`, then read again; on failure take them back and throw. */

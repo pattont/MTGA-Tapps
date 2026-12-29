@@ -10,6 +10,7 @@ import {
 import { colorComboLabel } from '../colorCombos';
 import { countColorOptions, type ColorOption } from '../colorOptions';
 import { formatDateTime } from '../format';
+import { gameCount, queueLabel } from '../formatMix';
 import { groupRecentGames } from '../matchRollup';
 import { makeRecentGameColumns, type RecentGameWithDrawQuality } from '../recentGameColumns';
 import { CommanderLine } from './CommanderLine';
@@ -169,10 +170,9 @@ export function GamesPage({
     };
   }, [rows]);
 
-  const visibleRows = useMemo(
-    () => rowsInView(rows, { search: filters.search, quick: quickFilter, colors: filters.colors, deckColors: filters.deckColors }),
-    [filters.colors, filters.deckColors, filters.search, quickFilter, rows],
-  );
+  const view = useMemo(() => ({ ...filters, quick: quickFilter }), [filters, quickFilter]);
+  const visibleRows = useMemo(() => rowsInView(rows, view), [rows, view]);
+  const formatLabel = filters.queue ? queueLabel(filters.queue) : quickFilterLabel(quickFilter);
   // The table: the games in view with each Best-of-3 match as one row, as Recent Games shows them
   // (filtered per game first, then grouped). The Games Report keeps the per-game rows.
   const tableRows = useMemo(() => groupRecentGames(visibleRows), [visibleRows]);
@@ -184,9 +184,9 @@ export function GamesPage({
   const loadReportRows = useCallback(
     async (period: GamesReportPeriod, signal: AbortSignal) => {
       const response = await fetchAllGames({ ...filters, days: period.days, since: period.since, until: period.until }, signal);
-      return rowsInView(response.games, { search: filters.search, quick: quickFilter, colors: filters.colors, deckColors: filters.deckColors });
+      return rowsInView(response.games, view);
     },
-    [filters, quickFilter],
+    [filters, view],
   );
 
   // A match's games go together: the groups come from every loaded game, so a
@@ -240,7 +240,9 @@ export function GamesPage({
       ) : null}
       <Section
         id="all-games-list"
-        description={`Every tracked game (${loadState.response.total} total), newest first. A Best-of-3 match is one row: open it for its games.`}
+        description={filters.queue
+          ? `${formatLabel} · ${gameCount(visibleRows.length)} in view. Open a Best-of-3 match to see its games.`
+          : `Every tracked game (${loadState.response.total} total), newest first. A Best-of-3 match is one row: open it for its games.`}
       >
         {!editing && onFiltersChange ? (
           <FilterBar
@@ -283,7 +285,13 @@ export function GamesPage({
             apply={(search) => onFiltersChange({ ...filters, search, quick: quickFilter })} />
         )}
         <div className="list-toolbar">
-          <FormatQuickFilters value={quickFilter} onChange={selectQuickFilter} />
+          {filters.queue ? (
+            <button className="quick-filter quick-filter-active" type="button"
+              aria-label={`Clear format filter, ${formatLabel}`}
+              onClick={() => onFiltersChange?.({ ...filters, queue: undefined, format: undefined })}>
+              {formatLabel} ×
+            </button>
+          ) : <FormatQuickFilters value={quickFilter} onChange={selectQuickFilter} />}
           {editing ? null : (
             <div className="list-toolbar-actions">
               <EditButton
@@ -306,7 +314,7 @@ export function GamesPage({
                 className="deck-export-button deck-report-button"
                 type="button"
                 disabled={!visibleRows.length}
-                title="A PDF of the games listed here: a summary page, then every game"
+                title="Export the games listed here as PDF or CSV"
                 onClick={(event) => setGamesReportOpener(event.currentTarget)}
               >
                 <FileText aria-hidden="true" />
@@ -329,7 +337,7 @@ export function GamesPage({
                 className="deck-export-button deck-report-button"
                 type="button"
                 disabled={Boolean(deleteOpener)}
-                title="A PDF of the games ticked here: a summary page, then every game"
+                title="Export the games ticked here as PDF or CSV"
                 onClick={(event) => setSelectedReportOpener(event.currentTarget)}
               >
                 <FileText aria-hidden="true" />
@@ -355,7 +363,7 @@ export function GamesPage({
             rows={visibleRows}
             scope={{
               deck: filters.deck,
-              formatLabel: filters.search ? [quickFilterLabel(quickFilter), 'Filtered games'].filter(Boolean).join(' · ') : quickFilterLabel(quickFilter),
+              formatLabel: filters.search ? [formatLabel, 'Filtered games'].filter(Boolean).join(' · ') : formatLabel,
               result: filters.search?.result === 'win' || filters.search?.result === 'loss' ? filters.search.result : undefined,
               days: filters.days,
               since: filters.since,

@@ -94,7 +94,7 @@ describe('TrendChart', () => {
     expect(screen.getByText(/Sep.*23.*2026/)).toBeInTheDocument();
   });
 
-  it('plots only the selected games while using earlier games for the rolling rate', () => {
+  it('separates the earlier games from the selected record and extremes', () => {
     const historicalRows = Array.from({ length: 40 }, (_, index) => ({
       game_id: String(index),
       started_at: `2026-06-01T12:${String(index).padStart(2, '0')}:00`,
@@ -104,19 +104,39 @@ describe('TrendChart', () => {
     const { container } = render(<TrendChart rows={historicalRows} visibleGames={10} showSummary />);
 
     expect(screen.getByRole('img', { name: 'Rolling win rate across 10 games, currently 33%' })).toBeInTheDocument();
-    const summary = screen.getByLabelText('Average win rate and rolling extremes');
-    expect(summary).toHaveTextContent('Average Win Rate0%');
+    const summary = screen.getByLabelText('Selected range win rate and rolling extremes');
+    expect(summary).toHaveTextContent('Selected Range Win Rate0%');
     expect(summary).toHaveTextContent('Low %33%');
     expect(summary).toHaveTextContent('High %63%');
     expect(container.querySelector('.trend-axis-record')).toHaveTextContent('10 games · 0 wins / 10 losses');
     expect(container.querySelectorAll('.trend-point')).toHaveLength(3);
+    expect(container.querySelector('.history-earlier')).toBeInTheDocument();
+    const chart = screen.getByRole('img');
+    fireEvent.keyDown(chart, { key: 'Home' });
+    expect(screen.getByRole('status')).toHaveTextContent('Before range');
+    fireEvent.keyDown(chart, { key: 'End' });
+    expect(screen.getByRole('status')).toHaveTextContent('10–20 in 30 games');
+    expect(screen.getByRole('status')).not.toHaveTextContent('Before range');
+  });
+
+  it('uses the server calendar boundary even when only one game falls in range', () => {
+    const history = Array.from({ length: 59 }, () => ({ ...rows[0], before_range: true }));
+    render(<TrendChart rows={[...history, rows[2]]} showSummary />);
+    const summary = screen.getByLabelText('Selected range win rate and rolling extremes');
+    expect(summary).toHaveTextContent('Selected Range Win Rate0%');
+    expect(summary).toHaveTextContent('High %97%');
+    expect(screen.getByText('Before range')).toBeInTheDocument();
+    expect(screen.getByText('50%')).toBeInTheDocument();
+    expect(screen.getByText('1 game · 0 wins / 1 loss')).toBeInTheDocument();
+    fireEvent.focus(screen.getByRole('img'));
+    expect(screen.getByRole('status')).toHaveTextContent('Previous 30 games · 100%');
   });
 
   it('shows the selected period record under the chart', () => {
     render(<TrendChart rows={rows} showSummary />);
 
-    const summary = screen.getByLabelText('Average win rate and rolling extremes');
-    expect(summary).toHaveTextContent('Average Win Rate60%');
+    const summary = screen.getByLabelText('Selected range win rate and rolling extremes');
+    expect(summary).toHaveTextContent('Selected Range Win Rate60%');
     expect(summary).toHaveTextContent('Low %—');
     expect(summary).toHaveTextContent('High %—');
     expect(screen.getByText('5 games · 3 wins / 2 losses')).toBeInTheDocument();

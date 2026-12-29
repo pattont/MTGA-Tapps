@@ -11,7 +11,7 @@ const CHOICES: Array<{ value: OverlayMinimized; label: string; note: string; pic
   {
     value: 'rail',
     label: 'Rail',
-    note: 'A slim strip attached to the left or right edge of the screen, one per panel.',
+    note: 'A slim strip on the left or right edge for each panel. Open Customize rails in overlay settings to choose and reorder stats for each side.',
     picture: 'minimized-rail.png',
   },
   {
@@ -48,6 +48,8 @@ export function OverlayMinimizedChooser({
 }) {
   return (
     <fieldset
+      data-setting="Minimized appearance"
+      data-keywords="rail bar minimal style"
       aria-disabled={disabled || undefined}
       className={disabled ? 'collection-export-formats overlay-min overlay-min-busy' : 'collection-export-formats overlay-min'}
     >

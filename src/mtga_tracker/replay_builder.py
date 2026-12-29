@@ -1,6 +1,6 @@
 """Replay stream for games captured with structured rows, plus serving glue.
 
-``build_recorded`` turns the ``game_events`` rows of a ``replay_version = 1``
+``build_recorded`` turns the ``game_events`` rows of a ``replay_version >= 1``
 game (``docs/REPLAY_FORMAT.md`` section 1) into the stream of section 2.
 ``load_replay_rows`` reads everything one game needs in a handful of
 queries, ``build_stream`` picks the builder or the text reconstructor, and
@@ -22,6 +22,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
+from .card_database import REPLAY_KEYWORD_ABILITY_IDS
 from .replay_sickness import (
     SICKNESS_CAPTURE_VERSION,
     SICKNESS_ESTIMATE_LIMITATION,
@@ -205,7 +206,7 @@ def _zone(value: Any) -> str:
 
 
 #: Silent state rows of a turn's beginning; moves (opening hands) never move.
-_HOISTABLE_KINDS = ("untap", "tap", "unsick", "sick", "phase", "pt", "counter")
+_HOISTABLE_KINDS = ("untap", "tap", "unsick", "sick", "phase", "pt", "counter", "abilities")
 
 
 _HEADER_TURN_RE = re.compile(r"^\s*Turn (\d+) - ")
@@ -891,6 +892,7 @@ class RecordedBuilder:
         self.log = EventLog()
         self.cards = CardRegistry()
         self.zone_of: Dict[str, str] = {}
+        self.abilities: Dict[str, List[str]] = {}
         self.owner_of: Dict[str, int] = {}
         self.card_of: Dict[str, Optional[str]] = {}
         self.open_stack: Dict[str, Dict[str, Any]] = {}
@@ -973,6 +975,8 @@ class RecordedBuilder:
         if card is not None:
             self.card_of[obj] = card
         self.zone_of[obj] = dest
+        if dest != "battlefield":
+            self.abilities.pop(obj, None)
         self.owner_of.setdefault(obj, owner)
         return self.log.emit(
             "move",
@@ -1419,7 +1423,7 @@ class RecordedBuilder:
             source = self.zone_of[obj]
         if source == "stack":
             self._close_for_object(obj, payload.get("reason"))
-        return self._emit_move(
+        event = self._emit_move(
             obj,
             card,
             source,
@@ -1432,6 +1436,47 @@ class RecordedBuilder:
             exiled_with=_obj(payload.get("with")) if dest == "exile" else None,
             moved_by=_obj(payload.get("by")),
             chosen=payload.get("chosen") if isinstance(payload.get("chosen"), str) else None,
+        )
+        if dest == "battlefield":
+            self._apply_current_stats(event, payload)
+            names = self._ability_names(payload)
+            if names is not None:
+                event["abilities"] = self.abilities[obj] = names
+        return event
+
+    @staticmethod
+    def _apply_current_stats(event, payload):
+        # Arena's first battlefield snapshot already includes entry counters.
+        # A separate pt row only arrives when these totals change later.
+        power, toughness = _int(payload.get("power")), _int(payload.get("toughness"))
+        if power is not None and toughness is not None:
+            event.update(power=power, toughness=toughness)
+
+    def _ability_names(self, payload: Dict[str, Any]) -> Optional[List[str]]:
+        ids = payload.get("ability_ids")
+        if not isinstance(ids, list) or not all(type(i) is int for i in ids):
+            return None
+        facts = self.rows.get("card_facts") or {}
+        names = set()
+        for ability_id in ids:
+            name = REPLAY_KEYWORD_ABILITY_IDS.get(ability_id) or (
+                facts.get(f"#ability:{ability_id}") or {}
+            ).get("keyword")
+            if name:
+                names.add(name)
+        return sorted(names)
+
+    def _on_abilities(self, row, payload):
+        obj = _obj(row.get("object_id"))
+        if obj is None or self.zone_of.get(obj) != "battlefield":
+            return None
+        names = self._ability_names(payload)
+        previous = self.abilities.get(obj)
+        if names is None or names == previous:
+            return None
+        self.abilities[obj] = names
+        return self.log.emit(
+            "abilities", obj=obj, card=self.card_of.get(obj), previous=previous, abilities=names
         )
 
     def _on_tap(self, row, payload, kind="tap"):
@@ -1491,9 +1536,12 @@ class RecordedBuilder:
             return None
         self._ensure(obj, "battlefield", self._seat(row))
         self.card_of[obj] = card
-        return self.log.emit(
+        event = self.log.emit(
             "identity", obj=obj, card=card, face_down=bool(payload.get("face_down"))
         )
+        if not event["face_down"]:
+            self._apply_current_stats(event, payload)
+        return event
 
     def _on_stack_push(self, row, payload):
         stack_id = str(payload.get("stack_id") or self._new_synthetic("s-auto-"))
@@ -1742,11 +1790,14 @@ class RecordedBuilder:
                 for obj, card in self.card_of.items()
                 if card and self.owner_of.get(obj) == seat
             }
-            info["colors"] = seat_colors(self.cards.cards.get(key) for key in sorted(keys))
+            info["colors"] = seat_colors(
+                (self.cards.cards.get(key) for key in sorted(keys)),
+                commander=bool(info.get("commanders")),
+            )
 
 
 def build_recorded(rows: Dict[str, Any]) -> Dict[str, Any]:
-    """Stream for a ``replay_version = 1`` game (``fidelity: recorded``)."""
+    """Stream for a ``replay_version >= 1`` game (``fidelity: recorded``)."""
     return RecordedBuilder(rows).run()
 
 
@@ -1958,6 +2009,8 @@ def attach_card_facts(stream: Dict[str, Any], facts: Dict[str, Dict[str, Any]]) 
         if not fact:
             continue
         entry["keywords"] = list(fact.get("keywords") or [])
+        if fact.get("attachment_keywords"):
+            entry["attachment_keywords"] = list(fact["attachment_keywords"])
         entry["back_face"] = bool(fact.get("back_face"))
         if entry.get("is_token"):
             continue

@@ -216,6 +216,7 @@ export interface OfferedChip {
   picked: boolean;
   /** The tracker's Draw Status points at it (never picked for you). */
   suggested: boolean;
+  detectedScrew?: boolean;
 }
 
 /**
@@ -236,11 +237,13 @@ export function offeredChips(
     const isPicked = picked.has(key);
     if (!isPicked && (option.hidden || (option.bo3_only && loss.best_of !== 3))) continue;
     seen.add(key);
+    const detected = suggested.has(key) || option.suggested === true;
     chips.push({
       label: option.label,
       own: option.own,
       picked: isPicked,
-      suggested: !isPicked && (suggested.has(key) || option.suggested === true),
+      suggested: !isPicked && detected,
+      detectedScrew: detected && !option.own && (option.builtin ?? option.label) === 'Mana screw',
     });
   }
   // A picked label the list no longer holds (removed elsewhere) stays, so it can be unpicked.
@@ -255,7 +258,7 @@ export type ReasonSuggestion =
   | { kind: 'new'; label: string; detail: string };
 
 /**
- * "+ Your own reason": what the typed text could be, an existing reason first
+ * What the typed text could be, an existing reason first
  * (a built-in one, one of your own, one switched off here), then a new reason
  * (left out when the text is a reason already).
  */
@@ -288,7 +291,7 @@ export function ownReasonSuggestions(
   }
   const clean = cleanOwnLabel(text);
   if ('label' in clean && !taken.has(fold(clean.label)) && !pickedKeys.has(fold(clean.label))) {
-    out.push({ kind: 'new', label: clean.label, detail: 'a new reason, offered on every loss' });
+    out.push({ kind: 'new', label: clean.label, detail: 'Use now and in future reviews' });
   }
   return out.slice(0, 6);
 }
@@ -297,12 +300,13 @@ export function ownReasonSuggestions(
 
 /** A loss's state, as review.py words it (in its order of precedence). */
 export function lossState(
-  loss: Pick<ReviewLoss, 'reasons' | 'nothing_to_learn' | 'note' | 'tags' | 'quick' | 'bookmarks'>,
+  loss: Pick<ReviewLoss, 'reasons' | 'nothing_to_learn' | 'note' | 'tags' | 'quick' | 'bookmarks' | 'pending_bookmarks'>,
 ): LossState {
   if (loss.reasons.length) return 'reason';
   if (loss.nothing_to_learn) return 'nothing';
   // A bookmark reviews a game as a note does.
-  if (loss.note.trim() || loss.tags.length || (loss.bookmarks ?? 0) > 0) return 'note';
+  if (loss.note.trim() || loss.tags.length || (loss.bookmarks ?? 0) > (loss.pending_bookmarks ?? 0)) return 'note';
+  if (loss.pending_bookmarks) return 'to_review';
   if (loss.quick) return 'quick';
   return 'to_review';
 }
@@ -339,7 +343,7 @@ export function withChanges(data: ReviewData, changes: Readonly<Record<string, L
     strip: data.strip.map((mark) => ({ ...mark, state: byId.get(mark.game_id)?.state ?? mark.state })),
     reviewed: lossGames.length - toReview.length,
     to_review: toReview.length,
-    quick_to_review: toReview.filter((loss) => loss.quick).length,
+    quick_to_review: quickToFold(toReview).length,
     nothing_to_learn: lossGames.filter((loss) => loss.nothing_to_learn).length,
     with_reason: lossGames.filter((loss) => loss.reasons.length > 0).length,
     oldest_unreviewed: oldest ? { game_id: oldest.game_id, started_at: oldest.started_at } : null,
@@ -468,6 +472,7 @@ export function tabList(
     if (!matchesFilter(loss, options.filter ?? null)) return false;
     if (tab === 'all') return true;
     if (tab === 'reviewed') return loss.reviewed;
+    if (loss.pending_bookmarks && !loss.reviewed) return true;
     if (kept.has(loss.game_id)) return true;
     if (tab === 'worth') return !loss.reviewed && !loss.quick && (loss.worth_a_look?.length ?? 0) > 0;
     return !loss.reviewed && !loss.quick;
@@ -477,7 +482,7 @@ export function tabList(
 
 /** The unreviewed quick concessions: the folded row and its one button. */
 export function quickToFold(losses: readonly ReviewLoss[]): ReviewLoss[] {
-  return losses.filter((loss) => loss.quick && !loss.reviewed);
+  return losses.filter((loss) => loss.quick && !loss.reviewed && !loss.pending_bookmarks);
 }
 
 export function tabCounts(losses: readonly ReviewLoss[]): Record<ReviewTab, number> {

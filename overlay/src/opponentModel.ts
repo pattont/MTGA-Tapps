@@ -41,11 +41,6 @@ export function groupSeen(cards: OpponentCard[]): { groups: SeenGroup[]; lands: 
   return { groups, lands: [...lands].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)) };
 }
 
-/** Distinct nonland cards played: the rail's "Seen" cell. */
-export function nonlandSeen(cards: OpponentCard[]): number {
-  return cards.filter((card) => !isLand(card)).length;
-}
-
 /** WUBRG letters in colour-wheel order, duplicates and other letters dropped. */
 export function colorLetters(colors: string | null | undefined): string[] {
   const shown = new Set((colors ?? '').toUpperCase().split(''));
@@ -56,6 +51,7 @@ export function colorLetters(colors: string | null | undefined): string[] {
     (ui/src/stream/liveView.ts `DECK_MATCH_NOTES`) says the same with the
     dashboard's spelling ("colors"): change both. */
 const DECK_MATCH_NOTES: Partial<Record<OverlayOpponent['deck']['source'], string>> = {
+  match: 'From this match',
   list: 'Matches current meta decks',
   rule: 'From its signature cards',
   role: 'By its colours and cards',

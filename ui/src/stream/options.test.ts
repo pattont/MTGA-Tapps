@@ -30,7 +30,7 @@ describe('parseStreamOptions', () => {
       opponent: false,
       who: 'opponent',
       seconds: 12,
-      opacity: 60,
+      opacity: 72,
       sideboard: 'right',
       names: 'type',
       count: 10,

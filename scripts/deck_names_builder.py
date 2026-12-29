@@ -27,7 +27,7 @@ import time
 import urllib.request
 import zipfile
 from collections import Counter, defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import (
     Any,
@@ -270,6 +270,16 @@ def fetch_ladder(
                     decks=decks,
                     counts=counts,
                 )
+                if (
+                    kind == 0
+                    and pool != "brawl"
+                    and any(isinstance(row, dict) and row.get("stats") for row in archetypes)
+                ):
+                    raw.update(
+                        sample_start=_utc_text(period.get("start_ts")),
+                        sample_through=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                        sample_rows=archetypes,
+                    )
                 ladder.setdefault(pool, []).append(raw)
     return ladder
 
@@ -683,6 +693,35 @@ def name_colours(name: str) -> Optional[str]:
     """The colours a name states ("Mono-Red Aggro" -> "R", "Mardu" -> "WBR"), or None."""
     letters = "".join(_COLOUR_WORDS.get(word, "") for word in _words(name))
     return _letters(letters) or None
+
+
+def ladder_sample(pool: str, raw: RawPeriod, aliases: Dict[str, str]) -> Optional[dict]:
+    """Use reported archetype totals, before deck list cutoffs or Bo1/Bo3 pooling."""
+    if not raw.get("sample_rows") or not raw.get("sample_start"):
+        return None
+    counts: Dict[str, List[int]] = {}
+    for row in raw["sample_rows"]:
+        if not isinstance(row, dict) or not isinstance(row.get("stats"), dict):
+            return None
+        name = raw["archetypes"].get(row.get("primary_tag_group_id"), "").strip()
+        name = deck_names.canonical_name(aliases.get(name, name).strip(), "list")
+        if _UNNAMED_ARCHETYPE.match(name) or is_plain(name):
+            name = ""
+        values = counts.setdefault(name, [0] * len(deck_names.LADDER_RANKS))
+        for index, rank in enumerate(deck_names.LADDER_RANKS):
+            stats = row["stats"].get(rank.lower(), {})
+            n = stats.get("total_matches", 0) if isinstance(stats, dict) else None
+            if type(n) is not int or n < 0:
+                return None
+            values[index] += n
+    if not any(sum(values) for name, values in counts.items() if name):
+        return None
+    return dict(
+        best_of=1 if raw["event"] == EVENTS[pool][0] else 3,
+        start=raw["sample_start"],
+        through=raw["sample_through"],
+        counts=counts,
+    )
 
 
 def is_plain(name: str) -> bool:
@@ -1209,6 +1248,11 @@ def build(
                     entry["periods"] = kept
                 else:
                     entry.pop("periods", None)
+        samples = (previous_formats.get(pool) or {}).get("ladder", [])
+        if pool in fresh:
+            samples = [sample for raw in open_raws if (sample := ladder_sample(pool, raw, aliases))]
+        if samples:
+            entry["ladder"] = samples
         if entry:
             formats[pool] = entry
 

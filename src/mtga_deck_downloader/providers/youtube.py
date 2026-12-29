@@ -24,6 +24,11 @@ class YouTubeProvider(DeckProvider):
         self._moxfield_instance = None
         self._moxfield_lock = Lock()
 
+    def refresh(self) -> None:
+        super().refresh()
+        with self._moxfield_lock:
+            self._moxfield_instance = None
+
     @property
     def _moxfield(self):
         """The Moxfield provider's scraper, built on the first linked deck opened."""

@@ -2,7 +2,7 @@ import { chooserText, frontFace, gameChips, planFooter } from '../sideboardPlan'
 import type { OverlaySideboardPlan, PlanCard } from '../types';
 import { ManaCost } from './ManaCost';
 
-function PlanRow({ card, side }: { card: PlanCard; side: 'in' | 'out' }) {
+export function PlanRow({ card, side }: { card: PlanCard; side: 'in' | 'out' }) {
   return (
     <div class={`plan-row ${side}`}>
       <span class="q">

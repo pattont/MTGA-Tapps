@@ -3,7 +3,7 @@
 **Buy on Paper** prices an Arena deck in paper and opens it in a store's cart
 or deck builder. The button sits beside the Arena export on three screens:
 
-- **Deck Finder**: in the selected deck's title row, next to Export to Arena.
+- **Deck Finder**: in the selected deck's title row, next to Copy Deck List.
 - **Deck Manager**: in a saved deck's dialog header, next to Copy deck list.
 - **Deck page**: at the top right, after Share and Copy Arena Deck.
   It uses the newest submitted decklist, including a Brawl commander.

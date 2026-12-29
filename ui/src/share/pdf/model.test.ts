@@ -201,6 +201,15 @@ describe('turn by turn', () => {
 });
 
 describe('report model', () => {
+  it('uses the Mana Screw tone only when it is the displayed verdict', () => {
+    const detail = baseDetail();
+    detail.draw_quality.is_screw = true;
+    const status = () => buildReportModel(detail, baseShare(), light).tiles.find((tile) => tile.label === 'Draw Status');
+    expect(status()).toMatchObject({ value: 'Mana Screw', tone: 'drawScrew' });
+    detail.draw_quality.is_flood = true;
+    expect(status()).toEqual({ label: 'Draw Status', value: 'Flood', extra: null });
+  });
+
   it('shapes the header, the hand, the numbers and the notes', () => {
     const m = buildReportModel(baseDetail(), baseShare(), light);
     expect(m.dateText).toBe('Wed, Aug 12, 2026 · 9:05 PM');

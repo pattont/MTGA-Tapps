@@ -62,7 +62,7 @@ describe('OverlayMinimizedChooser', () => {
       '/overlay/minimized-minimal.png',
     ]);
     // Where each one sits, and that the plain-text bar is the same bar.
-    expect(screen.getByText('A slim strip attached to the left or right edge of the screen, one per panel.')).toBeInTheDocument();
+    expect(screen.getByText('A slim strip on the left or right edge for each panel. Open Customize rails in overlay settings to choose and reorder stats for each side.')).toBeInTheDocument();
     expect(
       screen.getByText(
         'One small bar along the bottom or top of the screen, or anywhere you drag it. Its gear opens Customize to pick and reorder what it shows.',

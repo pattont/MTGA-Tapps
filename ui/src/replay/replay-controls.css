@@ -100,6 +100,15 @@
   margin-top: 4px;
 }
 
+.replay-controls-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: inherit;
+  margin-left: auto;
+}
+
 .replay-transport {
   display: flex;
   align-items: center;
@@ -124,10 +133,46 @@
 
 /* The hint would wrap the bar onto a second row (stealing table height) on
    narrower layouts; the Replay Options popover lists the shortcuts too. */
-@container (max-width: 1260px) {
+@container (max-width: 1730px) {
   .replay-shortcuts {
     display: none;
   }
+}
+
+/* Leave room for Clip, Notes, the bookmark controls and both counters. */
+@container (max-width: 1310px) {
+  .replay-controls-row { column-gap: 8px; }
+  .replay-transport { gap: 4px; }
+  .replay-transport .replay-btn { padding-inline: 6px; gap: 4px; }
+  .replay-transport .replay-btn-play { min-width: 70px; }
+  .replay-counters { column-gap: 8px; }
+}
+
+@container (max-width: 1150px) {
+  .replay-transport .replay-goto input { width: 108px; }
+  .replay-speed select { padding-left: 5px; }
+  .replay-transport .replay-btn { padding-inline: 5px; }
+  .replay-controls-row .replay-bm { gap: 4px; }
+  .replay-bm .replay-btn { padding-inline: 6px; gap: 4px; }
+  .replay-bm .replay-btn.replay-bm-step { padding-inline: 4px; }
+  .replay-counters { font-size: 0.75rem; }
+}
+
+/* At laptop widths, fit both counters within the height of one button. */
+@container (max-width: 1070px) {
+  .replay-counters {
+    flex-direction: column;
+    align-items: flex-end;
+    row-gap: 0;
+    line-height: 1.25;
+  }
+}
+
+@container (max-width: 670px) {
+  .replay-transport .replay-btn,
+  .replay-transport .replay-speed select,
+  .replay-clip-controls .replay-btn { padding-inline: 4px; }
+  .replay-transport .replay-goto input { padding-inline: 4px; }
 }
 
 .replay-shortcuts {
@@ -137,26 +182,19 @@
 
 /* --- Bookmarks: the player's marks, in gold (teal stays for replay affordances) --- */
 
-/* The pins hang from the line like ribbons, clear of the turn labels above
-   it; the bar takes a few pixels more while a game has any. */
-.replay-scrub-has-pins {
-  padding-bottom: 6px;
-}
-
+/* Keep the entire button below the track, regardless of the turn labels'
+   height. A drag starting over a bookmarked moment belongs to the slider. */
 .replay-scrub-pins {
-  position: absolute;
-  top: 14px;
-  right: 0;
-  left: 0;
-  height: 20px;
+  position: relative;
+  height: 18px;
   pointer-events: none;
 }
 
 .replay-pin {
   position: absolute;
-  top: 7px;
+  top: 0;
   width: 16px;
-  height: 18px;
+  height: 100%;
   margin-left: -8px;
   padding: 0;
   border: 0;
@@ -241,7 +279,6 @@
 /* Reviewed turn labels sit above the track. Gold bookmark pins stay below it. */
 .replay-with-coach { height: 20px; }
 .replay-with-coach > span { top: 3px; }
-.replay-with-coach ~ .replay-scrub-pins { top: 20px; }
 .replay-coach-tick {
   position: absolute;
   top: 0;
@@ -280,7 +317,6 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  margin-right: auto;
 }
 
 .replay-bm-glyph {
@@ -293,18 +329,114 @@
   fill: currentColor;
 }
 
-.replay-btn.replay-bm-add,
-.replay-btn.replay-bm-list-btn {
-  border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
-  color: var(--accent-strong);
+.replay-clip-toggle {
+  --control-accent: var(--replay);
+  --control-ink: color-mix(in srgb, var(--replay) 75%, var(--text));
 }
 
+.replay-notes-btn {
+  --control-accent: var(--review);
+  --control-ink: var(--review);
+}
+
+.replay-btn.replay-notes-btn,
+.replay-btn.replay-clip-toggle,
+.replay-btn.replay-bm-add,
+.replay-btn.replay-bm-list-btn {
+  border-color: color-mix(in srgb, var(--control-accent, var(--accent)) 70%, var(--border));
+  background: color-mix(in srgb, var(--control-accent, var(--accent)) 12%, var(--panel));
+  color: var(--control-ink, var(--accent-strong));
+}
+
+.replay-btn.replay-notes-btn:hover,
+.replay-btn.replay-notes-btn[aria-expanded="true"],
+.replay-btn.replay-clip-toggle:hover,
 .replay-btn.replay-bm-add:hover:not(:disabled),
 .replay-btn.replay-bm-list-btn:hover,
 .replay-btn.replay-bm-list-btn[aria-expanded="true"] {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 20%, var(--panel));
+  border-color: var(--control-accent, var(--accent));
+  background: color-mix(in srgb, var(--control-accent, var(--accent)) 20%, var(--panel));
+}
+
+.replay-btn.replay-clip-toggle[aria-pressed="true"] {
+  border-color: var(--replay);
+  background: var(--replay);
+  color: var(--panel);
+}
+
+.replay-bm .replay-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.replay-btn.replay-notes-btn:focus-visible {
+  outline: 2px solid var(--review);
+  outline-offset: -2px;
+}
+
+/* Game-wide edits sit at the foot of the window, leaving the table in place. */
+.deck-manager-modal.replay-notes[open] {
+  width: min(1000px, calc(100% - 40px));
+  margin: auto auto 16px;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  max-height: min(70dvh, 520px);
+  border-color: color-mix(in srgb, var(--review) 45%, var(--border));
+}
+
+.replay-notes {
+  --accent: var(--review);
+  --accent-strong: var(--review);
+}
+.replay-notes .replay-btn:hover:enabled { border-color: var(--review); }
+.replay-notes .replay-btn:focus-visible { outline-color: var(--review); }
+.replay-notes::backdrop { background: rgb(0 0 0 / 30%); }
+.replay-notes .deck-manager-modal-heading { margin-bottom: 12px; }
+.replay-notes .deck-manager-modal-heading h3 { color: var(--review); font-size: 1.05rem; }
+.replay-notes-body {
+  display: flex;
+  gap: 20px;
+  overflow-y: auto;
+  padding: 4px;
+  margin: -4px;
+  font-size: 0.84rem;
+  font-weight: 650;
+}
+.replay-notes-reasons { flex: 1.55; min-width: 0; }
+.replay-notes-reasons p { margin: 0 0 8px; }
+.replay-notes-reasons .review-actions { margin-top: 8px; gap: 6px; }
+.replay-notes-reasons .review-own { margin-top: 10px; }
+.replay-notes-text { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.replay-notes-text textarea {
+  flex: 1;
+  min-height: 102px;
+  max-height: 280px;
+  resize: none;
+  margin: 0;
+  padding: 10px;
+  font: inherit;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.replay-notes-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.replay-notes-foot .review-error { margin-right: auto; }
+.replay-notes-foot .replay-btn { min-width: 80px; }
+.replay-btn.replay-notes-save {
+  background: var(--review);
+  border-color: var(--review);
+  color: var(--panel);
+}
+.replay-notes-save:hover:enabled { filter: brightness(1.08); }
+@media (max-width: 740px) {
+  .replay-notes-body { flex-direction: column; }
+  .replay-notes-reasons { flex: none; }
 }
 
 .replay-bm-nav {
@@ -332,6 +464,7 @@
 }
 
 .replay-bm-status {
+  order: -1;
   color: var(--muted);
   font-size: 0.8rem;
   white-space: nowrap;
@@ -391,7 +524,7 @@
 
 .replay-bm-input {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 6px 8px;
 }
@@ -421,7 +554,7 @@
 .replay-btn.replay-bm-save {
   border-color: var(--accent);
   background: var(--accent);
-  color: #1b1405;
+  color: var(--panel);
   font-weight: 700;
 }
 
@@ -746,3 +879,98 @@
 .replay-action-search button:disabled { cursor: default; opacity: 0.4; }
 .replay-action-search button:hover:not(:disabled),
 .replay-action-search button:focus-visible { color: var(--text); background: var(--panel-strong); }
+
+/* Clip mode reserves its own row for the handles, above the bookmark pins. */
+.replay-scrub[data-trimming] {
+  margin-inline: 9px;
+}
+
+.replay-scrub[data-trimming] .replay-scrub-track {
+  cursor: crosshair;
+}
+
+.replay-trim-shade,
+.replay-trim-range {
+  position: absolute;
+  pointer-events: none;
+  inset-block: 3px;
+}
+
+.replay-trim-shade {
+  background: color-mix(in srgb, var(--panel) 68%, transparent);
+}
+
+.replay-trim-range {
+  border-block: 2px solid var(--replay);
+  background: color-mix(in srgb, var(--replay) 22%, transparent);
+}
+
+.replay-scrub[data-trimming] .replay-scrub-head {
+  width: 3px;
+  margin-left: -1.5px;
+  height: 18px;
+  top: 1px;
+  border: none;
+  border-radius: 1px;
+  background: var(--text);
+}
+
+.replay-trim-handles {
+  position: relative;
+  height: 0;
+}
+
+.replay-trim-handle {
+  position: absolute;
+  top: -20px;
+  width: 16px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--replay);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.replay-trim-handle::after {
+  content: '';
+  position: absolute;
+  inset: 5px 6px;
+  border-inline: 1px solid #06201d;
+}
+
+.replay-trim-handle:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.replay-trim-start { transform: translateX(-100%); }
+
+.replay-clip-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+  border-top: 1px solid var(--border);
+  padding-top: 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+.replay-clip-controls button span { color: var(--replay); }
+.replay-clip-hint {
+  flex: 1;
+  text-align: center;
+  font-size: 0.77rem;
+  color: var(--muted);
+}
+
+@container (max-width: 1000px) {
+  .replay-clip-hint { display: none; }
+  .replay-clip-hint + button { margin-left: auto; }
+}
+
+.replay-bm-review {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin: 0 8px 6px;
+}

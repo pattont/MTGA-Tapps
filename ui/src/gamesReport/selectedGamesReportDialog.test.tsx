@@ -1,9 +1,11 @@
+import { downloadGamesCsv } from './gamesReportCsv';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiGameReviews, AllGamesRow } from '../api';
 import { savedReview } from '../share/pdf/testGames';
 import { gameRow } from './testRows';
 
+vi.mock('./gamesReportCsv', () => ({ downloadGamesCsv: vi.fn() }));
 vi.mock('./gamesReportPdfLoader', () => ({ downloadSelectedGamesReport: vi.fn(async () => undefined), downloadGamesReport: vi.fn(async () => undefined) }));
 vi.mock('../ai/aiApi', () => ({ fetchGameReviews: vi.fn() }));
 
@@ -33,6 +35,7 @@ describe('SelectedGamesReportDialog', () => {
   });
 
   afterEach(() => {
+    vi.mocked(downloadGamesCsv).mockClear();
     vi.mocked(downloadSelectedGamesReport).mockReset();
     vi.mocked(fetchGameReviews).mockReset();
     localStorage.removeItem('tapps.palette');
@@ -52,6 +55,20 @@ describe('SelectedGamesReportDialog', () => {
       fireEvent.click(element);
     });
   };
+
+  it('exports just the picked games with the shared privacy choice and no PDF options', async () => {
+    await open();
+    await click(check(/Hide opponents' names/));
+    await click(screen.getByRole('button', { name: 'CSV' }));
+    expect(screen.queryByText('Include')).toBeNull();
+    expect(screen.queryByText('Look')).toBeNull();
+    expect(screen.getByText('Saved as games-boros-mice-selected-4-2026-12-01.csv')).toBeInTheDocument();
+    await click(screen.getByRole('button', { name: 'Download CSV' }));
+    expect(downloadGamesCsv).toHaveBeenCalledWith(ROWS, false, 'games-boros-mice-selected-4-2026-12-01');
+    expect(downloadSelectedGamesReport).not.toHaveBeenCalled();
+    await click(screen.getByRole('button', { name: 'PDF' }));
+    expect(check(/Hide opponents' names/)).not.toBeChecked();
+  });
 
   it('says what is in it, offers no period or result, and starts with everything included', async () => {
     await open();

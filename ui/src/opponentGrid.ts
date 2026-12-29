@@ -104,7 +104,8 @@ export function groupOpponentNames(
     const sources = new Set(names.map((name) => infoByName.get(name)?.source || null));
     const source = sources.size === 1 ? [...sources][0] : null;
     const label = names.length === 1 ? names[0] : groupText(first) || names[0];
-    const colors = first?.colors ?? '';
+    // A multi-color archetype doesn't share its most common variant's identity.
+    const colors = names.every((name) => infoByName.get(name)?.colors === first?.colors) ? first?.colors ?? '' : '';
     const group: NameGroup = {
       key,
       label,
@@ -192,10 +193,10 @@ export interface GridRow {
  * label) for several, as the page then asks the tracker for the group's names;
  * with the page's filters.
  */
-export function opponentDeckHref(label: string, names: readonly string[], filters: SnapshotFilters): string {
+export function opponentDeckHref(label: string, names: readonly string[], filters: SnapshotFilters, tab?: 'sideboard'): string {
   return names.length > 1
-    ? matchupRouteHash(label, { group: true, filters })
-    : matchupRouteHash(names[0] ?? label, { filters });
+    ? matchupRouteHash(label, { group: true, filters, tab })
+    : matchupRouteHash(names[0] ?? label, { filters, tab });
 }
 
 /** A grid row's page (`opponentDeckHref`); none for rows that open nothing. */
@@ -242,7 +243,7 @@ function asCell(source: GridCell): GridCell {
 }
 
 /** Your deck names by games over every row, most first, ties by name. */
-function deckColumns(rows: readonly { deck_name: string; games: number }[], maxColumns: number): string[] {
+export function deckColumns(rows: readonly { deck_name: string; games: number }[], maxColumns = Infinity): string[] {
   const games = new Map<string, number>();
   for (const row of rows) {
     games.set(row.deck_name, (games.get(row.deck_name) ?? 0) + row.games);
@@ -266,16 +267,19 @@ export interface DeckGridOptions {
   /** Exact names unless asked; a payload without `group` shows exact names either way. */
   grouping?: OpponentGrouping;
   maxColumns?: number;
+  selected?: string[];
 }
 
 /** Opponent decks (or their archetypes) down the side, your decks across the top. */
 export function buildDeckGrid(
   rows: MatchupRow[] | null | undefined,
   info?: MatchupDeckInfo[] | null,
-  { grouping = 'exact', maxColumns = MAX_DECK_COLUMNS }: DeckGridOptions = {},
+  { grouping = 'exact', maxColumns = MAX_DECK_COLUMNS, selected }: DeckGridOptions = {},
 ): OpponentGridModel {
   const usable = usableMatchupRows(rows);
-  const columns = deckColumns(usable, maxColumns);
+  const available = deckColumns(usable);
+  const chosen = selected?.filter((name) => available.includes(name));
+  const columns = (chosen?.length ? chosen : available).slice(0, Math.max(0, maxColumns));
   const shown = new Set(columns);
   const groups = groupOpponentNames(usable, info, grouping);
   const byOpponent = new Map<string, GridRow>();
@@ -359,11 +363,14 @@ export function buildColorGrid(
   totals: OpponentColorRow[] | null | undefined,
   byDeck?: OpponentColorDeckRow[] | null,
   maxColumns: number = MAX_DECK_COLUMNS,
+  selected?: string[],
 ): OpponentGridModel {
   const totalRows = Array.isArray(totals) ? totals : [];
   const labels = new Set(totalRows.map((total) => total.color_label));
   const deckRows = (Array.isArray(byDeck) ? byDeck : []).filter((row) => labels.has(row.color_label));
-  const columns = deckColumns(deckRows, maxColumns);
+  const available = deckColumns(deckRows);
+  const chosen = selected?.filter((name) => available.includes(name));
+  const columns = (chosen?.length ? chosen : available).slice(0, Math.max(0, maxColumns));
   const shown = new Set(columns);
   const byLabel = new Map<string, OpponentColorDeckRow[]>();
   for (const deckRow of deckRows) {
@@ -493,12 +500,13 @@ function byRate(direction: 1 | -1) {
 export function matchupHighlights(
   model: OpponentGridModel,
   minGames: number = HIGHLIGHT_MIN_GAMES,
+  includeColors = false,
 ): {
   mostFaced: GridRow | null;
   best: GridRow | null;
   toughest: GridRow | null;
 } {
-  const open = model.rows.filter((row) => row.opensFocus);
+  const open = model.rows.filter((row) => row.opensFocus || (includeColors && row.colors && !row.notNamed));
   const mostFaced = sortGridRows(open, DEFAULT_SORT)[0] ?? null;
   const qualifying = open.filter((row) => row.total.wins + row.total.losses >= minGames);
   const best = [...qualifying].sort(byRate(1))[0] ?? null;

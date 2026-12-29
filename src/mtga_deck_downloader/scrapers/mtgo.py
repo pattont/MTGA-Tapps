@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
+from mtga_deck_downloader.fetching import FetchCache, parallel_reads, check_cancelled
 from mtga_deck_downloader.models import DeckEntry
 from mtga_deck_downloader.scrapers.common import (
     ScrapeError,
@@ -25,16 +25,16 @@ class MTGOScraper:
     EVENT_FETCH_ATTEMPTS = 2
     PUBLISHED_EVENT_LIMIT = 3
     PUBLISHED_EVENT_SCAN_LIMIT = 8
-    EVENT_VALIDATION_WORKERS = 4
 
     def __init__(self) -> None:
         self._session = create_session()
         self._session_factory = create_session
-        self._event_cache: dict[str, list[DeckEntry]] = {}
+        self._event_cache = FetchCache()
 
     def fetch_events(self, limit: int = 50) -> list[DeckEntry]:
         failure = "no Standard event rows"
         for attempt in range(self.INDEX_FETCH_ATTEMPTS):
+            check_cancelled()
             session = self._session if attempt == 0 else self._session_factory()
             try:
                 response = session.get(self.DECKLISTS_URL, timeout=8)
@@ -54,20 +54,19 @@ class MTGOScraper:
     def fetch_published_events(self, limit: int = PUBLISHED_EVENT_LIMIT) -> list[DeckEntry]:
         target = min(limit, self.PUBLISHED_EVENT_LIMIT)
         candidates = self.fetch_events(limit=self.PUBLISHED_EVENT_SCAN_LIMIT)
-        with ThreadPoolExecutor(max_workers=self.EVENT_VALIDATION_WORKERS) as executor:
-            validated = executor.map(self._validate_published_event, candidates)
-
         results: list[DeckEntry] = []
         failures: list[str] = []
-        for validation in validated:
-            if isinstance(validation, str):
-                failures.append(validation)
-                continue
-            event, decks = validation
-            self._event_cache[event.source_url] = decks
-            results.append(event)
-            if len(results) >= target:
-                break
+        # Validate only as many candidates as there are places left.
+        while candidates and len(results) < target:
+            count = target - len(results)
+            batch, candidates = candidates[:count], candidates[count:]
+            for validation in parallel_reads(self._validate_published_event, batch):
+                if isinstance(validation, str):
+                    failures.append(validation)
+                    continue
+                event, decks = validation
+                self._event_cache[event.source_url] = decks
+                results.append(event)
 
         if not results:
             failure_counts = Counter(failures)
@@ -75,22 +74,21 @@ class MTGOScraper:
                 f"{count} {reason}" for reason, count in sorted(failure_counts.items())
             )
             raise ScrapeError(
-                f"MTGO listed {len(candidates)} recent Standard events, but none "
+                f"MTGO listed {len(failures)} recent Standard events, but none "
                 "returned published deck data"
                 f"{f' ({summary})' if summary else ''}."
             )
         return results
 
     def fetch_event_decks(self, event: DeckEntry, limit: int = 50) -> list[DeckEntry]:
-        if event.source_url in self._event_cache:
-            return list(self._event_cache[event.source_url][:limit])
+        cached = self._event_cache.get(event.source_url)
+        if cached is not None:
+            return list(cached[:limit])
 
         payload = self._fetch_event_payload(event)
         decks = self._parse_event_decks(payload, event)
         if not decks:
-            raise ScrapeError(
-                f"No decklists have been published for {event.name} yet."
-            )
+            raise ScrapeError(f"No decklists have been published for {event.name} yet.")
 
         self._event_cache[event.source_url] = decks
         return list(decks[:limit])
@@ -98,6 +96,7 @@ class MTGOScraper:
     def _fetch_event_payload(self, event: DeckEntry) -> dict[str, Any]:
         failure = "no event payload"
         for attempt in range(self.EVENT_FETCH_ATTEMPTS):
+            check_cancelled()
             session = self._session if attempt == 0 else self._session_factory()
             try:
                 response = session.get(

@@ -186,7 +186,7 @@ def _serve(db_path, paths):
 
     Handler.db_path = db_path
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     results = []
     conn = HTTPConnection("127.0.0.1", server.server_address[1])
@@ -232,6 +232,22 @@ def test_replay_endpoint_statuses_and_sources(tmp_path):
     untap = next(e for e in stream["events"] if e["kind"] == "untap")
     assert untap["objs"] == ["7"] and untap["log"] is None
     assert all(SILENT_TEXT not in ((e["log"] or {}).get("text") or "") for e in stream["events"])
+
+
+def test_replay_warm_reuses_card_facts_without_loading_a_game(tmp_path, monkeypatch):
+    from mtga_tracker.card_database import CardDatabase
+
+    db_path = _replay_db(tmp_path)
+    calls = []
+    monkeypatch.setattr(replay_builder, "card_facts_override", None)
+    monkeypatch.setattr(replay_builder, "_facts_state", {"facts": None})
+    monkeypatch.setattr(CardDatabase, "replay_card_facts", lambda self: calls.append(1) or {})
+    warm, second, game = _serve(
+        db_path, ["/api/replay/warm", "/api/replay/warm", "/api/replay?id=g-rec"]
+    )
+    assert warm[0] == second[0] == game[0] == 200
+    assert warm[2] == second[2] == b"{}"
+    assert calls == [1]
 
 
 def test_replay_endpoint_is_cached_until_the_database_changes(tmp_path, monkeypatch):

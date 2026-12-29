@@ -25,16 +25,24 @@ class DeckProvider(ABC):
     description: str
     homepage: str
     _scraper_path: str
+    generation = 0
 
     def __init__(self) -> None:
         self._scraper_instance = None
         self._scraper_lock = Lock()
 
+    def refresh(self) -> None:
+        """Retire the old client and its detail caches, including in-flight reads."""
+        with self._scraper_lock:
+            self._scraper_instance = None
+            self.generation += 1
+
     @property
     def _scraper(self):
         """Loading the site picker needs metadata, not scraper libraries or clients."""
-        if self._scraper_instance is not None:
-            return self._scraper_instance
+        scraper = self._scraper_instance
+        if scraper is not None:
+            return scraper
         with self._scraper_lock:
             if self._scraper_instance is None:
                 module_name, class_name = self._scraper_path.rsplit(".", 1)

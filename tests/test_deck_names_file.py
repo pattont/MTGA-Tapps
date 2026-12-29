@@ -151,7 +151,9 @@ def test_check_now_sends_no_etag_without_a_downloaded_file(bundled):
     assert seen == [None]
 
 
-@pytest.mark.parametrize("body", [b"{broken", OVERSIZED, HIGHER_SCHEMA])
+@pytest.mark.parametrize(
+    "body", [b"{broken", OVERSIZED, HIGHER_SCHEMA], ids=["malformed", "oversized", "newer-schema"]
+)
 def test_check_now_keeps_the_last_good_file_on_a_bad_one(bundled, body):
     f.check_now(lambda url, etag: FetchResult(200, GOOD_BYTES, '"v2"'))
     f._write_state({"etag": '"v2"', "checked_at": "2026-11-01T00:00:00+00:00"})

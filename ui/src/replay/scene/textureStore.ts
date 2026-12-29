@@ -36,7 +36,6 @@ import {
   createCardAlphaCanvas,
   createCastableCanvas,
   createHoverShadowCanvas,
-  createInferredCanvas,
   createRingCanvas,
   createShadowCanvas,
   createSlotCanvas,
@@ -251,6 +250,34 @@ export class TextureStore {
     }
   }
 
+  /** Existing background requests can finish, but only faces in the video
+   * delay its first frame. A failed lookup has a generated face during retry. */
+  async prepareExport(keys: ReadonlySet<CardKey>, signal: AbortSignal, timeoutMs = 30_000): Promise<void> {
+    if (signal.aborted || this.disposed) return;
+    this.request(new Map(Array.from(keys, (key) => [key, VISIBLE_PRIORITY + 1])));
+    const ready = () => {
+      for (const key of keys) {
+        const status = this.faces.get(key)?.status;
+        if (status === 'queued' || status === 'loading') return false;
+      }
+      return true;
+    };
+    if (ready()) return;
+    await new Promise<void>((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        unsubscribe();
+        signal.removeEventListener('abort', finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      const unsubscribe = this.subscribe(() => {
+        if (ready()) finish();
+      });
+      signal.addEventListener('abort', finish);
+    });
+  }
+
   get inFlight(): number {
     return this.active;
   }
@@ -442,13 +469,12 @@ export class TextureStore {
   }
 
   /** Linear-space helper masks (alpha, shadow, rings). */
-  helper(name: 'alpha' | 'shadow' | 'hoverShadow' | 'ring' | 'inferred' | 'slot' | 'castable'): Texture {
+  helper(name: 'alpha' | 'shadow' | 'hoverShadow' | 'ring' | 'slot' | 'castable'): Texture {
     const makers = {
       alpha: createCardAlphaCanvas,
       shadow: () => createShadowCanvas(),
       hoverShadow: createHoverShadowCanvas,
       ring: createRingCanvas,
-      inferred: createInferredCanvas,
       castable: createCastableCanvas,
       slot: createSlotCanvas,
     };

@@ -154,6 +154,7 @@ class AnalyticsStore:
                 deck_name TEXT,
                 deck_id TEXT,
                 deck_archetype TEXT,
+                deck_ai_original TEXT,
                 deck_size INTEGER,
                 deck_size_source TEXT,
                 opening_hand_size INTEGER,
@@ -435,6 +436,7 @@ class AnalyticsStore:
                 session_id TEXT,
                 updated_at TEXT NOT NULL,
                 in_game INTEGER NOT NULL DEFAULT 0,
+                bookmarkable INTEGER,
                 match_id TEXT,
                 game_id TEXT,
                 format TEXT,
@@ -639,8 +641,7 @@ class AnalyticsStore:
         # adds it to an older database.
         review_store.add_side_column(conn)
         # Every reason editable (per-side switches, built-in edits, renames);
-        # migration 51 adds them to an older database and turns the old tags
-        # into reasons.
+        # migration 51 adds them, 54 splits the lists and converts remaining tags.
         review_store.add_edit_tables(conn)
         # The player's replay bookmarks (replay_bookmarks.py); migration 48
         # adds the table to an older database.
@@ -844,6 +845,10 @@ class AnalyticsStore:
             (49, AnalyticsStore._migrate_v49_deleted_games),
             # 50 is held for the Drafts tables (docs/plans/DRAFTS.md).
             (51, AnalyticsStore._migrate_v51_review_reason_edits),
+            (52, AnalyticsStore._migrate_v52_deck_cleanup),
+            (53, AnalyticsStore._migrate_v53_live_bookmarks),
+            (54, AnalyticsStore._migrate_v54_independent_reasons),
+            (55, AnalyticsStore._migrate_v55_match_archetypes),
         )
 
     @staticmethod
@@ -1421,15 +1426,39 @@ class AnalyticsStore:
         )
 
     @staticmethod
-    def _migrate_v51_review_reason_edits(conn: sqlite3.Connection) -> None:
-        """Make every review reason editable (``review_store.add_edit_tables``:
-        a Shown switch per side, the built-in reasons the player changed, the
-        rename rules) and turn every old free-text tag into a reason
-        (``review_tags.convert``). The tags column itself is left as it was."""
-        from . import review_tags
+    def _migrate_v53_live_bookmarks(conn: sqlite3.Connection) -> None:
+        """Older bookmarks already count as reviewed, older trackers never opt in."""
+        AnalyticsStore.ensure_table_column(conn, "live_status", "bookmarkable", "INTEGER")
+        AnalyticsStore.ensure_table_column(
+            conn, "replay_bookmarks", "pending", "INTEGER NOT NULL DEFAULT 0"
+        )
+        AnalyticsStore.ensure_table_column(conn, "replay_bookmarks", "reviewed_at", "TEXT")
 
+    @staticmethod
+    def _migrate_v52_deck_cleanup(conn: sqlite3.Connection) -> None:
+        """Temporary recovery data while an Arena deletion is unverified."""
+        AnalyticsStore.ensure_table_column(
+            conn, "managed_deck_transfers", "recovery_archive_json", "TEXT"
+        )
+
+    @staticmethod
+    def _migrate_v51_review_reason_edits(conn: sqlite3.Connection) -> None:
+        """Create the editable list. Convert remaining tags after splitting it in v54."""
         review_store.create_tables(conn)
         review_store.add_edit_tables(conn)
+
+    @staticmethod
+    def _migrate_v55_match_archetypes(conn: sqlite3.Connection) -> None:
+        from .match_archetype import migrate
+
+        migrate(conn)
+
+    @staticmethod
+    def _migrate_v54_independent_reasons(conn: sqlite3.Connection) -> None:
+        """Separate the lists before converting any remaining free-text tags."""
+        from . import review_sides, review_tags
+
+        review_sides.migrate(conn)
         stats = review_tags.convert(conn)
         if stats["games"]:
             print(
@@ -3468,6 +3497,7 @@ class AnalyticsStore:
         "session_id",
         "updated_at",
         "in_game",
+        "bookmarkable",
         "match_id",
         "game_id",
         "format",

@@ -81,7 +81,7 @@ describe('CardPreview', () => {
         card: 'a1',
         name: 'Deep-Cavern Bat',
         under: [
-          { card: 'a3', name: 'Sword', zone: 'battlefield' },
+          { card: 'a3', name: 'Sword', zone: 'battlefield', grants: ['lifelink', 'ward'] },
           { card: 'a2', name: 'Island', zone: 'exile' },
           { card: null, name: '', zone: 'exile' },
         ],
@@ -98,6 +98,7 @@ describe('CardPreview', () => {
     expect(rows[1]).toHaveTextContent('Island');
     expect(rows[1]).toHaveTextContent('exiled');
     expect(rows[2]).toHaveTextContent('Sword');
+    expect(rows[2]).toHaveTextContent('Grants lifelink, ward (estimated)');
     expect(rows[2]).not.toHaveTextContent('exiled');
     expect(rows[2].querySelector('img')).toHaveAttribute('src', 'https://cards.scryfall.io/large/front/s/w/sword.jpg');
     // Beside it, one picture per distinct card (top of the stack first), the face-down card skipped.

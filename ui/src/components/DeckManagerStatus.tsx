@@ -9,6 +9,8 @@ type Tone = 'ok' | 'warn' | 'idle' | 'busy';
 const RUNNING: Record<NativeDeckAction, string> = {
   connect: 'Reading your Arena decks…',
   backup: 'Backing up Arena decks…',
+  backup_changed: 'Backing up new and changed decks…',
+  delete_arena: 'Deleting decks from Arena without saving local backups…',
   store: 'Moving decks to your collection…',
   restore: 'Restoring decks to Arena…',
   add: 'Adding the deck to Arena…',

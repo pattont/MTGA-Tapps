@@ -1,171 +1,200 @@
-import { useState } from 'react';
+import { ArrowDownRight } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import type { LifePoint } from '../api';
+import './lifeChart.css';
 
-const VIEW_WIDTH = 600;
-const VIEW_HEIGHT = 130;
-// Generous vertical padding keeps the max/zero gridlines clear of the
-// floating axis labels rendered above and below them.
-const PADDING = 22;
-const MAX_TURN_LABELS = 14;
+type Turn = { number: number | null; start: LifePoint; end: LifePoint; changes: LifePoint[] };
+const seats = ['player_life', 'opponent_life'] as const;
+type Seat = (typeof seats)[number];
 
-function pathFor(values: number[], maxLife: number): string {
-  if (values.length === 0) {
-    return '';
-  }
-  const usableHeight = VIEW_HEIGHT - PADDING * 2;
-  const step = values.length > 1 ? VIEW_WIDTH / (values.length - 1) : VIEW_WIDTH;
-  return values
-    .map((value, index) => {
-      const x = index * step;
-      const y = PADDING + usableHeight - (value / maxLife) * usableHeight;
-      return `${index === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-}
-
-interface TurnTick {
-  index: number;
-  turn: number;
-}
-
-/** First data point of each turn, thinned to at most MAX_TURN_LABELS entries. */
-function turnTicks(points: LifePoint[]): TurnTick[] {
-  const ticks: TurnTick[] = [];
-  let lastTurn: number | null = null;
-  points.forEach((point, index) => {
-    const turn = point.turn_number;
-    if (turn !== null && turn !== undefined && turn !== lastTurn) {
-      ticks.push({ index, turn });
-      lastTurn = turn;
+function lifeByTurn(points: LifePoint[]) {
+  const turns: Turn[] = [];
+  let low = 0,
+    high = 20;
+  for (const point of points) {
+    low = Math.min(low, point.player_life, point.opponent_life);
+    high = Math.max(high, point.player_life, point.opponent_life);
+    let current = turns.at(-1);
+    if (!current || current.number !== point.turn_number) {
+      const start = current?.end ?? point;
+      current = { number: point.turn_number, start, end: start, changes: [] };
+      turns.push(current);
     }
-  });
-  const step = Math.ceil(ticks.length / MAX_TURN_LABELS);
-  return step > 1 ? ticks.filter((_, index) => index % step === 0) : ticks;
+    if (seats.some((key) => current.end[key] !== point[key])) current.changes.push(point);
+    current.end = point;
+  }
+  // Keep zero on the scale, including games that end below zero or gain thousands of life.
+  const step = 5 * Math.ceil((high - low) / 40);
+  const bottom = Math.floor(low / step) * step;
+  const top = Math.ceil(high / step) * step;
+  const ticks = Array.from({ length: 1 + (top - bottom) / step }, (_, i) => top - i * step);
+  const y = (life: number) => 5 + (90 * (top - life)) / (top - bottom);
+  const x = (index: number) => (100 * index) / turns.length;
+
+  function path(key: Seat) {
+    let d = 'M0 ' + y(points[0][key]);
+    // Turn widths are equal. Space the observed changes within each turn in log order.
+    turns.forEach((turn, i) => {
+      turn.changes.forEach((point, j) => {
+        d += ' H' + x(i + (j + 1) / (turn.changes.length + 1)) + ' V' + y(point[key]);
+      });
+      d += ' H' + x(i + 1);
+    });
+    return d;
+  }
+  return { turns, ticks, x, y, path };
 }
 
-export function LifeChart({ points }: { points: LifePoint[] }) {
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-
-  if (points.length < 2) {
-    return <p className="empty-state">Not enough life-total data for this game yet.</p>;
-  }
-
-  const maxLife = Math.max(20, ...points.map((point) => point.player_life), ...points.map((point) => point.opponent_life));
-  const playerPath = pathFor(
-    points.map((point) => point.player_life),
-    maxLife,
-  );
-  const opponentPath = pathFor(
-    points.map((point) => point.opponent_life),
-    maxLife,
-  );
-  const latest = points[points.length - 1];
-  const step = VIEW_WIDTH / (points.length - 1);
-  const ticks = turnTicks(points);
-
-  // Read the pointer against the wrapper's own box: offsetX would be relative
-  // to whichever child element (line path, gridline) is under the cursor.
-  const handleMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (!rect.width || points.length < 2) {
-      return;
+function biggestDrop(turns: Turn[]) {
+  let biggest: { index: number; seat: Seat; drop: number; turn: Turn } | undefined;
+  for (const [index, turn] of turns.entries()) {
+    if (turn.number == null) continue;
+    for (const seat of seats) {
+      const drop = turn.start[seat] - turn.end[seat];
+      if (drop > (biggest?.drop ?? 0)) biggest = { index, seat, drop, turn };
     }
-    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-    setHoverIndex(Math.round(ratio * (points.length - 1)));
-  };
+  }
+  return biggest;
+}
 
-  const hovered = hoverIndex !== null && hoverIndex >= 0 && hoverIndex < points.length ? hoverIndex : null;
-  const hoverLeftPct = hovered !== null ? Math.min(88, Math.max(6, (hovered / (points.length - 1)) * 100)) : null;
-  const hoveredPoint = hovered !== null ? points[hovered] : null;
+export function LifeChart({
+  points,
+  replayForTurn,
+}: {
+  points: LifePoint[];
+  replayForTurn?: (turn: number) => ReactNode;
+}) {
+  const [selected, select] = useState<number | null>(null);
+  if (points.length < 2) return <p className="empty-state">Not enough life-total data for this game yet.</p>;
 
+  const { turns, ticks, x, y, path } = lifeByTurn(points);
+  const swing = biggestDrop(turns);
+  const last = turns.length - 1;
+  const index = selected == null ? last : Math.min(selected, last);
+  const active = turns[index];
+  const final = turns[last].end;
+  const stride = Math.ceil(turns.length / 14);
   return (
-    <figure className="life-chart" aria-label="Life totals over the game">
-      <div className="trend-meta">
-        <span>Final (You / Opp)</span>
-        <strong>
-          {latest.player_life} / {latest.opponent_life}
-        </strong>
+    <div className="life-chart">
+      <div className="life-legend">
+        <span className="life-legend-swatch-player">
+          You <b>{active.end.player_life}</b>
+        </span>
+        <span className="life-legend-swatch-opponent">
+          Opponent <b>{active.end.opponent_life}</b>
+        </span>
+        <small>
+          {selected === null
+            ? 'Final'
+            : active.number == null
+              ? 'Unknown turn'
+              : 'End of turn ' + active.number}
+        </small>
       </div>
-      <div
-        className="life-svg-wrap"
-        onMouseMove={handleMouseMove}
-        onMouseLeave={() => setHoverIndex(null)}
-      >
+      <div className="life-plot">
+        {ticks.map((life) => (
+          <div
+            key={life}
+            className={life === 0 ? 'life-grid zero' : 'life-grid'}
+            style={{ top: y(life) + '%' }}
+          >
+            <span className="life-axis-label">{life}</span>
+          </div>
+        ))}
+        {turns.map((turn, i) => (
+          <button
+            type="button"
+            key={i}
+            style={{ left: x(i) + '%', width: x(1) + '%' }}
+            className={i === selected ? 'life-turn current' : 'life-turn'}
+            onMouseEnter={() => select(i)}
+            onMouseLeave={() => select(null)}
+            onFocus={() => select(i)}
+            onBlur={() => select(null)}
+            onClick={() => select(i)}
+            aria-label={
+              (turn.number == null ? 'Unknown turn' : 'Turn ' + turn.number) +
+              ', your life ' +
+              turn.end.player_life +
+              ', opponent life ' +
+              turn.end.opponent_life
+            }
+            tabIndex={i === (selected ?? 0) ? 0 : -1}
+            onKeyDown={(event) => {
+              const button = event.currentTarget;
+              if (event.key === 'Escape') {
+                button.blur();
+                return;
+              }
+              const moves: Record<string, number> = {
+                ArrowRight: i + 1,
+                ArrowLeft: i - 1,
+                Home: 0,
+                End: last,
+              };
+              const target = moves[event.key];
+              if (target != null) {
+                event.preventDefault();
+                button.parentElement?.querySelectorAll<HTMLButtonElement>('.life-turn')[target]?.focus();
+              }
+            }}
+          >
+            {turn.number != null && (i % stride === 0 || selected === i) && (
+              <span className={i % (stride * 2) === 0 ? 'life-axis-tick' : 'life-axis-tick secondary'}>
+                T{turn.number}
+              </span>
+            )}
+          </button>
+        ))}
         <svg
-          viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
+          viewBox="0 0 100 100"
           preserveAspectRatio="none"
           role="img"
-          aria-label={`Life totals over ${points.length} recorded points, final ${latest.player_life} versus ${latest.opponent_life}`}
-          focusable="false"
+          aria-label={`Life totals over ${points.length} recorded points, final ${final.player_life} versus ${final.opponent_life}`}
         >
-          {ticks.map((tick) => (
-            <line
-              key={`grid-${tick.turn}`}
-              className="life-turn-grid"
-              x1={tick.index * step}
-              y1={PADDING - 6}
-              x2={tick.index * step}
-              y2={VIEW_HEIGHT - PADDING + 6}
-            />
-          ))}
-          <line className="trend-guide" x1="0" y1={VIEW_HEIGHT / 2} x2={VIEW_WIDTH} y2={VIEW_HEIGHT / 2} />
-          <path className="life-line-player" d={playerPath} />
-          <path className="life-line-opponent" strokeDasharray="5 3" d={opponentPath} />
-          {hovered !== null ? (
-            <line
-              className="chart-hover-line"
-              x1={hovered * step}
-              y1={0}
-              x2={hovered * step}
-              y2={VIEW_HEIGHT}
-            />
-          ) : null}
+          <path className="life-line-player" d={path('player_life')} />
+          <path className="life-line-opponent" d={path('opponent_life')} strokeDasharray="5 3" />
         </svg>
-        <span className="life-axis-label life-axis-label-top" aria-hidden="true">
-          {maxLife}
-        </span>
-        <span className="life-axis-label life-axis-label-bottom" aria-hidden="true">0</span>
-        {hoveredPoint !== null ? (
-          <div className="chart-tooltip" style={{ left: `${hoverLeftPct}%`, top: '8px' }}>
-            Turn {hoveredPoint.turn_number ?? '—'} · You {hoveredPoint.player_life} · Opp{' '}
-            {hoveredPoint.opponent_life}
-          </div>
-        ) : null}
-      </div>
-      <div className="life-axis-x" aria-hidden="true">
-        {ticks.map((tick) => (
+        {seats.map((key) => (
           <span
-            key={`label-${tick.turn}`}
-            className="life-axis-tick"
-            style={{ left: `${(tick.index / (points.length - 1)) * 100}%` }}
-          >
-            T{tick.turn}
-          </span>
+            key={key}
+            className={key === 'player_life' ? 'life-dot you' : 'life-dot opponent'}
+            style={{ left: x(index + 1) + '%', top: y(active.end[key]) + '%' }}
+          />
         ))}
       </div>
-      <div className="life-legend">
-        <span>
-          <span className="life-legend-swatch life-legend-swatch-player" aria-hidden="true" />
-          Player
-        </span>
-        <span>
-          <span className="life-legend-swatch life-legend-swatch-opponent" aria-hidden="true" />
-          Opponent
-        </span>
-      </div>
+      {swing && (
+        <div className="life-swing-row">
+          <button
+            type="button"
+            className="life-swing"
+            onMouseEnter={() => select(swing.index)}
+            onMouseLeave={() => select(null)}
+            onFocus={() => select(swing.index)}
+            onClick={() => select(swing.index)}
+            onBlur={() => select(null)}
+          >
+            <ArrowDownRight size={16} aria-hidden />
+            <strong>Biggest turn drop</strong>
+            Turn {swing.turn.number} · {swing.seat === 'player_life' ? 'You' : 'Opponent'}{' '}
+            {swing.turn.start[swing.seat]} → {swing.turn.end[swing.seat]} <b>(−{swing.drop})</b>
+          </button>
+          {swing.turn.number != null && swing.turn.number > 0 && replayForTurn?.(swing.turn.number)}
+        </div>
+      )}
       <details className="chart-data-details">
-        <summary>View as table</summary>
+        <summary>Life totals as a table</summary>
         <table>
           <thead>
             <tr>
-              <th scope="col">Turn</th>
-              <th scope="col">Player life</th>
-              <th scope="col">Opponent life</th>
+              <th>Turn</th>
+              <th>Your life</th>
+              <th>Opponent life</th>
             </tr>
           </thead>
           <tbody>
-            {points.map((point, index) => (
-              <tr key={`${point.turn_number ?? 'x'}-${index}`}>
+            {points.map((point, i) => (
+              <tr key={i}>
                 <td>{point.turn_number ?? '—'}</td>
                 <td>{point.player_life}</td>
                 <td>{point.opponent_life}</td>
@@ -174,6 +203,6 @@ export function LifeChart({ points }: { points: LifePoint[] }) {
           </tbody>
         </table>
       </details>
-    </figure>
+    </div>
   );
 }

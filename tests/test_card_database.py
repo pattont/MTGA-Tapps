@@ -50,6 +50,9 @@ def test_card_database_resolves_primary_type_category_from_local_db(tmp_path, mo
     db = CardDatabase()
 
     assert db.get_card_type_category(111) == "Land"
+    by_id, by_name, title_names = db.deck_color_index()
+    assert title_names == {222: "Forest"}
+    assert by_id[111] == by_name["Forest"]
 
 
 def test_list_type_indexes_place_multi_type_cards_by_id_and_name(tmp_path, monkeypatch):
@@ -391,7 +394,8 @@ def test_replay_card_facts_mark_flying_and_graveyard_cast_keywords(tmp_path, mon
     conn.execute('CREATE TABLE "Abilities" ("Id" INTEGER, "BaseId" INTEGER)')
     conn.execute('CREATE TABLE "Localizations_enUS" ("LocId" INTEGER, "Loc" TEXT)')
     conn.executemany(
-        'INSERT INTO "Abilities" VALUES (?, ?)', [(8, 0), (13, 0), (900, 35), (901, 0)]
+        'INSERT INTO "Abilities" VALUES (?, ?)',
+        [(8, 0), (13, 0), (900, 35), (901, 0), (1515, 211), (191, 10)],
     )
     conn.executemany(
         'INSERT INTO "Cards" VALUES (?, ?, 0, 0, "", ?, ?, ?, ?)',
@@ -399,15 +403,24 @@ def test_replay_card_facts_mark_flying_and_graveyard_cast_keywords(tmp_path, mon
             (1, 10, "8:46,1097:11780", "2", "5", "5"),
             (2, 20, "13:47", "2", "1", "4"),
             (3, 30, "900:1", "4", "", ""),
+            (4, 50, "3:22,10:42,104:97", "2", "3", "4"),
+            (5, 60, "191:1,1515:4", "2", "2", "2"),
         ],
     )
     conn.executemany(
         'INSERT INTO "Cards" VALUES (?, ?, 1, 0, "", ?, "2", "1", "1")',
-        [(40, 40, "8:46"), (41, 40, "")],
+        [(40, 40, "8:46"), (41, 40, ""), (42, 40, "8:46,1:100,12:38")],
     )
     conn.executemany(
         'INSERT INTO "Localizations_enUS" VALUES (?, ?)',
-        [(10, "Shivan Dragon"), (20, "Giant Spider"), (30, "Faithless Looting"), (40, "Bird")],
+        [
+            (10, "Shivan Dragon"),
+            (20, "Giant Spider"),
+            (30, "Faithless Looting"),
+            (40, "Bird"),
+            (50, "Test Knight"),
+            (60, "Warded Test"),
+        ],
     )
     conn.commit()
     conn.close()
@@ -420,11 +433,45 @@ def test_replay_card_facts_mark_flying_and_graveyard_cast_keywords(tmp_path, mon
     facts = CardDatabase().replay_card_facts()
 
     assert facts["shivan dragon"]["keywords"] == ["flying"]
-    assert facts["giant spider"]["keywords"] == []
+    assert facts["giant spider"]["keywords"] == ["reach"]
+    assert facts["test knight"]["keywords"] == ["double strike", "hexproof", "indestructible"]
+    assert facts["warded test"]["keywords"] == ["ward"]
+    assert facts["#ability:1515"] == {"keyword": "ward"}
+    assert "#ability:191" not in facts
     assert facts["faithless looting"]["keywords"] == ["flashback"]
     # Tokens go by Arena id: one Bird flies, the other does not.
     assert facts["#40"] == {"keywords": ["flying"]}
+    assert facts["#42"] == {"keywords": ["flying", "deathtouch", "lifelink"]}
     assert "#41" not in facts and "bird" not in facts
+
+
+def test_attachment_keywords_require_a_static_grant_and_matching_references():
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(
+        """
+        CREATE TABLE Abilities (Id INTEGER, TextId INTEGER, Category INTEGER, ReferencedAbilityIds TEXT);
+        CREATE TABLE Localizations_enUS (LocId INTEGER, Loc TEXT);
+        """
+    )
+    examples = [
+        (174298, 3, "12,211", "Enchanted creature gets +1/+0 and has lifelink and ward {o2}."),
+        (1267, 3, "9,10", "Equipped creature has hexproof and haste."),
+        (9075, 3, "104", "Equipped creature has indestructible."),
+        (4, 3, "10", "Equipped creature has hexproof as long as it is untapped."),
+        (5, 3, "12", "Enchanted creature loses lifelink."),
+        (6, 3, "10", "Equipped creature has hexproof from blue."),
+        (7, 2, "10", "Equipped creature has hexproof."),
+        (8, 3, "8", "Equipped creature has hexproof."),
+        (9, 3, "10", "Enchanted creature has hexproof until end of turn."),
+    ]
+    for key, category, refs, text in examples:
+        conn.execute("INSERT INTO Abilities VALUES (?, ?, ?, ?)", (key, key, category, refs))
+        conn.execute("INSERT INTO Localizations_enUS VALUES (?, ?)", (key, text))
+    assert CardDatabase._attachment_keywords(conn.cursor(), str) == {
+        174298: ["lifelink", "ward"],
+        1267: ["hexproof", "haste"],
+        9075: ["indestructible"],
+    }
 
 
 def test_counter_type_facts_name_every_arena_counter():

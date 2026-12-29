@@ -18,6 +18,7 @@ def preview_write_allowed(path):
         "/api/deckfinder/variants",
         "/api/deckfinder/hydrate",
         "/api/deckfinder/surprise",
+        "/api/deckfinder/cancel",
     }
 
 

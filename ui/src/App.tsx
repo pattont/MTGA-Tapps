@@ -1,33 +1,26 @@
-import { SeasonRecap } from './components/SeasonRecap';
 import './historyTools.css';
 import { ChartNoAxesCombined, Flame, HeartCrack, Swords, TrendingDown, Trophy } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { pageTitle } from './branding';
 import {
   fetchDashboardSnapshot,
   type CombatSplitRow,
   type DashboardSnapshot,
   type DeckRow,
-  type FatigueRow,
   type OpenerLandRow,
   type OutcomeReasonRow,
-  type ScheduleRow,
-  type MatchLevelSummary,
   type MomentumRow,
-  type TopOpponentRow,
   type DayRow,
   type SnapshotFilters,
 } from './api';
 import { ON_THE_DRAW, ON_THE_PLAY, withPlayDrawShare, type PlayDrawShareRow } from './playDrawShare';
-import { lazy, Suspense } from 'react';
 import { ReplayListPage } from './components/ReplayListPage';
 import {
   columnSortLabel,
   damageCell,
   reliableDamage,
   DECK_SORT_OPTIONS,
-  deckColumnsFor,
   deckSortOptionId,
   readDeckSort,
   storeDeckSort,
@@ -38,47 +31,40 @@ import { MatchRecordDetail } from './components/MatchRecordDetail';
 import { CardDetailPage } from './components/CardDetailPage';
 import { commandersFromJoined } from './commanderNames';
 import { CommanderLine } from './components/CommanderLine';
+import { DeckMinimumGames } from './components/DeckMinimumGames';
+import { DeckTable } from './components/DeckTable';
 import { ColorSelect } from './components/ColorSelect';
 import { countColorOptions, hasColors } from './colorOptions';
 import { makeCommanderColumns } from './commanderColumns';
-import { DeckDetailPage } from './components/DeckDetailPage';
 import { ArtLayer } from './components/ArtLayer';
 import { BrawlSummary } from './components/BrawlSummary';
 import { FilterBar } from './components/FilterBar';
 import { FormatsTable } from './components/FormatsTable';
 import { OpponentsSection } from './components/OpponentsSection';
-import { GameDetailPage } from './components/GameDetailPage';
 import { ChallengesPage } from './components/ChallengesPage';
 import { GamesPage } from './components/GamesPage';
 import { AllDecksPage } from './components/AllDecksPage';
-import { DeckFinderPage } from './components/DeckFinderPage';
-import { DeckManagerPage } from './components/DeckManagerPage';
-import { LiveLogPage } from './components/LiveLogPage';
-import { SettingsPage } from './components/SettingsPage';
-import { StreamKitSettings } from './components/StreamKitSettings';
 import { MetricCard } from './components/MetricCard';
 import { WildcardStrip } from './components/WildcardStrip';
 import { AuditPage } from './components/AuditPage';
 import { ResetPage } from './components/ResetPage';
-import { MatchupPage } from './components/MatchupPage';
-import { ReviewPage } from './review/ReviewPage';
 import { OpponentDetailPage } from './components/OpponentDetailPage';
 import { OpponentsPage } from './components/OpponentsPage';
-import { OpponentLink } from './components/OpponentLink';
+import { PeopleMatchups } from './components/PeopleMatchups';
 import { RankProgressChart } from './components/RankProgressChart';
 import { SortableTable, type Column } from './components/SortableTable';
 import { TrendChart } from './components/TrendChart';
 import { WinRateBar } from './components/WinRateBar';
 import { AppShell } from './components/AppShell';
 import { Section } from './components/Section';
-import { ManaReadinessTable } from './components/ManaReadinessTable';
+import { LandAvailability } from './components/LandAvailability';
 import { bestDeckMetric, formatPercent, metricCards } from './dashboardData';
 import type { MetricDefinition } from './dashboardData';
 import { formatCardName, formatDateTime, formatDay, formatDuration, formatHoursMinutes, formatNumber } from './format';
 import { auditNavItems, resetNavItems,
   challengesNavItems, deckFinderNavItems, deckManagerNavItems, cardNavItems, deckNavItems, gameNavItems, gamesNavItems, decksNavItems, matchupNavItems, opponentNavItems,
   opponentsNavItems, liveNavItems, replayNavItems, reviewNavItems, settingsNavItems, streamKitNavItems } from './nav';
-import { quickFilterPredicate } from './quickFilters';
+import { quickFilterPredicate, recentGameSelection } from './quickFilters';
 import { groupRecentGames } from './matchRollup';
 import { FormatQuickFilters } from './components/FormatQuickFilters';
 import { RouteFiltersContext } from './routeFilters';
@@ -88,7 +74,6 @@ import {
   gamesRouteHash,
   decksRouteHash,
   parseOpponentsRoute,
-  OPPONENTS_ROUTE_HASH,
   parseAuditRoute,
   parseResetRoute,
   parseDeckFinderRoute,
@@ -113,11 +98,56 @@ import {
 import { scrollToReturnPlace, takeReturnPlace } from './returnSection';
 import { importOrReload, reloadIfBuildChanged } from './staleBuild';
 import './styles.css';
+import { HabitsSection } from './components/HabitsSection';
+
+import { getInitialTheme, hasStoredTheme, persistTheme, systemTheme, type ThemeName } from './theme';
 
 const loadReplayPage = () => import('./replay/components/ReplayPage');
 // Opening it from a page left open across an update reloads the page; warming it up never does.
 const ReplayPage = lazy(() => importOrReload(loadReplayPage));
-import { getInitialTheme, hasStoredTheme, persistTheme, systemTheme, type ThemeName } from './theme';
+const DeckManagerPage = lazy(() =>
+  importOrReload(() => import('./components/DeckManagerPage')).then((m) => ({ default: m.DeckManagerPage })),
+);
+// Suspense can keep its fallback visible for ~300 ms even after this small
+// chunk arrives. Mount it immediately so the local site and inventory reads
+// can start, while still loading nothing for Finder on other routes.
+function DeckFinderRoute() {
+  const [page, setPage] = useState<typeof import('./components/DeckFinderPage') | 'failed' | null>(null);
+  useEffect(() => {
+    let active = true;
+    void importOrReload(() => import('./components/DeckFinderPage')).then(
+      (loaded) => { if (active) setPage(loaded); },
+      () => { if (active) setPage('failed'); },
+    );
+    return () => { active = false; };
+  }, []);
+  if (page === 'failed') {
+    return <p className="state-panel error-state" role="alert">Couldn't load Deck Finder. Reload the page to try again.</p>;
+  }
+  return page ? <page.DeckFinderPage /> : <p className="state-panel" role="status">Loading Deck Finder…</p>;
+}
+
+const SettingsPage = lazy(() =>
+  importOrReload(() => import('./components/SettingsPage')).then((m) => ({ default: m.SettingsPage })),
+);
+const StreamKitSettings = lazy(() =>
+  importOrReload(() => import('./components/StreamKitSettings')).then((m) => ({ default: m.StreamKitSettings })),
+);
+const ReviewPage = lazy(() =>
+  importOrReload(() => import('./review/ReviewPage')).then((m) => ({ default: m.ReviewPage })),
+);
+const LiveLogPage = lazy(() =>
+  importOrReload(() => import('./components/LiveLogPage')).then((m) => ({ default: m.LiveLogPage })),
+);
+const MatchupPage = lazy(() =>
+  importOrReload(() => import('./components/MatchupPage')).then((m) => ({ default: m.MatchupPage })),
+);
+const DeckDetailPage = lazy(() =>
+  importOrReload(() => import('./components/DeckDetailPage')).then((m) => ({ default: m.DeckDetailPage })),
+);
+const GameDetailPage = lazy(() =>
+  importOrReload(() => import('./components/GameDetailPage')).then((m) => ({ default: m.GameDetailPage })),
+);
 
 type LoadState =
   | { status: 'loading' }
@@ -191,38 +221,6 @@ const METRIC_ICONS: Record<string, ReactNode> = {
   winStreak: <Flame />,
   lossStreak: <TrendingDown />,
 };
-
-/** Six ranked stat cards — shared by the lifetime and per-season rows. */
-function rankedMetricCards(summary: MatchLevelSummary, matchesLabel: string): ReactNode {
-  return (
-    <>
-      <MetricCard
-        icon={METRIC_ICONS.matches}
-        label={matchesLabel}
-        value={formatNumber(summary.matches)}
-      />
-      <MetricCard icon={METRIC_ICONS.wins} label="Wins" tone="win" value={formatNumber(summary.wins)} />
-      <MetricCard
-        icon={METRIC_ICONS.losses}
-        label="Losses"
-        tone="loss"
-        value={formatNumber(summary.losses)}
-      />
-      <MetricCard icon={METRIC_ICONS.winRate} label="Win Rate" value={formatPercent(summary.win_rate)} />
-      <MetricCard
-        icon={METRIC_ICONS.winStreak}
-        label="Longest Win Streak"
-        value={formatNumber(summary.longest_win)}
-      />
-      <MetricCard
-        icon={METRIC_ICONS.lossStreak}
-        label="Longest Loss Streak"
-        value={formatNumber(summary.longest_loss)}
-      />
-    </>
-  );
-}
-
 
 /** A Brawl metric card with its commander's art behind it. */
 function BestDeckBar({
@@ -388,39 +386,6 @@ const combatSplitColumns: Column<CombatSplitRow>[] = [
   },
 ];
 
-const scheduleColumns: Column<ScheduleRow>[] = [
-  {
-    key: 'label',
-    header: 'When',
-    // Sort chronologically (Sunday..Saturday / morning..late night), not alphabetically.
-    sortValue: (row) => row.weekday ?? row.bucket ?? 0,
-  },
-  { key: 'games', header: 'Games', numeric: true },
-  { key: 'wins', header: 'Wins', numeric: true },
-  { key: 'losses', header: 'Losses', numeric: true },
-  {
-    key: 'win_rate',
-    header: 'Win Rate',
-    render: (row) => <WinRateBar losses={row.losses} winRate={row.win_rate} wins={row.wins} />,
-    sortValue: (row) => row.win_rate,
-    numeric: true,
-  },
-];
-
-const fatigueColumns: Column<FatigueRow>[] = [
-  { key: 'label', header: 'Game of the Day' },
-  { key: 'games', header: 'Games', numeric: true },
-  { key: 'wins', header: 'Wins', numeric: true },
-  { key: 'losses', header: 'Losses', numeric: true },
-  {
-    key: 'win_rate',
-    header: 'Win Rate',
-    render: (row) => <WinRateBar losses={row.losses} winRate={row.win_rate} wins={row.wins} />,
-    sortValue: (row) => row.win_rate,
-    numeric: true,
-  },
-];
-
 interface OutcomeReasonGroupRow {
   reason: string;
   games: number;
@@ -479,43 +444,6 @@ const yourCommanderColumns = makeCommanderColumns('Your Commander');
 const facedCommanderColumns = makeCommanderColumns('Opponent Commander');
 
 const recentColumns = makeRecentGameColumns({ returnHash: '#recent-games' });
-
-/** Rows a page of the Matchups section's People view (the 50 most faced opponents in view). */
-const PEOPLE_PAGE_SIZE = 15;
-
-/** The line under the People table: how many of the opponents faced it holds. */
-function peopleCountLine(shown: number, total: number | undefined): string | null {
-  const everyone = total ?? shown;
-  if (shown <= PEOPLE_PAGE_SIZE) return `Showing 1–${shown} of ${everyone} opponents`;
-  return everyone > shown ? `The ${shown} most faced of ${everyone} opponents` : null;
-}
-
-const topOpponentColumns: Column<TopOpponentRow>[] = [
-  {
-    key: 'opponent_name',
-    header: 'Opponent',
-    render: (row) => <OpponentLink opponentName={row.opponent_name} />,
-    sortValue: (row) => row.opponent_name.toLowerCase(),
-  },
-  // Match-level record: a Bo3 counts once, decided by its games.
-  { key: 'games', header: 'Matches', numeric: true },
-  { key: 'wins', header: 'Wins', numeric: true },
-  { key: 'losses', header: 'Losses', numeric: true },
-  {
-    key: 'win_rate',
-    header: 'Win Rate',
-    render: (row) => (row.win_rate == null ? '—' : `${row.win_rate}%`),
-    sortValue: (row) => row.win_rate ?? -1,
-    numeric: true,
-  },
-  {
-    key: 'last_played',
-    header: 'Last Played',
-    render: (row) => (row.last_played ? String(row.last_played).slice(0, 10) : '—'),
-    sortValue: (row) => row.last_played ?? '',
-    numeric: true,
-  },
-];
 
 /** "4 / 22": games on the play (teal) and on the draw (purple). */
 function DayPlayDraw({ onPlay, onDraw }: { onPlay: number; onDraw: number }) {
@@ -578,6 +506,7 @@ const dayColumns: Column<DayRow>[] = [
 export default function App() {
   const [theme, setTheme] = useState<ThemeName>(() => readInitialTheme());
   const themeChosenRef = useRef<boolean>(readHasStoredTheme());
+  const [nameRevision, setNameRevision] = useState(0);
   const [filters, setFilters] = useState<SnapshotFilters>(() => parseDashboardRouteFilters(window.location.hash) ?? {});
   const [trendRange, setTrendRange] = useState('days:30');
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
@@ -592,6 +521,7 @@ export default function App() {
   const deckFinderRoute = useMemo(() => parseDeckFinderRoute(routeHash), [routeHash]);
   const deckManagerRoute = useMemo(() => parseDeckManagerRoute(routeHash), [routeHash]);
   const settingsRoute = useMemo(() => parseSettingsRoute(routeHash), [routeHash]);
+  const [settingsSearchHost, setSettingsSearchHost] = useState<HTMLDivElement | null>(null);
   const streamKitRoute = useMemo(() => parseStreamKitRoute(routeHash), [routeHash]);
   const liveRoute = useMemo(() => parseLiveRoute(routeHash), [routeHash]);
   const replayRoute = useMemo(() => parseReplayRoute(routeHash), [routeHash]);
@@ -600,7 +530,11 @@ export default function App() {
   const onReplayList = Boolean(replayRoute && !replayRoute.gameId);
   useEffect(() => {
     if (!onReplayList) return;
-    const timer = window.setTimeout(() => { void loadReplayPage().catch(() => {}); }, 300);
+    const timer = window.setTimeout(() => {
+      void loadReplayPage().catch(() => {});
+      // Warm the local Arena keyword index once per dashboard process.
+      void fetch('/api/replay/warm').catch(() => {});
+    }, 300);
     return () => window.clearTimeout(timer);
   }, [onReplayList]);
   const gamesRoute = useMemo(() => parseGamesRoute(routeHash), [routeHash]);
@@ -784,6 +718,8 @@ export default function App() {
       return;
     }
     let ignore = false;
+    // A different view (including its trend range) starts with a full read.
+    let previous: Awaited<ReturnType<typeof fetchDashboardSnapshot>> | undefined;
     let requestSequence = 0;
     let activeController: AbortController | null = null;
 
@@ -794,9 +730,10 @@ export default function App() {
       const controller = new AbortController();
       activeController = controller;
       try {
-        const snapshot = await fetchDashboardSnapshot(filters, controller.signal, trendRange);
+        const result = await fetchDashboardSnapshot(filters, controller.signal, trendRange, previous);
         if (!ignore && sequence === requestSequence) {
-          setLoadState({ status: 'loaded', snapshot, lastUpdated: new Date().toISOString() });
+          previous = result;
+          setLoadState({ status: 'loaded', snapshot: result.snapshot, lastUpdated: new Date().toISOString() });
         }
       } catch (error: unknown) {
         if (!ignore && sequence === requestSequence && !isAbortError(error)) {
@@ -820,10 +757,30 @@ export default function App() {
       activeController?.abort();
       window.clearInterval(refreshId);
     };
-  }, [filters, trendRange, deckName, gameId, cardName, opponentRoute, matchupRoute, auditRoute, resetRoute, gamesRoute, decksRoute, opponentsRoute, challengesRoute, reviewRoute, deckFinderRoute, deckManagerRoute, replayRoute, liveRoute, settingsRoute, streamKitRoute]);
+  }, [nameRevision, filters, trendRange, deckName, gameId, cardName, opponentRoute, matchupRoute, auditRoute, resetRoute, gamesRoute, decksRoute, opponentsRoute, challengesRoute, reviewRoute, deckFinderRoute, deckManagerRoute, replayRoute, liveRoute, settingsRoute, streamKitRoute]);
 
   const playerName =
     loadState.status === 'loaded' ? loadState.snapshot.summary.player_name : undefined;
+  // Feedback can include the page, never a personalized heading or route parameters.
+  const pageName = replayRoute ? 'Replay'
+    : opponentsRoute ? 'Opponents'
+    : challengesRoute ? 'Challenges'
+    : reviewRoute ? 'Review'
+    : gamesRoute ? 'All Games'
+    : decksRoute ? 'All Decks'
+    : auditRoute ? 'Database Health'
+    : resetRoute ? 'Reset Tracker Data'
+    : deckManagerRoute ? 'Deck Manager'
+    : deckFinderRoute ? 'Deck Finder'
+    : settingsRoute ? 'Settings'
+    : streamKitRoute ? 'Stream Kit'
+    : liveRoute ? 'Live Scoreboard'
+    : cardName ? 'Card Details'
+    : gameRoute ? 'Game Detail'
+    : deckName ? 'Deck Details'
+    : opponentRoute ? 'Opponent Information'
+    : matchupRoute ? 'Matchup'
+    : 'Overview';
   const dashboardTitle = playerName
     ? `${playerName}${playerName.endsWith('s') ? "'" : "'s"} Performance Overview`
     : DASHBOARD_TITLE;
@@ -838,7 +795,7 @@ export default function App() {
     setTheme((current) => (current === 'dark' ? 'light' : 'dark'));
   }
 
-  function updateFilters(nextFilters: SnapshotFilters) {
+  const updateFilters = useCallback((nextFilters: SnapshotFilters) => {
     setFilters(nextFilters);
     // Keep the dashboard URL shareable/bookmarkable without triggering a
     // scroll jump or an extra hashchange round-trip.
@@ -850,12 +807,14 @@ export default function App() {
         // history API unavailable: fall back to plain state updates.
       }
     }
-  }
+  }, [deckRoute, gameRoute, cardRoute, opponentRoute, matchupRoute]);
+  const refreshNames = useCallback(() => setNameRevision((n) => n + 1), []);
 
   return (
     <RouteFiltersContext.Provider value={activeRouteFilters}>
       <AppShell
         theme={theme}
+        search={settingsRoute ? <div className="card-search" ref={setSettingsSearchHost} /> : undefined}
         onToggleTheme={toggleTheme}
         navItems={
           replayRoute
@@ -896,156 +855,161 @@ export default function App() {
                     ? matchupNavItems
                     : undefined
         }
-        heading={replayRoute ? 'Replay' : opponentsRoute ? 'Opponents' : challengesRoute ? 'Challenges' : reviewRoute ? 'Review' : gamesRoute ? 'All Games' : decksRoute ? 'All Decks' : auditRoute ? 'Database Health' : resetRoute ? 'Reset Tracker Data' : deckManagerRoute ? 'Deck Manager' : deckFinderRoute ? 'Deck Finder' : settingsRoute ? 'Settings' : streamKitRoute ? 'Stream Kit' : liveRoute ? 'Live Scoreboard' : cardName ? formatCardName(cardName) : gameRoute ? 'Game Detail' : deckName ? 'Deck Details' : opponentRoute ? 'Opponent Information' : matchupRoute ? 'Matchup' : dashboardTitle}
+        pageName={pageName}
+        heading={pageName === 'Overview' ? dashboardTitle : cardName ? formatCardName(cardName) : pageName}
         headingBadge={deckManagerRoute ? <span className="deck-manager-beta deck-manager-heading-beta">Beta</span>
           : replayRoute ? <span className="deck-manager-beta deck-manager-heading-beta replay-heading-beta">Beta</span> : undefined}
         mainClassName={
           liveRoute ? 'live-page-main' : replayRoute?.gameId ? 'replay-page-main' :
-            gamesRoute || decksRoute ? 'list-page-main' : undefined
+            replayRoute ? 'replay-list-main' : gamesRoute || decksRoute ? 'list-page-main' : undefined
         }
       >
-        {replayRoute ? (
-          replayRoute.gameId ? (
-            <Suspense fallback={<div className="replay-loading">Loading replay…</div>}>
-              <ReplayPage
-                key={replayRoute.gameId}
-                at={replayRoute.at}
-                row={replayRoute.row}
-                step={replayRoute.step}
-                turn={replayRoute.turn}
-                gameId={replayRoute.gameId}
-                returnHash={replayRoute.returnHash}
-                exportSpeed={replayRoute.exportSpeed}
-                exportHide={replayRoute.exportHide === true}
-                exportName={replayRoute.exportName ?? null}
-              />
-            </Suspense>
+        <Suspense fallback={<p className="state-panel" role="status">Loading…</p>}>
+          {replayRoute ? (
+            replayRoute.gameId ? (
+              <Suspense fallback={<div className="replay-loading">Loading replay…</div>}>
+                <ReplayPage
+                  key={replayRoute.gameId}
+                  at={replayRoute.at}
+                  row={replayRoute.row}
+                  step={replayRoute.step}
+                  turn={replayRoute.turn}
+                  gameId={replayRoute.gameId}
+                  returnHash={replayRoute.returnHash}
+                  exportSpeed={replayRoute.exportSpeed}
+                  exportClip={replayRoute.exportClip}
+                  exportHide={replayRoute.exportHide === true}
+                  exportName={replayRoute.exportName ?? null}
+                />
+              </Suspense>
+            ) : (
+              <ReplayListPage />
+            )
+          ) : opponentsRoute ? (
+            <OpponentsPage />
+          ) : challengesRoute ? (
+            <ChallengesPage />
+          ) : reviewRoute ? (
+            <ReviewPage key={reviewRouteHash(reviewRoute)} route={reviewRoute} />
+          ) : gamesRoute ? (
+            <GamesPage
+              filters={gamesRoute.filters}
+              onFiltersChange={(nextFilters) => {
+                window.location.hash = gamesRouteHash(nextFilters);
+              }}
+            />
+          ) : decksRoute ? (
+            <AllDecksPage
+              filters={decksRoute.filters}
+              onFiltersChange={(nextFilters) => {
+                window.location.hash = decksRouteHash(nextFilters);
+              }}
+            />
+          ) : auditRoute ? (
+            <AuditPage />
+          ) : resetRoute ? (
+            <ResetPage />
+          ) : deckManagerRoute ? (
+            <DeckManagerPage />
+          ) : deckFinderRoute ? (
+            <DeckFinderRoute />
+          ) : settingsRoute ? (
+            <SettingsPage theme={theme} onThemeChange={chooseTheme} searchHost={settingsSearchHost} />
+          ) : streamKitRoute ? (
+            <StreamKitSettings />
+          ) : liveRoute ? (
+            <LiveLogPage />
+          ) : cardRoute ? (
+            <CardDetailPage
+              key={`${cardRoute.name}-${cardRoute.returnHash}`}
+              backHref={cardRoute.returnHash}
+              cardName={cardRoute.name}
+              filters={cardRoute.filters}
+            />
+          ) : gameRoute ? (
+            <GameDetailPage
+              key={gameRoute.id}
+              backHref={gameRoute.returnHash}
+              focusId={gameRoute.focusId}
+              focusTurn={gameRoute.turn}
+              gameId={gameRoute.id}
+              openShare={gameRoute.share === true}
+            />
+          ) : deckName ? (
+            <DeckDetailPage
+              key={`${deckName}-${deckBackHref}`}
+              backHref={deckBackHref}
+              deckName={deckName}
+              filters={deckRouteFilters}
+              onFiltersChange={(nextFilters) => {
+                window.location.hash = deckRouteHashWithFilters(deckName, nextFilters);
+              }}
+            />
+          ) : opponentRoute ? (
+            <OpponentDetailPage key={opponentRoute.name} filters={opponentRoute.filters} opponentName={opponentRoute.name} />
+          ) : matchupRoute ? (
+            <MatchupPage key={matchupRouteHash(matchupRoute.name, { group: matchupRoute.group, filters: matchupRoute.filters })} route={matchupRoute} />
           ) : (
-            <ReplayListPage />
-          )
-        ) : opponentsRoute ? (
-          <OpponentsPage />
-        ) : challengesRoute ? (
-          <ChallengesPage />
-        ) : reviewRoute ? (
-          <ReviewPage key={reviewRouteHash(reviewRoute)} route={reviewRoute} />
-        ) : gamesRoute ? (
-          <GamesPage
-            filters={gamesRoute.filters}
-            onFiltersChange={(nextFilters) => {
-              window.location.hash = gamesRouteHash(nextFilters);
-            }}
-          />
-        ) : decksRoute ? (
-          <AllDecksPage
-            filters={decksRoute.filters}
-            onFiltersChange={(nextFilters) => {
-              window.location.hash = decksRouteHash(nextFilters);
-            }}
-          />
-        ) : auditRoute ? (
-          <AuditPage />
-        ) : resetRoute ? (
-          <ResetPage />
-        ) : deckManagerRoute ? (
-          <DeckManagerPage />
-        ) : deckFinderRoute ? (
-          <DeckFinderPage />
-        ) : settingsRoute ? (
-          <SettingsPage theme={theme} onThemeChange={chooseTheme} />
-        ) : streamKitRoute ? (
-          <StreamKitSettings />
-        ) : liveRoute ? (
-          <LiveLogPage />
-        ) : cardRoute ? (
-          <CardDetailPage
-            key={`${cardRoute.name}-${cardRoute.returnHash}`}
-            backHref={cardRoute.returnHash}
-            cardName={cardRoute.name}
-            filters={cardRoute.filters}
-          />
-        ) : gameRoute ? (
-          <GameDetailPage
-            key={gameRoute.id}
-            backHref={gameRoute.returnHash}
-            focusId={gameRoute.focusId}
-            focusTurn={gameRoute.turn}
-            gameId={gameRoute.id}
-            openShare={gameRoute.share === true}
-          />
-        ) : deckName ? (
-          <DeckDetailPage
-            key={`${deckName}-${deckBackHref}`}
-            backHref={deckBackHref}
-            deckName={deckName}
-            filters={deckRouteFilters}
-            onFiltersChange={(nextFilters) => {
-              window.location.hash = deckRouteHashWithFilters(deckName, nextFilters);
-            }}
-          />
-        ) : opponentRoute ? (
-          <OpponentDetailPage key={opponentRoute.name} filters={opponentRoute.filters} opponentName={opponentRoute.name} />
-        ) : matchupRoute ? (
-          <MatchupPage key={matchupRouteHash(matchupRoute.name, { group: matchupRoute.group, filters: matchupRoute.filters })} route={matchupRoute} />
-        ) : (
-          <>
-            {loadState.status === 'loading' ? <p className="state-panel">Loading dashboard snapshot...</p> : null}
-            {loadState.status === 'error' ? (
-              <div className="state-panel error-state" role="alert">
-                {loadState.message}
-              </div>
-            ) : null}
-            {loadState.status === 'loaded' ? (
-              <Dashboard
-                filters={filters}
-                lastUpdated={loadState.lastUpdated}
-                onFiltersChange={updateFilters}
-                refreshError={loadState.refreshError}
-                snapshot={loadState.snapshot}
-                trendRange={trendRange}
-                onTrendRangeChange={setTrendRange}
-              />
-            ) : null}
-          </>
-        )}
+            <>
+              {loadState.status === 'loading' ? <p className="state-panel">Loading dashboard snapshot...</p> : null}
+              {loadState.status === 'error' ? (
+                <div className="state-panel error-state" role="alert">
+                  {loadState.message}
+                </div>
+              ) : null}
+              {loadState.status === 'loaded' ? (
+                <>
+                  <div className={loadState.refreshError ? 'refresh-status refresh-status-error' : 'refresh-status'} role="status">
+                    {loadState.refreshError
+                      ? `Latest refresh failed: ${loadState.refreshError}. Showing last dashboard snapshot.`
+                      : `Updated ${formatDateTime(loadState.lastUpdated)}`}
+                  </div>
+                  <Dashboard
+                    filters={filters}
+                    onFiltersChange={updateFilters}
+                    onNameChanged={refreshNames}
+                    snapshot={loadState.snapshot}
+                    trendRange={trendRange}
+                    onTrendRangeChange={setTrendRange}
+                  />
+                </>
+              ) : null}
+            </>
+          )}
+        </Suspense>
       </AppShell>
     </RouteFiltersContext.Provider>
   );
 }
 
-function Dashboard({
+const Dashboard = memo(function Dashboard({
   filters,
-  lastUpdated,
   onFiltersChange,
-  refreshError,
+  onNameChanged,
   snapshot,
   trendRange,
   onTrendRangeChange,
 }: {
   filters: SnapshotFilters;
-  lastUpdated: string;
   onFiltersChange: (filters: SnapshotFilters) => void;
-  refreshError?: string;
+  onNameChanged: () => void;
   snapshot: DashboardSnapshot;
   trendRange: string;
   onTrendRangeChange: (range: string) => void;
 }) {
+  const seasons = snapshot.filter_options.rank_seasons ?? [];
+  const rankFiltered = Boolean(filters.deck || filters.format || filters.days || filters.since || filters.until);
   const [deckSearch, setDeckSearch] = useState('');
   // The Decks table's color picker: exact combinations, '' for any.
   const [deckColors, setDeckColors] = useState('');
+  const [minGames, setMinGames] = useState(0);
   const [deckSort, setDeckSort] = useState<DeckSort>(readDeckSort);
   const changeDeckSort = (sort: DeckSort) => {
     setDeckSort(sort);
     storeDeckSort(sort);
   };
   const deckSortId = deckSortOptionId(deckSort);
-  // Sorting by last played shows each deck's last game in place of its card name.
-  const visibleDeckColumns = useMemo(() => deckColumnsFor(deckSort.key), [deckSort.key]);
   const [recentQuickFilter, setRecentQuickFilter] = useState('all');
-  const landProfile =
-    snapshot.land_profile && snapshot.land_profile.classified_games > 0
-      ? snapshot.land_profile
-      : null;
   const topOpponents = snapshot.top_opponents ?? [];
   const deckColorOptions = useMemo(() => countColorOptions(snapshot.decks.map((row) => row.colors)), [snapshot.decks]);
   // A picked combination no deck in view has any more (a filter changed) is no filter.
@@ -1055,9 +1019,10 @@ function Dashboard({
     const merged = snapshot.decks.map((row) => ({ ...combatByDeck.get(row.deck_name), ...row }));
     const query = deckSearch.trim().toLocaleLowerCase();
     return merged.filter(
-      (row) => hasColors(row.colors, pickedDeckColors) && (!query || row.deck_name.toLocaleLowerCase().includes(query)),
+      (row) => row.games >= minGames && hasColors(row.colors, pickedDeckColors)
+        && (!query || row.deck_name.toLocaleLowerCase().includes(query)),
     );
-  }, [deckSearch, pickedDeckColors, snapshot.combat_decks, snapshot.decks]);
+  }, [deckSearch, minGames, pickedDeckColors, snapshot.combat_decks, snapshot.decks]);
   const recentGames = useMemo(() => {
     const qualityByGame = new Map(snapshot.draw_quality.map((row) => [row.game_id, row]));
     return snapshot.recent.map((row) => {
@@ -1090,15 +1055,11 @@ function Dashboard({
       recentGames.filter((row) => matches(row.format_label.toLocaleLowerCase())),
     );
   }, [recentGames, recentQuickFilter]);
+  const recentRange = recentGames.length === 1 ? 'last game' : `last ${recentGames.length} games`;
+  const recentSelection = recentGameSelection(recentQuickFilter);
 
   return (
     <>
-      <div className={refreshError ? 'refresh-status refresh-status-error' : 'refresh-status'} role="status">
-        {refreshError
-          ? `Latest refresh failed: ${refreshError}. Showing last dashboard snapshot.`
-          : `Updated ${formatDateTime(lastUpdated)}`}
-      </div>
-
       {snapshot.summary.games === 0 ? (
         <SetupCard />
       ) : (
@@ -1263,112 +1224,71 @@ function Dashboard({
       <Section
         id="trend"
         title="Win Rate Trend"
-        description="Rolling win rate over the selected period."
+        headingAction={
+          <select aria-label="Range" value={trendRange} onChange={event => onTrendRangeChange(event.target.value)}>
+            <optgroup label="By time">
+              <option value="days:1">Day</option>
+              <option value="days:7">7 days</option>
+              <option value="days:30">30 days</option>
+              <option value="days:60">60 days</option>
+              <option value="days:90">90 days</option>
+              <option value="days:0">All time</option>
+            </optgroup>
+            <optgroup label="By games">
+              <option value="games:10">Last 10 games</option>
+              <option value="games:25">Last 25 games</option>
+              <option value="games:50">Last 50 games</option>
+              <option value="games:100">Last 100 games</option>
+            </optgroup>
+          </select>
+        }
       >
         <div className="trend-layout">
-          <label className="filter-field trend-range">
-            <span className="filter-field-label">Range</span>
-            <select value={trendRange} onChange={(event) => onTrendRangeChange(event.target.value)}>
-              <optgroup label="By time">
-                <option value="days:1">Day</option>
-                <option value="days:7">7 days</option>
-                <option value="days:30">30 days</option>
-                <option value="days:60">60 days</option>
-                <option value="days:90">90 days</option>
-                <option value="days:0">All time</option>
-              </optgroup>
-              <optgroup label="By games">
-                <option value="games:10">Last 10 games</option>
-                <option value="games:25">Last 25 games</option>
-                <option value="games:50">Last 50 games</option>
-                <option value="games:100">Last 100 games</option>
-              </optgroup>
-            </select>
-          </label>
-          <div className="trend-wrap">
-            <TrendChart
-              rows={snapshot.trend}
-              visibleGames={trendRange.startsWith('games:') ? Number(trendRange.slice(6)) : undefined}
-              showSummary
-            />
-          </div>
+          <TrendChart
+            rows={snapshot.trend}
+            visibleGames={trendRange.startsWith('games:') ? Number(trendRange.slice(6)) : undefined}
+            showSummary
+          />
         </div>
       </Section>
 
       <Section
         id="rank-progress"
         title="Constructed Ranked"
-        description="Constructed ranked queues, including Competitive Brawl. Matches count once (including Bo3), and season stats use your locally recorded matches."
-      >
-        {snapshot.ranked_summary && snapshot.ranked_summary.matches > 0 ? (
-          <>
-            <div className="section-heading">
-              <div>
-                <h3>Lifetime Ranked Stats</h3>
-              </div>
-            </div>
-            <section className="metric-grid ranked-metric-grid" aria-label="Lifetime ranked record">
-              {rankedMetricCards(snapshot.ranked_summary, 'Ranked Matches')}
-            </section>
-          </>
-        ) : null}
-        <div className="section-heading">
-          <div>
-            <h3>
-              {filters.season && snapshot.ranked_season_summary
-                ? `Season ${snapshot.ranked_season_summary.season_ordinal} Stats`
-                : 'Current Season Stats'}
-            </h3>
-            <p className="section-description">
-              Resets every seasonal rollover; the dropdown swaps the chart and the boxes below it
-              to that season.
-            </p>
-          </div>
-        </div>
-        {(snapshot.filter_options.rank_seasons ?? []).length > 0 ? (
-          <div className="table-filter">
-            <label className="filter-field">
-              <span className="filter-field-label">Season</span>
-              <select
-                value={filters.season ?? ''}
-                onChange={(event) =>
-                  onFiltersChange({
-                    ...filters,
-                    season: event.target.value ? Number(event.target.value) : undefined,
-                  })
-                }
-              >
-                <option value="">Latest</option>
-                {(snapshot.filter_options.rank_seasons ?? []).map((season) => (
-                  <option key={season} value={season}>
-                    Season {season}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        ) : null}
-        <div className="trend-wrap">
-          <RankProgressChart rows={snapshot.rank_progress ?? []} />
-        </div>
-        {snapshot.ranked_season_summary && (
-          <SeasonRecap key={snapshot.ranked_season_summary.season_ordinal} season={snapshot.ranked_season_summary.season_ordinal} />
+        description={rankFiltered
+          ? 'Rank shows the full season. Records and streaks follow Overview filters. Best-of-3 counts once, and Competitive Brawl is included.'
+          : 'Includes Competitive Brawl. Best-of-3 counts as one match.'}
+        headingAction={seasons.length > 0 && (
+          <select aria-label="Season" value={filters.season === seasons[0] ? '' : filters.season ?? ''}
+            onChange={event => onFiltersChange({
+              ...filters,
+              season: event.target.value ? Number(event.target.value) : undefined,
+            })}>
+            <option value="">Season {seasons[0]}</option>
+            {seasons.slice(1).map(season => <option key={season} value={season}>Season {season}</option>)}
+          </select>
         )}
-        {snapshot.ranked_season_summary ? (
-          <section className="metric-grid ranked-metric-grid" aria-label="Season ranked record">
-            {rankedMetricCards(snapshot.ranked_season_summary, 'Season Matches')}
-          </section>
-        ) : null}
+      >
+        <RankProgressChart
+          rows={snapshot.rank_progress ?? []}
+          season={snapshot.ranked_season_summary}
+          all={snapshot.ranked_summary}
+          filtered={rankFiltered}
+          latestSeason={!filters.season || filters.season === seasons[0]}
+        />
       </Section>
 
       <Section
         id="recent-games"
         title="Recent Games"
-        description="Recent results with draw distribution, flood or mana-screw status, total turns, and game time."
+        description={recentGames.length > 1 ? `Your ${recentRange}, grouped by match.` : undefined}
       >
         <FormatQuickFilters value={recentQuickFilter} onChange={setRecentQuickFilter} />
         <SortableTable
           caption="Recent games"
+          emptyMessage={recentGames.length && recentQuickFilter !== 'all'
+            ? `No ${recentSelection} in your ${recentRange}.`
+            : 'No recent games match your filters.'}
           fit
           columns={recentColumns}
           pageSize={15}
@@ -1377,9 +1297,7 @@ function Dashboard({
           getSubRows={(row) => row.sub_games}
           renderDetailRow={(row) =>
             row.match_row && row.match_wins !== null && row.match_wins !== undefined ? (
-              // Match record lives in the Bo3 flyout only — a win is a win at
-              // the top level, whether it took two games or three. A match
-              // that ended early says so beside its game score.
+              // The flyout also explains results that differ from the game score.
               <MatchRecordDetail row={row} />
             ) : !row.match_row && (row.player_commander || row.opponent_commander) ? (
               <CommanderLine
@@ -1394,8 +1312,8 @@ function Dashboard({
           rows={filteredRecentGames}
         />
         <p className="section-footer-link">
-          <a className="table-link" href={gamesRouteHash(filters)}>
-            View all games →
+          <a className="table-link" href={gamesRouteHash({ ...filters, quick: recentQuickFilter })}>
+            View all {recentSelection} →
           </a>
         </p>
       </Section>
@@ -1403,7 +1321,7 @@ function Dashboard({
       <Section
         id="decks"
         title="Decks"
-        description="Record plus combat stats per deck: damage pace, attacks, and lifegain. Profile is judged by damage dealt to the opponent per turn."
+        description="Compare your decks by record, playstyle, and combat stats."
       >
         <div className="table-filter table-filter-row">
           <div className="table-filter-controls">
@@ -1442,164 +1360,39 @@ function Dashboard({
               value={pickedDeckColors}
               onChange={setDeckColors}
             />
+            <DeckMinimumGames value={minGames} onChange={setMinGames} />
           </div>
           <WildcardStrip inventory={snapshot.inventory} />
         </div>
-        <SortableTable
+        <DeckTable
           caption="Deck performance"
-          fit
-          columns={visibleDeckColumns}
-          getRowKey={(row) => row.deck_name}
+          emptyMessage={minGames ? 'No decks match these filters. Try a lower minimum.' : undefined}
           sort={deckSort}
           onSortChange={changeDeckSort}
           pageSize={10}
-          paginationControls="full"
-          paginationKey={`${deckSearch.trim().toLocaleLowerCase()}:${pickedDeckColors}:${dashboardRouteHash(filters)}:${deckSortId}`}
+          paginationKey={`${deckSearch.trim().toLocaleLowerCase()}:${pickedDeckColors}:${minGames}:${dashboardRouteHash(filters)}:${deckSortId}`}
           rows={filteredDecks}
         />
         <p className="section-footer-link">
-          <a className="table-link" href={decksRouteHash({ ...filters, deck: undefined })}>
+          <a className="table-link" href={decksRouteHash({ ...filters, deck: undefined, minGames })}>
             View all decks →
           </a>
         </p>
       </Section>
 
       <OpponentsSection
+        onNameChanged={onNameChanged}
         matchups={snapshot.matchups}
         matchupDecks={snapshot.matchup_decks}
         opponentColors={snapshot.opponent_colors}
         opponentColorDecks={snapshot.opponent_color_decks}
         filters={filters}
-        people={
-          <>
-            <SortableTable
-              caption="Most-faced opponents"
-              columns={topOpponentColumns}
-              getRowKey={(row) => row.opponent_name}
-              initialSort={{ key: 'games', direction: 'desc' }}
-              pageSize={PEOPLE_PAGE_SIZE}
-              paginationControls="full"
-              paginationKey={dashboardRouteHash(filters)}
-              rows={topOpponents}
-            />
-            <div className="opponents-tablefoot">
-              {/* Past one page the table's own pager counts its rows; say when they are not everyone. */}
-              <span className="opponents-count">{peopleCountLine(topOpponents.length, snapshot.opponents_total)}</span>
-              <a className="pill-link" href={OPPONENTS_ROUTE_HASH}>
-                All opponents →
-              </a>
-            </div>
-          </>
-        }
+        people={<PeopleMatchups top={topOpponents} total={snapshot.opponents_total} filters={filters} />}
       />
 
-      <Section
-        id="land-drops"
-        title="Land Statistics"
-        description={
-          landProfile
-            ? `Across ${landProfile.classified_games} classified games`
-            : 'How often you had N lands available by turn N (opening hand + tagged draws), and how win rate shifts when you fall behind.'
-        }
-      >
-        {landProfile ? (
-          <>
-            <section className="metric-grid" aria-label="Land draw profile">
-              <MetricCard
-                label="Normal"
-                value={
-                  <span className="land-stat-normal">
-                    {Math.round((100 * landProfile.normal_games) / landProfile.classified_games)}%
-                  </span>
-                }
-                detail={`${landProfile.normal_games}/${landProfile.classified_games} games`}
-              />
-              <MetricCard
-                label="Flood"
-                value={
-                  <span className="land-stat-flood">
-                    {Math.round((100 * landProfile.flood_games) / landProfile.classified_games)}%
-                  </span>
-                }
-                detail={`${landProfile.flood_games}/${landProfile.classified_games} games`}
-              />
-              <MetricCard
-                label="Screw"
-                value={
-                  <span className="land-stat-screw">
-                    {Math.round((100 * landProfile.screw_games) / landProfile.classified_games)}%
-                  </span>
-                }
-                detail={`${landProfile.screw_games}/${landProfile.classified_games} games`}
-              />
-            </section>
-            <div className="section-heading">
-              <div>
-                <h3>Land Availability</h3>
-                <p className="section-description">
-                  How often you had N lands available by turn N (opening hand + tagged draws), and
-                  how win rate shifts when you fall behind.
-                </p>
-              </div>
-            </div>
-          </>
-        ) : null}
-        <ManaReadinessTable caption="Land availability on curve" rows={snapshot.mana_readiness ?? []} />
-      </Section>
+      <LandAvailability profile={snapshot.land_profile} rows={snapshot.mana_readiness ?? []} />
 
-      <Section
-        id="habits"
-        title="Habits & Schedule"
-        description="When you play and how many games into the day you are, versus how often you win."
-      >
-        <div className="habits-breakdowns">
-          <section className="overview-panel" aria-labelledby="habits-weekday-title">
-            <div className="section-heading">
-              <div>
-                <h3 id="habits-weekday-title">By Day of Week</h3>
-              </div>
-            </div>
-            <SortableTable
-              caption="Win rate by weekday"
-              columns={scheduleColumns}
-              getRowKey={(row) => row.label}
-              initialSort={{ key: 'label', direction: 'asc' }}
-              rows={snapshot.schedule?.by_weekday ?? []}
-            />
-          </section>
-          <section className="overview-panel" aria-labelledby="habits-time-title">
-            <div className="section-heading">
-              <div>
-                <h3 id="habits-time-title">By Time of Day</h3>
-              </div>
-            </div>
-            <SortableTable
-              caption="Win rate by time of day"
-              columns={scheduleColumns}
-              getRowKey={(row) => row.label}
-              initialSort={{ key: 'label', direction: 'asc' }}
-              rows={snapshot.schedule?.by_time_of_day ?? []}
-            />
-          </section>
-        </div>
-        <div className="section-heading">
-          <div>
-            <h3>Games Into the Day</h3>
-            <p className="section-description">
-              Win rate by how many games into the day you were (from midnight). Games 1–4 are the
-              fresh baseline; fatigue only plausibly shows from game 5 on.
-            </p>
-          </div>
-        </div>
-        <div className="overview-panel">
-          <SortableTable
-            caption="Win rate by game of the day"
-            columns={fatigueColumns}
-            getRowKey={(row) => row.label}
-            rows={snapshot.fatigue ?? []}
-          />
-        </div>
-      </Section>
+      <HabitsSection schedule={snapshot.schedule} fatigue={snapshot.fatigue} filters={filters} />
 
       <Section
         id="brawl"
@@ -1659,13 +1452,7 @@ function Dashboard({
         )}
       </Section>
 
-      <Section
-        id="formats"
-        title="Formats"
-        description="Games and win rate in each queue, Constructed and Limited apart. Draft and sealed queues group by format; open one to see each set."
-      >
-        <FormatsTable rows={snapshot.formats} />
-      </Section>
+      <FormatsTable rows={snapshot.formats} filters={filters} />
 
       <Section id="days" title="Days" description="Every day you played, with its games and record. A game belongs to the day it started, by your computer's clock.">
         <SortableTable
@@ -1683,4 +1470,4 @@ function Dashboard({
       )}
     </>
   );
-}
+});

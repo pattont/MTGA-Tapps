@@ -99,6 +99,9 @@ describe('all-decks route', () => {
   it('round-trips the deck picked, the period, the format and the format pill, and is not a deck page', async () => {
     const { decksRouteHash, parseDecksRoute, parseDeckRoute } = await import('./routes');
     expect(parseDecksRoute('#/decks')).toEqual({ filters: {} });
+    expect(parseDecksRoute(decksRouteHash({ minGames: 20 }))).toEqual({ filters: { minGames: 20 } });
+    expect(parseDecksRoute('#/decks?minGames=17')).toEqual({ filters: {} });
+    expect(decksRouteHash({ minGames: 0 })).toBe('#/decks');
     const hash = decksRouteHash({ deck: 'Boros Mouse', days: 30, format: 'Ladder', quick: 'standard', deckColors: 'RW' });
     expect(hash).toBe('#/decks?deck=Boros+Mouse&format=Ladder&days=30&mine=RW&q=standard');
     expect(parseDecksRoute(hash)).toEqual({
@@ -147,6 +150,8 @@ describe('replay routes', () => {
     const hash = replayRouteHash('g1', { exportSpeed: 2, returnHash: back });
     expect(hash).toBe(`#/replay/g1?return=${encodeURIComponent(back)}&export=2`);
     expect(parseReplayRoute(hash)).toEqual({ gameId: 'g1', at: null, row: null, returnHash: back, exportSpeed: 2 });
+    expect(parseReplayRoute(replayRouteHash('g1', { exportSpeed: 1, exportClip: true }))).toMatchObject({ exportClip: true });
+    expect(parseReplayRoute('#/replay/g1?clip=1')).not.toHaveProperty('exportClip');
     expect(parseReplayRoute('#/replay/g1?export=0.5')?.exportSpeed).toBe(0.5);
     expect(parseReplayRoute('#/replay/g1?export=3')).not.toHaveProperty('exportSpeed');
     expect(parseReplayRoute('#/replay/g1')).not.toHaveProperty('exportSpeed');

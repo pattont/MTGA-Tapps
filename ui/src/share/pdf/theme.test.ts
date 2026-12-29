@@ -11,6 +11,12 @@ function changed(a: ReportTheme, b: ReportTheme): string[] {
 
 describe('reportTheme', () => {
   for (const name of ['light', 'dark'] as const) {
+    it(`keeps orange for Mana Screw in both ${name} palettes`, () => {
+      const orange = name === 'dark' ? '#f5a052' : '#a34700';
+      expect(reportTheme(name).drawScrew).toBe(orange);
+      expect(reportTheme(name, 'colorblind').drawScrew).toBe(orange);
+    });
+
     it(`is THEMES.${name} itself for standard, and by default`, () => {
       expect(reportTheme(name, 'standard')).toBe(THEMES[name]);
       expect(reportTheme(name)).toBe(THEMES[name]);

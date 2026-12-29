@@ -66,7 +66,7 @@ describe('LiveOpponentCards', () => {
 
   it('groups what the opponent played by type and mana value, with lands on one line', () => {
     const { container } = render(<LiveOpponentCards cards={cards} />);
-    expect(screen.getByRole('heading', { name: "Opponent's Cards" })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Opponent' })).toBeTruthy();
     expect(container.querySelector('.live-opp-count')?.textContent).toBe('8 played');
     expect(Array.from(container.querySelectorAll('.live-opp-group h4')).map((el) => el.textContent)).toEqual(['Creatures', 'Instants & sorceries', 'Lands']);
     expect(Array.from(container.querySelectorAll('.live-opp-name')).map((el) => el.textContent)).toEqual(['Spyglass Siren', "Tishana's Tidebinder", '2× No More Lies']);

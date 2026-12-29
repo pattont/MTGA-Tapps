@@ -1,9 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { PLAYER, makeSampleStream } from './fixtures/sampleStream';
+import { OPPONENT, PLAYER, makeSampleStream } from './fixtures/sampleStream';
+import { card, StreamBuilder } from './fixtures/streamBuilder';
 import { activeItemIndex, buildLogItems, eventActor, formatClock, logParts, phaseLabel, stripClock } from './logText';
 import type { ReplayEvent } from './types';
 
 describe('action log text', () => {
+  it('notes only the inferred move and keeps hidden identities private', () => {
+    const b = new StreamBuilder();
+    b.turnStart(1, PLAYER);
+    b.move('1', 'bear', 'limbo', 'battlefield', PLAYER, 'unknown', { inferred: true });
+    b.move('1', 'bear', 'battlefield', 'graveyard', PLAYER, 'destroy');
+    b.move('2', 'bear', 'limbo', 'hand', OPPONENT, 'unknown', { inferred: true });
+    b.move('3', 'bear', 'limbo', 'library', PLAYER, 'unknown', { inferred: true });
+    const stream = b.build({ bear: card('Bear', 'Creature') }, { playerSeat: PLAYER });
+    const rows = buildLogItems(stream).filter(item => item.type === 'event');
+    expect(rows.map(row => row.parts.map(part => part.text).join(''))).toEqual([
+      'Bear · Battlefield (inferred)', 'Card · Hand (inferred)', 'Card · Library (inferred)',
+    ]);
+    expect(rows[0].parts[0]).toMatchObject({ kind: 'card', name: 'Bear' });
+    stream.events[1].log = { text: '[0:01] Bear appeared', segments: [] };
+    expect(buildLogItems(stream)[1]).toMatchObject({
+      seq: 1, parts: [{ text: 'Bear appeared' }, { text: ' (inferred)' }],
+    });
+  });
+
   it('strips the console clock and formats elapsed time', () => {
     expect(stripClock('[0:39] You: played')).toBe('You: played');
     expect(stripClock('[1:02:03] Opponent: drew')).toBe('Opponent: drew');

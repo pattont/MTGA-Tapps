@@ -1,14 +1,16 @@
-import { useCollectionScan } from '../crafting/useCollectionScan';
-import { CraftingEstimate } from '../crafting/CraftingEstimate';
+import { WildcardStrip } from './WildcardStrip';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Check, Copy, Dices, ExternalLink, FolderOpen, Info, Layers, Plus, RefreshCw, Search } from 'lucide-react';
-import { fetchDeckLibrary, type DeckCollection, type NativeDeckJob, importManagedDeck, addDeckToArena, fetchNativeDeckStatus, fetchNativeDeckJob, type NativeDeckStatus } from '../deckManagerApi';
+import { watchNativeJob, watchNativeStatus } from '../nativeDeckPolling';
+import { fetchDeckLibrary, type DeckCollection, type NativeDeckJob, importManagedDeck, addDeckToArena, type NativeDeckStatus } from '../deckManagerApi';
 import { usePageVisible } from '../usePageVisible';
 import { DeckTransferProgress } from './DeckTransferProgress';
 import { DeckModal } from './DeckModal';
 import { exportedDeckName } from '../deckFinderName';
 import {
+  cancelDeckFinderJob,
   fetchDeckFinderCardInfo,
+  fetchDeckFinderInventory,
   fetchDeckFinderJob,
   fetchDeckFinderProviders,
   fetchDeckFinderSources,
@@ -21,6 +23,7 @@ import {
   type DeckFinderProvider,
   type DeckFinderResults,
   type DeckFinderSource,
+  type PlayerInventory,
 } from '../api';
 import { Section } from './Section';
 import { listingDate, newestDecksFirst } from '../deckFinderDates';
@@ -29,6 +32,14 @@ import { parseDeckFinderImport } from '../deckFinderImport';
 import { DeckFinderDeckList } from './DeckFinderDeckList';
 import { BuyPaperButton, BuyPaperDialog } from './BuyPaperDialog';
 import { ColorPips } from './ColorPips';
+
+// Only the site and stage appear in the browser's Performance panel.
+// Keep one measurement per stage, even in a tab left open all day.
+function recordTiming(site: string, stage: string, start: number) {
+  const name = `Deck Finder · ${site} · ${stage}`;
+  performance.clearMeasures?.(name);
+  performance.measure?.(name, { start });
+}
 
 const JOB_POLL_MS = 700;
 
@@ -94,20 +105,29 @@ function formatArenaImportText(deckText: string | null | undefined): string | nu
   return formatted.join('\n').replace(/^\n+|\n+$/gu, '');
 }
 
-async function waitForJob(jobId: string) {
+async function waitForJob(jobId: string, signal: AbortSignal) {
   const deadline = Date.now() + JOB_TIMEOUT_MS;
-  for (;;) {
-    const status = await fetchDeckFinderJob(jobId);
-    if (status.status === 'done') {
-      return status;
+  const cancel = () => { void cancelDeckFinderJob(jobId); };
+  // The start response can arrive after a site switch.
+  if (signal.aborted) cancel();
+  signal.addEventListener('abort', cancel);
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const status = await fetchDeckFinderJob(jobId, signal);
+      if (status.status === 'done') return status;
+      if (status.status === 'error' || status.status === 'cancelled') {
+        throw new Error(status.error ?? 'Deck Finder job stopped');
+      }
+      if (status.status === 'unknown' || Date.now() > deadline) {
+        cancel();
+        throw new Error('Deck Finder job timed out');
+      }
+      // Old servers and excess watchers return immediately.
+      if (!status.waited) await new Promise((resolve) => setTimeout(resolve, JOB_POLL_MS));
     }
-    if (status.status === 'error') {
-      throw new Error(status.error ?? 'Deck Finder job failed');
-    }
-    if (status.status === 'unknown' || Date.now() > deadline) {
-      throw new Error('Deck Finder job timed out');
-    }
-    await new Promise((resolve) => setTimeout(resolve, JOB_POLL_MS));
+  } finally {
+    signal.removeEventListener('abort', cancel);
   }
 }
 
@@ -196,54 +216,56 @@ export function DeckFinderPage() {
   const [arenaFeedback, setArenaFeedback] = useState<{ source: string; message: string; error: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
   const [addedSource, setAddedSource] = useState<string | null>(null);
-  const [nativeRefresh, setNativeRefresh] = useState(0);
-  const requestSeq = useRef(0);
-  const deckRequestSeq = useRef(0);
+  const activeRequest = useRef<AbortController | null>(null);
+  const activeDetail = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    activeRequest.current?.abort();
+    activeDetail.current?.abort();
+  }, []);
   // What produced the current results — reused by Refresh, variants context,
   // and "back to results" after a variants drill-down.
   const [lastFetch, setLastFetch] = useState<FetchArgs | null>(null);
 
   const pageVisible = usePageVisible();
-  const scan = useCollectionScan(pageVisible);
+  const [inventory, setInventory] = useState<PlayerInventory | null>(null);
+  useEffect(() => {
+    if (!pageVisible) return;
+    const controller = new AbortController();
+    fetchDeckFinderInventory(controller.signal)
+      .then((balance) => {
+        if (!controller.signal.aborted) setInventory(balance);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setInventory(null);
+      });
+    return () => controller.abort();
+  }, [pageVisible]);
+
+
   const showingDeck = selectedDeck !== null;
   useEffect(() => {
     // Arena's status only gates the Add to Arena button, so it is read while a
     // deck is open in a visible tab, and again at once when either returns.
-    if (!pageVisible || !showingDeck) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      try {
-        const status = await fetchNativeDeckStatus(controller.signal);
-        if (!controller.signal.aborted) setNativeStatus(status);
-      } catch { /* Provider browsing and clipboard export remain available. */ }
-      if (!controller.signal.aborted) timer = setTimeout(() => void poll(), NATIVE_STATUS_MS);
-    }
-    void poll();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [nativeRefresh, pageVisible, showingDeck]);
+    if (!pageVisible || !showingDeck || arenaJob) return;
+    return watchNativeStatus(true, NATIVE_STATUS_MS, setNativeStatus);
+  }, [pageVisible, showingDeck, arenaJob]);
 
   useEffect(() => {
-    if (!arenaJob) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      try {
-        const job = await fetchNativeDeckJob(arenaJob!.id, controller.signal);
-        if (controller.signal.aborted) return;
-        setTransferProgress(job.progress);
-        setArenaFeedback({ source: arenaJob!.source, message: job.state === 'done' ? 'Deck added to Arena and backed up in your collection.' : job.detail, error: job.state === 'error' });
-        if (job.state === 'running') { timer = setTimeout(() => void poll(), JOB_POLL_MS); return; }
-        if (job.state === 'done') setAddedSource(arenaJob!.source);
-      } catch (error: unknown) {
-        if (controller.signal.aborted) return;
-        setArenaFeedback({ source: arenaJob!.source, message: error instanceof Error ? error.message : 'Check Deck Manager before retrying this transfer.', error: true });
-      }
-      setArenaJob(null); setAdding(false); setNativeRefresh((value) => value + 1);
+    if (!arenaJob || !pageVisible) return;
+    function finish() {
+      setArenaJob(null); setAdding(false);
     }
-    void poll();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [arenaJob]);
+    return watchNativeJob(arenaJob.id, job => {
+      setTransferProgress(job.progress);
+      setArenaFeedback({ source: arenaJob.source, message: job.state === 'done' ? 'Deck added to Arena and backed up in your collection.' : job.detail, error: job.state === 'error' });
+      if (job.state === 'running') return;
+      if (job.state === 'done') setAddedSource(arenaJob.source);
+      finish();
+    }, error => {
+      setArenaFeedback({ source: arenaJob.source, message: error instanceof Error ? error.message : 'Check Deck Manager before retrying this transfer.', error: true });
+      finish();
+    });
+  }, [arenaJob, pageVisible]);
 
   async function addSelectedDeck() {
     if (!selectedDeck?.deck_text || adding || nativeStatus?.in_game) return;
@@ -290,30 +312,38 @@ export function DeckFinderPage() {
   }, []);
 
   const beginRequest = useCallback(() => {
-    requestSeq.current += 1;
-    deckRequestSeq.current += 1;
+    activeRequest.current?.abort();
+    activeDetail.current?.abort();
+    activeRequest.current = new AbortController();
+    setBusyNote(null);
     setHydrating(false);
     setError(null);
-    return requestSeq.current;
+    return activeRequest.current.signal;
   }, []);
 
   const openDeck = useCallback(
-    async (deck: DeckFinderDeck, deckProvider = provider) => {
-      const seq = ++deckRequestSeq.current;
+    async (deck: DeckFinderDeck, deckProvider = provider, start = performance.now()) => {
+      activeDetail.current?.abort();
+      activeDetail.current = new AbortController();
+      const { signal } = activeDetail.current;
       setCopyStatus('idle');
       setSelectedDeck(deck);
       if (deck.deck_text || !deckProvider) {
+        if (deck.deck_text && deckProvider) recordTiming(deckProvider.key, 'deck ready', start);
         setHydrating(false);
         return;
       }
       setHydrating(true);
       try {
-        const hydrated = await hydrateDeckFinderDeck(deckProvider.key, deck);
-        if (deckRequestSeq.current === seq) setSelectedDeck(hydrated);
+        const hydrated = await hydrateDeckFinderDeck(deckProvider.key, deck, signal);
+        if (!signal.aborted) {
+          setSelectedDeck(hydrated);
+          if (hydrated.deck_text) recordTiming(deckProvider.key, 'deck ready', start);
+        }
       } catch {
         // Keep the source link available when a deck cannot be hydrated.
       } finally {
-        if (deckRequestSeq.current === seq) setHydrating(false);
+        if (!signal.aborted) setHydrating(false);
       }
     },
     [provider],
@@ -322,12 +352,13 @@ export function DeckFinderPage() {
   // A header choice belongs to this list. Opening a new list always
   // starts with the newest deck, including cached results and variants.
   const showResults = useCallback(
-    ({ decks, view }: DeckFinderResults, site: DeckFinderProvider) => {
+    ({ decks, view }: DeckFinderResults, site: DeckFinderProvider, start: number) => {
       const rows = newestDecksFirst(decks);
       setResults({ decks: rows, view });
       setSort(DEFAULT_SORT);
+      recordTiming(site.key, 'results ready', start);
       if (view.selection_action === 'details' && rows[0]) {
-        void openDeck(rows[0], site);
+        void openDeck(rows[0], site, start);
       }
     },
     [openDeck],
@@ -335,7 +366,8 @@ export function DeckFinderPage() {
 
   const runFetch = useCallback(
     async (nextProvider: DeckFinderProvider, args: FetchArgs, refresh = false) => {
-      const seq = beginRequest();
+      const start = performance.now();
+      const signal = beginRequest();
       setLastFetch(args);
       setBusyNote(
         nextProvider.key === 'youtube'
@@ -358,19 +390,19 @@ export function DeckFinderPage() {
         let decks = started.decks;
         let view = started.view;
         if (!started.done && started.job) {
-          const finished = await waitForJob(started.job);
+          const finished = await waitForJob(started.job, signal);
           decks = finished.decks;
           view = finished.view;
         }
-        if (requestSeq.current === seq && decks && view) {
-          showResults({ decks, view }, nextProvider);
+        if (!signal.aborted && decks && view) {
+          showResults({ decks, view }, nextProvider, start);
         }
       } catch (exc: unknown) {
-        if (requestSeq.current === seq) {
+        if (!signal.aborted) {
           setError(exc instanceof Error ? exc.message : 'Deck fetch failed');
         }
       } finally {
-        if (requestSeq.current === seq) {
+        if (!signal.aborted) {
           setBusyNote(null);
         }
       }
@@ -380,7 +412,7 @@ export function DeckFinderPage() {
 
   const loadSources = useCallback(
     async (nextProvider: DeckFinderProvider, nextFormat: string) => {
-      const seq = beginRequest();
+      const signal = beginRequest();
       setSources([]);
       setSourcesLoaded(false);
       setResults(null);
@@ -394,8 +426,8 @@ export function DeckFinderPage() {
         return;
       }
       try {
-        const loaded = await fetchDeckFinderSources(nextProvider.key, nextFormat);
-        if (requestSeq.current === seq) {
+        const loaded = await fetchDeckFinderSources(nextProvider.key, nextFormat, signal);
+        if (!signal.aborted) {
           setSources(loaded);
           setSourcesLoaded(true);
           if (loaded.length === 1) {
@@ -409,7 +441,7 @@ export function DeckFinderPage() {
           }
         }
       } catch (exc: unknown) {
-        if (requestSeq.current === seq) {
+        if (!signal.aborted) {
           setError(exc instanceof Error ? exc.message : 'Failed to load sources');
         }
       }
@@ -422,7 +454,8 @@ export function DeckFinderPage() {
       if (!provider) {
         return;
       }
-      const seq = beginRequest();
+      const start = performance.now();
+      const signal = beginRequest();
       setBusyNote(`Loading ${parent.name}…`);
       // Clear the old table right away — keeping it up while the variants
       // load makes the page look stale.
@@ -435,17 +468,17 @@ export function DeckFinderPage() {
           deck: parent,
           source_name: lastFetch?.sourceName || undefined,
         });
-        const finished = await waitForJob(started.job);
-        if (requestSeq.current === seq && finished.decks && finished.view) {
+        const finished = await waitForJob(started.job, signal);
+        if (!signal.aborted && finished.decks && finished.view) {
           setVariantsParent(parent);
-          showResults({ decks: finished.decks, view: finished.view }, provider);
+          showResults({ decks: finished.decks, view: finished.view }, provider, start);
         }
       } catch (exc: unknown) {
-        if (requestSeq.current === seq) {
+        if (!signal.aborted) {
           setError(exc instanceof Error ? exc.message : 'Variants fetch failed');
         }
       } finally {
-        if (requestSeq.current === seq) {
+        if (!signal.aborted) {
           setBusyNote(null);
         }
       }
@@ -454,22 +487,24 @@ export function DeckFinderPage() {
   );
 
   const runSurprise = useCallback(async () => {
-    const seq = beginRequest();
+    const start = performance.now();
+    const signal = beginRequest();
     setBusyNote('Finding you a surprise deck…');
     try {
       const started = await startDeckFinderSurprise('any');
-      const finished = await waitForJob(started.job);
-      if (requestSeq.current === seq && finished.deck) {
+      const finished = await waitForJob(started.job, signal);
+      if (!signal.aborted && finished.deck) {
         setResults(null);
         setVariantsParent(null);
         setSelectedDeck(finished.deck);
+        recordTiming(finished.provider ?? 'random', 'surprise ready', start);
       }
     } catch (exc: unknown) {
-      if (requestSeq.current === seq) {
+      if (!signal.aborted) {
         setError(exc instanceof Error ? exc.message : 'Surprise fetch failed');
       }
     } finally {
-      if (requestSeq.current === seq) {
+      if (!signal.aborted) {
         setBusyNote(null);
       }
     }
@@ -613,7 +648,7 @@ export function DeckFinderPage() {
         if (!controller.signal.aborted) setCardInfo({ text: selectedText, info: { colors: null, card_info: {} } });
       });
     return () => controller.abort();
-  }, [selectedText, selectedKey, pageVisible, scan.generation]);
+  }, [selectedText, selectedKey, pageVisible]);
   const openFacts = cardInfo && cardInfo.text === selectedText ? cardInfo.info : null;
   const openColors = openFacts?.colors ?? selectedDeck?.colors;
 
@@ -624,9 +659,12 @@ export function DeckFinderPage() {
         title="Browse Decks"
         description="Pick a site and creator, then copy a deck into Arena."
         headingAction={(
-          <button className="quick-filter deckfinder-surprise" type="button" onClick={() => void runSurprise()}>
-            <Dices aria-hidden="true" /> Surprise Me
-          </button>
+          <>
+            <button className="quick-filter deckfinder-surprise" type="button" onClick={() => void runSurprise()}>
+              <Dices aria-hidden="true" /> Surprise Me
+            </button>
+            <WildcardStrip inventory={inventory} />
+          </>
         )}
       >
         {providersError ? (
@@ -903,6 +941,7 @@ export function DeckFinderPage() {
                       <button
                         className="deck-export-button deckfinder-title-export"
                         disabled={!selectedDeck.deck_text}
+                        title={selectedDeck.deck_text ? 'Copy this deck in MTG Arena import format' : undefined}
                         type="button"
                         onClick={() => void copyDeck(selectedDeck)}
                       >
@@ -910,8 +949,8 @@ export function DeckFinderPage() {
                         {copyStatus === 'copied'
                           ? 'Copied'
                           : copyStatus === 'error'
-                            ? 'Export Failed'
-                            : 'Export to Arena'}
+                            ? 'Copy Failed'
+                            : 'Copy Deck List'}
                       </button>
                     </div>
                   </div>
@@ -951,7 +990,6 @@ export function DeckFinderPage() {
                   </ul>
                   {collections.length && ![{ name: 'Unsorted' }, ...collections].some((c) => c.name.toLowerCase().includes(collectionQuery.trim().toLowerCase())) ? <p className="deck-manager-description">No collections match “{collectionQuery}”.</p> : null}
                 </DeckModal> : null}
-                {parsedDeck && <CraftingEstimate key={selectedKey} deck={parsedDeck} info={openFacts} scan={scan} />}
                 {selectedDeck.deck_text ? (
                   parsedDeck ? <DeckFinderDeckList deck={parsedDeck} facts={openFacts?.card_info} /> : (
                     <pre className="deckfinder-decklist">{formatArenaImportText(selectedDeck.deck_text)}</pre>

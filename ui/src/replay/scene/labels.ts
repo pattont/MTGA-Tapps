@@ -13,6 +13,7 @@ import type { ObjectMarks, RemovalKind, SeatMarks } from '../effects';
 import { CARD_HEIGHT, CARD_WIDTH, PILE_CARD_DEPTH, PILE_MAX_CARDS, TAPPED_ROTATION } from '../layout';
 import type { CardPlacement, CastableMark, Layout, PileZone } from '../layout';
 import type { CardKey, ReplayCard } from '../types';
+import { creatureAbilities, type Ability } from './abilities';
 
 export type LabelTone =
   | 'pile'
@@ -23,6 +24,7 @@ export type LabelTone =
   | 'castable'
   | 'tucked'
   | 'sick'
+  | 'abilities'
   | 'damage'
   | 'removed'
   | 'buff'
@@ -55,6 +57,9 @@ export interface SceneLabel {
   align: 'center' | 'start';
   /** A stat badge that differs from the printed card (modified power/toughness). */
   emphasis?: boolean;
+  abilities?: Ability[];
+  /** Room to reserve for half the centered stat pill, in screen pixels. */
+  statHalfWidth?: number;
 }
 
 /** Text of the sleep badge on a summoning-sick creature. */
@@ -192,7 +197,7 @@ export function seatNumber(marks: SeatMarks): { text: string; tone: 'life-loss' 
   return { text: signed(change), tone: change < 0 ? 'life-loss' : 'life-gain' };
 }
 
-function effectLabels(labels: SceneLabel[], placement: CardPlacement): void {
+function effectLabels(labels: SceneLabel[], placement: CardPlacement, hasIcons: boolean): void {
   const { marks } = placement;
   if (!marks) return;
   const frame = cardFrame(placement);
@@ -200,10 +205,12 @@ function effectLabels(labels: SceneLabel[], placement: CardPlacement): void {
   const change = placement.zone === 'battlefield' ? changeLabel(marks) : null;
   // A tapped card is short: the removal chip sits just below the middle, the
   // damage and change chips just above it, side by side when both show.
-  const lower = placement.tapped ? -0.12 * s : -0.2 * s;
-  const changeAt = placement.tapped
-    ? frame.at(placement.damage ? 0.25 * s : 0, 0.1 * s)
-    : frame.at(0, 0.3 * s);
+  const lower = hasIcons ? 0.22 * s : placement.tapped ? -0.12 * s : -0.2 * s;
+  const changeAt = hasIcons && placement.damage
+    ? frame.at(0.32 * s, 0.29 * s)
+    : placement.tapped
+      ? frame.at(placement.damage ? 0.25 * s : 0, 0.1 * s)
+      : frame.at(0, 0.06 * s);
   if (placement.removed) {
     const [dx, dy] = frame.at(0, lower);
     labels.push({
@@ -283,14 +290,19 @@ export function sceneLabels(layout: Layout, cards: Readonly<Record<CardKey, Repl
     }
     // A token stacked under an identical one shows only its edge; the top card speaks for the stack.
     if (placement.stackedUnder) continue;
-    if (placement.faceUp) effectLabels(labels, placement);
+    const card = placement.card ? cards[placement.card] : undefined;
+    const abilities = creatureAbilities(placement, card);
+    if (placement.faceUp) effectLabels(labels, placement, abilities.length > 0);
     if (placement.zone !== 'battlefield' || !placement.faceUp) continue;
     const frame = cardFrame(placement);
     const s = placement.scale;
     if (placement.damage) {
       // A red badge over the art for damage this moment ("−6"), above the stat badge.
       const change = placement.marks ? changeLabel(placement.marks) : null;
-      const [dx, dy] = placement.tapped ? frame.at(change ? -0.25 * s : 0, 0.1 * s) : frame.at(0, 0.08 * s);
+      // Leave a full icon row below damage, including on a sideways card.
+      const damageY = placement.tapped ? (abilities.length ? 0.29 : 0.1) : (abilities.length ? 0.18 : 0.08);
+      const damageX = change && abilities.length ? -0.32 : placement.tapped && change ? -0.25 : 0;
+      const [dx, dy] = frame.at(damageX * s, damageY * s);
       labels.push({
         id: `damage:${placement.obj}`,
         text: `\u2212${placement.damage}`,
@@ -302,17 +314,32 @@ export function sceneLabels(layout: Layout, cards: Readonly<Record<CardKey, Repl
         align: 'center',
       });
     }
-    const card = placement.card ? cards[placement.card] : undefined;
     const badge = statBadge(placement, card);
+    const bottom = -frame.half;
+    if (abilities.length) {
+      // Screen-left, even for a mirrored opponent. Lift the strip clear of
+      // the fixed-height stat badge in CSS pixels, independent of zoom.
+      labels.push({
+        id: `abilities:${placement.obj}`,
+        tone: 'abilities',
+        text: abilities.join(', '),
+        abilities,
+        statHalfWidth: badge ? 7 + 4.5 * badge.text.length : 0,
+        obj: placement.obj,
+        x: -frame.halfWidth,
+        y: bottom,
+        z: 0.02,
+        align: 'start',
+      });
+    }
     if (badge) {
-      const [dx, dy] = frame.at(0, -frame.half + 0.1 * s);
       labels.push({
         id: `stat:${placement.obj}`,
         text: badge.text,
         tone: badge.tone,
         obj: placement.obj,
-        x: dx,
-        y: dy,
+        x: 0,
+        y: bottom,
         z: 0.02,
         align: 'center',
         emphasis: badge.emphasis,
@@ -326,11 +353,14 @@ export function sceneLabels(layout: Layout, cards: Readonly<Record<CardKey, Repl
       // How many identical cards the stack holds. Lands show it centered just
       // above the top edge, clear of the name and of the hand in front of the
       // player's lands; tokens in the lower left corner, since their top
-      // middle holds the sleep badge.
+      // middle holds the sleep badge. Keep a stack with icons clear of
+      // both the strip and the centered power/toughness.
       const [dx, dy] =
         placement.row === 'lands'
           ? frame.at(0, frame.half + 0.08 * s)
-          : frame.at(-frame.halfWidth + 0.14 * s, -frame.half + 0.1 * s);
+          : abilities.length
+            ? [frame.halfWidth - 0.14 * s, 0.14 * s]
+            : frame.at(-frame.halfWidth + 0.14 * s, -frame.half + 0.1 * s);
       labels.push({
         id: `stack:${placement.obj}`,
         text: `\u00d7${placement.stackCount}`,
@@ -372,7 +402,8 @@ export function sceneLabels(layout: Layout, cards: Readonly<Record<CardKey, Repl
       });
     }
     if (chip) {
-      const [dx, dy] = frame.at(0, frame.half - 0.1 * s);
+      // The upright title strip is above the art. A tapped title is down the side.
+      const [dx, dy] = frame.at(0, frame.half - (placement.tapped ? 0.06 : 0.225) * s);
       labels.push({
         id: `counters:${placement.obj}`,
         text: chip,

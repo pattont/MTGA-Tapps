@@ -10,15 +10,19 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 export function Section({
   id,
   title,
+  regionLabel,
   description,
   headingAction,
   badge,
   children,
   collapsible = true,
+  defaultCollapsed = false,
 }: {
   id: string;
   /** Omit when the page heading already names this content (e.g. All Games). */
   title?: string;
+  /** Name the section as a landmark when it is a major page region. */
+  regionLabel?: string;
   description?: string;
   /** Optional action aligned beside the collapse control. */
   headingAction?: ReactNode;
@@ -26,14 +30,15 @@ export function Section({
   badge?: ReactNode;
   children: ReactNode;
   collapsible?: boolean;
+  defaultCollapsed?: boolean;
 }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const contentId = `${id}-content`;
   const descriptionLine = description ? <p className="section-description">{description}</p> : null;
 
   if (!collapsible) {
     return (
-      <section className="dashboard-section" id={id}>
+      <section className="dashboard-section" id={id} aria-label={regionLabel}>
         <div className="section-heading">
           <div>
             {title ? <SectionTitle title={title} badge={badge} /> : null}
@@ -50,6 +55,7 @@ export function Section({
     <section
       className={collapsed ? 'dashboard-section dashboard-section-collapsed' : 'dashboard-section'}
       id={id}
+      aria-label={regionLabel}
     >
       <div className="section-heading">
         {title ? <SectionTitle title={title} badge={badge} /> : descriptionLine}

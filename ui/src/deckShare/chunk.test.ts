@@ -62,12 +62,12 @@ describe('the deck Share dialog chunk', () => {
     // The walk finds what it should.
     expect(page.has('../components/LazyDeckShareDialog.tsx')).toBe(true);
     expect(page.size).toBeGreaterThan(30);
-    for (const heavy of ['./DeckShareDialog.tsx', './pictureComposer.ts', './pictureLayout.ts', './DeckPictureBlock.tsx', '../canvas2d.ts', '../share/XPostField.tsx']) {
+    for (const heavy of ['./DeckShareDialog.tsx', './pictureComposer.ts', './pictureLayout.ts', './DeckPictureBlock.tsx', '../canvas2d.ts', '../share/PostField.tsx']) {
       expect(page.has(heavy), heavy).toBe(false);
     }
     // The dialog itself does reach them.
     const dialog = reach('./DeckShareDialog.tsx');
-    for (const part of ['./pictureComposer.ts', './pictureLayout.ts', '../canvas2d.ts', '../share/XPostField.tsx']) {
+    for (const part of ['./pictureComposer.ts', './pictureLayout.ts', '../canvas2d.ts', '../share/PostField.tsx']) {
       expect(dialog.has(part), part).toBe(true);
     }
   });

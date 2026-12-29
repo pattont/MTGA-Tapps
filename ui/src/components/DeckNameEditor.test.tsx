@@ -111,10 +111,13 @@ describe('DeckNameEditor', () => {
     expect(onSave).toHaveBeenCalledWith('WG', 'Discard');
   });
 
-  it('shows every suggestion after Show all, and the types the player has used after the format’s', async () => {
-    const { user } = setup({ type: '', usedTypes: ['Tokens', 'Discard'] });
+  it('alphabetizes format and custom types together only after Show all', async () => {
+    const { user } = setup({ type: '', usedTypes: ['Tokens', 'discard'] });
     await user.click(screen.getByRole('button', { name: 'Show all 11' }));
-    expect(suggestions()).toEqual([...TYPES, 'Discard']);
+    expect(suggestions()).toEqual([
+      'Aggro', 'Artifacts', 'Auras', 'Control', 'discard', 'Enchantments',
+      'Landfall', 'Lessons', 'Lifegain', 'Midrange', 'Tokens',
+    ]);
     // Typing starts again from the first few.
     await user.type(typeBox(), 'a{Backspace}');
     expect(suggestions()).toEqual([...TYPES.slice(0, 8), 'Show all 11']);

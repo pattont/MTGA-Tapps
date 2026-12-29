@@ -7,14 +7,16 @@ import { matchesSearch, type GameSearch } from '../gameSearch';
 import type { AllGamesRow } from '../api';
 import { hasColors } from '../colorOptions';
 import { quickFilterPredicate } from '../quickFilters';
+import { limitedBase } from '../formatMix';
 
 export function rowsInView(
   rows: AllGamesRow[],
-  view: { search?: GameSearch; quick: string; colors?: string | null; deckColors?: string | null },
+  view: { search?: GameSearch; quick: string; queue?: string; colors?: string | null; deckColors?: string | null },
 ): AllGamesRow[] {
   const matchesQuick = quickFilterPredicate(view.quick);
   return rows.filter(
     (row) =>
+      (!view.queue || row.format_label === view.queue || limitedBase(row.format_label) === view.queue) &&
       matchesQuick(row.format_label.toLocaleLowerCase()) &&
       hasColors(row.opp_colors, view.colors ?? '') &&
       hasColors(row.deck_colors, view.deckColors ?? '') && matchesSearch(row, view.search),

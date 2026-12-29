@@ -31,6 +31,7 @@ describe('GameReasons', () => {
     const screw = screen.getByRole('button', { name: /^Mana screw/ });
     expect(screw).toHaveAttribute('aria-pressed', 'false');
     expect(screw).toHaveTextContent('tracker saw this');
+    expect(screw).toHaveClass('review-chip-screw');
     // Sideboarding on a best-of-three game; a hidden own reason is not offered.
     expect(screen.getByRole('button', { name: 'Sideboarding' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Roper' })).toBeNull();
@@ -223,8 +224,8 @@ describe('Game Detail: Notes & Reasons', () => {
     expect(screen.getByRole('button', { name: 'Played well' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Misplay' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Nothing to learn' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Your own reason' }));
-    expect(screen.getByText('a reason you add once shows on every win')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add win reason' }));
+    expect(screen.getByText('Available for wins only.')).toBeInTheDocument();
     await user.type(screen.getByRole('combobox'), 'Read their hand{Enter}');
     await waitFor(() =>
       expect(posts).toEqual([

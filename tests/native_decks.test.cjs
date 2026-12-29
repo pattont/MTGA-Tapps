@@ -378,3 +378,20 @@ test('a plain roster read uses Arena’s own copy and asks the server only when 
   assert.equal(vm.runInContext('refreshes',context),2);
   assert.equal(report.roster_refreshed,true);
 });
+
+test('create returns one refreshed roster and the full deck without a second write', async () => {
+  const {context}=runtime();
+  vm.runInContext(`
+    preparedCreate={account:'fixture',id:'deck',handle:1};
+    globalThis.steps=[];
+    promiseCall=async()=>{steps.push('create');return 'deck';};
+    roster=async(account,refresh=true)=>{steps.push(refresh?'refresh':'cached');return {account_id:account};};
+    fullDeck=async(account,id)=>{steps.push('full');return {arena_id:id};};
+    onUnityThread=async()=>{};
+  `,context);
+  const result=await context.rpc.exports.createprepared('fixture','deck');
+  assert.equal(result.deck.arena_id,'deck');
+  assert.equal(result.report.account_id,'fixture');
+  await assert.rejects(context.rpc.exports.createprepared('fixture','deck'),/No matching prepared/);
+  assert.deepEqual(Array.from(context.steps),['create','refresh','full']);
+});

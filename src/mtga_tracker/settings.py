@@ -53,6 +53,7 @@ MIN_LIVE_LOG_WIDTH = 820
 MIN_LIVE_LOG_HEIGHT = 560
 MAX_LIVE_LOG_WIDTH = 4096
 MAX_LIVE_LOG_HEIGHT = 2160
+DEFAULT_POST_GAME_REVIEW = True
 DEFAULT_START_AT_LOGIN = False
 DEFAULT_OPEN_DASHBOARD_ON_LAUNCH = True
 DEFAULT_UPDATE_CHECK = True
@@ -307,6 +308,55 @@ def tracked_modes(path: Optional[Path] = None) -> Dict[str, bool]:
         value = section.get(key)
         modes[key] = value if isinstance(value, bool) else default
     return modes
+
+
+# Readable on the dark review panel. Keys follow replay/prefs.ts SLEEVE_COLORS.
+REVIEW_SLEEVE_INK = {
+    "navy": "#91b6ff",
+    "crimson": "#ff8da2",
+    "forest": "#86d59e",
+    "charcoal": "#bfc6cf",
+    "violet": "#c29bff",
+    "gold": "#edc662",
+    "ivory": "#fff4d5",
+    "copper": "#ff955a",
+    "aqua": "#62e1e6",
+    "orchid": "#f39cda",
+}
+
+
+def _valid_sleeves(value: Any) -> bool:
+    return (
+        isinstance(value, list)
+        and len(value) == 2
+        and all(isinstance(key, str) and key in REVIEW_SLEEVE_INK for key in value)
+    )
+
+
+def review_label_colors() -> tuple[str, str]:
+    sleeves = read_settings_section("review").get("sleeves")
+    player, opponent = sleeves if _valid_sleeves(sleeves) else ("navy", "crimson")
+    return REVIEW_SLEEVE_INK[player], REVIEW_SLEEVE_INK[opponent]
+
+
+def save_review_sleeves(sleeves: Any) -> None:
+    if not _valid_sleeves(sleeves):
+        raise ValueError("Choose a replay sleeve for each player")
+    if read_settings_section("review").get("sleeves") != sleeves:
+        merge_settings_section("review", {"sleeves": sleeves})
+
+
+def post_game_review_enabled() -> bool:
+    return _boolean(
+        read_settings_section("review").get("post_game"), default=DEFAULT_POST_GAME_REVIEW
+    )
+
+
+def save_post_game_review(enabled: Any) -> bool:
+    if not isinstance(enabled, bool):
+        raise ValueError("'enabled' must be a boolean")
+    merge_settings_section("review", {"post_game": enabled})
+    return enabled
 
 
 def save_tracked_modes(changes: Any, path: Optional[Path] = None) -> Dict[str, bool]:

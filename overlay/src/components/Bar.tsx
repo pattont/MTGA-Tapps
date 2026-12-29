@@ -1,8 +1,8 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import cardMark from '../icons/card-mark.svg';
 import {
   BAR_LABELS,
-  MINIMAL_LABELS,
   applyDrop,
   dropTarget,
   edgeClasses,
@@ -32,6 +32,7 @@ const PIP_ICONS: Record<string, string> = { W, U, B, R, G };
 const DRAG_SLOP = 4;
 
 interface Props {
+  bookmark?: ComponentChildren;
   payload: OverlayPayload | null;
   /** The tracker is not answering: the logo says so and the game pills are gone. */
   offline: boolean;
@@ -75,13 +76,12 @@ function PillValueText({ value }: { value: PillValue | null }) {
         </span>
       );
     case 'today':
-    case 'versus':
       return (
         <span class="v rec">
           <span class="w">{value.wins}</span>
           <span class="of">–</span>
           <span class="l">{value.losses}</span>
-          {value.id === 'today' && value.draws ? (
+          {value.draws ? (
             <>
               <span class="of">–</span>
               <span>{value.draws}</span>
@@ -91,7 +91,7 @@ function PillValueText({ value }: { value: PillValue | null }) {
       );
     case 'turn':
       return <span class="v">{value.turn}</span>;
-    case 'seen':
+    case 'oppLands':
       return <span class="v">{value.count}</span>;
     case 'flood':
       return <span class={`v word zone-${value.status}`}>{value.label}</span>;
@@ -112,11 +112,10 @@ function pillSaid(value: PillValue): string {
     case 'library':
       return `${value.left} of ${value.size}`;
     case 'today':
-    case 'versus':
       return `${value.wins} wins, ${value.losses} losses`;
     case 'turn':
       return String(value.turn);
-    case 'seen':
+    case 'oppLands':
       return String(value.count);
     case 'flood':
       return value.label;
@@ -125,13 +124,25 @@ function pillSaid(value: PillValue): string {
   }
 }
 
-/** A pill: its small label over its value, like a rail cell; on the minimal
-    bar a terse word before the figure, on one line. */
+// Minimal keeps the figures full size. Customize spells out each item.
+const icons = {
+  land: 'M2 20 10 5l4 7 3-4 5 12H2Zm5-9 3 2 2-2',
+  library: 'M8 3h12v15H8zM4 7v14h12',
+  turn: 'M20 12a8 8 0 1 1-2-5M18 2v5h-5',
+  today: 'M3 5h18v16H3zM3 10h18M8 3v4m8-4v4',
+  oppLands: 'M2 21 8 10l4 6 4-5 6 10zM9 3l3 3 3-3',
+};
+
 function Pill({ id, value, minimal }: { id: BarPillId; value: PillValue | null; minimal: boolean }) {
-  const label = minimal ? MINIMAL_LABELS[id] : BAR_LABELS[id].label;
+  const icon = minimal && id !== 'rank' && id !== 'flood' ? icons[id] : null;
   return (
     <span class="bar-pill">
-      {label ? <span class="k">{label}</span> : null}
+      {icon && (
+        <svg class="stat-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+          <path d={icon} />
+        </svg>
+      )}
+      {!minimal && <span class="k">{BAR_LABELS[id].label}</span>}
       <PillValueText value={value} />
     </span>
   );
@@ -143,10 +154,9 @@ function Pill({ id, value, minimal }: { id: BarPillId; value: PillValue | null; 
  * panels, the pills are the player's pick of glance figures, and the gear
  * opens Customize, where the items are dragged into a new order or onto the
  * Hidden row. With `minimized: 'minimal'` it is the same bar drawn as one
- * plain line of white text on a black strip (the `.minimal` rules in styles.css): a word
- * and a figure for each pill, the opponent's colours as letters.
+ * plain line of white text on a black strip (the `.minimal` rules in styles.css): icons and figures.
  */
-export function Bar({ payload, offline, settings, info, landsInPlay, pulse, customizing, onToggle, onCustomize, onDone, onOpenSettings, onOrder, onDragStart }: Props) {
+export function Bar({ payload, offline, settings, info, landsInPlay, pulse, customizing, onToggle, onCustomize, onDone, onOpenSettings, onOrder, onDragStart, bookmark }: Props) {
   const saved = normalizeBarOrder(settings.barOrder);
   const minimal = settings.minimized === 'minimal';
   /** The look and the screen edges it sits on, for the shell's classes. */
@@ -291,7 +301,7 @@ export function Bar({ payload, offline, settings, info, landsInPlay, pulse, cust
       >
         <Grip />
         {hideable ? (
-          <Pill id={id as BarPillId} value={valueOf(id as BarPillId)} minimal={minimal} />
+          <Pill id={id as BarPillId} value={valueOf(id as BarPillId)} minimal={false} />
         ) : (
           <span class="bar-edit-name">
             <Eye off={false} />
@@ -317,6 +327,7 @@ export function Bar({ payload, offline, settings, info, landsInPlay, pulse, cust
         <div class="bar" role="group" aria-label="Shown on the bar">
           {logo}
           <span class="bar-items">{order.filter(offered).map((id) => chip(id, true))}</span>
+          {bookmark}
         </div>
         <div class="bar-tray" role="group" aria-label="Customize the bar">
           <span class="bar-tray-k">Hidden</span>
@@ -349,7 +360,7 @@ export function Bar({ payload, offline, settings, info, landsInPlay, pulse, cust
             return (
               <button key={id} type="button" class="bar-btn" data-item={id} aria-pressed={info.deckOpen} aria-label={label} title={label} onClick={() => onToggle('deck')}>
                 <Eye off={!info.deckOpen} />
-                <span>Deck</span>
+                {!minimal && <span>Deck</span>}
               </button>
             );
           }
@@ -368,7 +379,7 @@ export function Bar({ payload, offline, settings, info, landsInPlay, pulse, cust
                 onClick={() => onToggle('opponent')}
               >
                 <Eye off={!info.opponentOpen} />
-                {colors.length === 0 ? null : minimal ? (
+                {colors.length === 0 || (minimal && name) ? null : minimal ? (
                   <span class="bar-letters">{colors.join('')}</span>
                 ) : (
                   <span class="bar-pips">
@@ -377,7 +388,7 @@ export function Bar({ payload, offline, settings, info, landsInPlay, pulse, cust
                     ))}
                   </span>
                 )}
-                <span class="bar-name">{name ?? 'Opponent'}</span>
+                <span class="bar-name">{name ?? (minimal ? 'Opp' : 'Opponent')}</span>
               </button>
             );
           }
@@ -389,6 +400,7 @@ export function Bar({ payload, offline, settings, info, landsInPlay, pulse, cust
             </span>
           );
         })}
+        {bookmark}
         <button type="button" class="bar-gear" onClick={onCustomize} title="Customize the bar" aria-label="Customize the bar">
           <Gear />
         </button>

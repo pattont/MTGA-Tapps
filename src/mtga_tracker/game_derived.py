@@ -4,7 +4,7 @@ The Overview, All Games and the deck page classify every game in view (flood,
 screw, land streak) and colour its deck and its opponent. Those answers do not
 change once a game is over, so they are computed once, kept in the
 ``game_derived`` table (one row per game, keyed by the player's participant
-id) and read back. See docs/plans/SCALING_LARGE_HISTORIES.md.
+id) and read back. See docs/PERFORMANCE.md.
 
 Rules that keep a stored row exactly equal to a fresh computation:
 
@@ -51,7 +51,7 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, NamedTuple, Op
 #: Bump when a stored value's computation changes (see the module docstring;
 #: tests/test_game_derived.py fails when the draw-quality output changes
 #: without it).
-RULES_VERSION = 2
+RULES_VERSION = 3
 #: Games computed and written per transaction by the background pass.
 BATCH = 500
 TABLE = "game_derived"

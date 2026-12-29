@@ -145,9 +145,9 @@ deck panel folded or disabled. Drag the header to move it. The minus button mini
 it above the post-game review reminder. Restoring brings it back to where you
 left it. Each sideboarding period starts fresh. Submitting the deck, leaving
 the match or starting the next game closes it. Turn it off with
-**⚙ → Sideboard popup (Bo3)**. To minimize the review and keep your draft
-automatically between games, turn on **Start minimized while sideboarding (Bo3)**
-in **Settings → Review → Post-game review**. The Stream Kit `overlay`
+**⚙ → Sideboard popup (Bo3)**. The review stays open while you sideboard
+and when the next game starts. Drag its header to move it or click **−** to
+minimize it. The Stream Kit `overlay`
 widget displays the same plan inline in place of the library.
 
 ## Rules

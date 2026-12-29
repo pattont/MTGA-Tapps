@@ -1,4 +1,6 @@
 import { useEffect, useState, type AriaRole } from 'react';
+import { formatCardName } from '../format';
+import { CardLink } from './CardLink';
 import { ART_LOAD_TIMEOUT_MS } from './DeckVisual';
 
 /**
@@ -44,6 +46,7 @@ export function ArtLayer({
   fallback,
   role,
   label,
+  previewCard,
 }: {
   className: string;
   primary: string | null | undefined;
@@ -51,16 +54,34 @@ export function ArtLayer({
   role?: AriaRole;
   /** The layer's accessible name; without one it is hidden from assistive technology. */
   label?: string;
+  /** Only the visible banner artwork opens a card preview. */
+  previewCard?: string | null;
 }) {
   const url = useArtWithFallback(primary, fallback);
   if (!url) return null;
+  const style = { backgroundImage: `url(${url})` };
+  if (previewCard) {
+    return (
+      <CardLink
+        previewOnly
+        cardName={previewCard}
+        className={className}
+        style={style}
+        tabIndex={0}
+        role="img"
+        aria-label={`Preview ${formatCardName(previewCard)}`}
+      >
+        {''}
+      </CardLink>
+    );
+  }
   return (
     <div
       aria-hidden={label ? undefined : 'true'}
       aria-label={label}
       className={className}
       role={role}
-      style={{ backgroundImage: `url(${url})` }}
+      style={style}
     />
   );
 }

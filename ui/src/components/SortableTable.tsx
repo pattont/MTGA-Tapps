@@ -41,6 +41,8 @@ export interface Column<T extends object> {
   render?: (row: T) => ReactNode;
   sortValue?: (row: T) => SortValue;
   sortable?: boolean;
+  /** Keep the sort rule when a responsive layout moves a column into row details. */
+  hidden?: boolean;
   numeric?: boolean;
   /** Center header + cells — for short categorical badges (Outcome, status). */
   center?: boolean;
@@ -56,6 +58,7 @@ export type TableSort<T extends object> = InitialSort<T>;
 
 interface SortableTableProps<T extends object> {
   caption: string;
+  emptyMessage?: string;
   columns: Column<T>[];
   compact?: boolean;
   /** A wide list: in a narrow box its headers wrap and cells pad less, so it fits a laptop window instead of scrolling. */
@@ -128,6 +131,7 @@ const DEFAULT_EXPANDER_LABELS = { show: 'Show match games', hide: 'Hide match ga
 
 export function SortableTable<T extends object>({
   caption,
+  emptyMessage = 'No rows yet.',
   columns,
   compact = false,
   fit = false,
@@ -208,7 +212,8 @@ export function SortableTable<T extends object>({
     // Keyed by the rows' keys: a new array of the same rows is no change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageRowsKey, onPageRowsChange]);
-  const columnCount = columns.length + (selection ? 1 : 0);
+  const visibleColumns = columns.filter((column) => !column.hidden);
+  const columnCount = visibleColumns.length + (selection ? 1 : 0);
 
   function toggleSort(key: keyof T) {
     setPagination({ key: paginationKey, page: 1 });
@@ -234,8 +239,8 @@ export function SortableTable<T extends object>({
   }
 
 
-  if (rows.length === 0 || columns.length === 0) {
-    return <p className="empty-state">No rows yet.</p>;
+  if (rows.length === 0 || visibleColumns.length === 0) {
+    return <p className="empty-state">{emptyMessage}</p>;
   }
 
   return (
@@ -255,7 +260,7 @@ export function SortableTable<T extends object>({
                   <span className="visually-hidden">Select</span>
                 </th>
               ) : null}
-              {columns.map((column) => {
+              {visibleColumns.map((column) => {
                 const isSortable = column.sortable !== false;
                 const isActive = activeSortColumn?.key === column.key;
                 const ariaSort = isActive ? (activeDirection === 'asc' ? 'ascending' : 'descending') : 'none';
@@ -319,7 +324,7 @@ export function SortableTable<T extends object>({
                         </label>
                       </td>
                     ) : null}
-                    {columns.map((column, columnIndex) => (
+                    {visibleColumns.map((column, columnIndex) => (
                       <td key={String(column.key)} className={column.numeric ? 'num' : column.center ? 'center' : undefined}>
                         {columnIndex === 0 && expandable ? (
                           <span className="row-expander-cell">
@@ -352,7 +357,7 @@ export function SortableTable<T extends object>({
                         // A selected parent's rows read as selected: they go with it (no box of their own).
                         <tr key={getRowKey(subRow)} className={selected ? 'table-subrow table-row-selected' : 'table-subrow'}>
                           {selection ? <td className="table-select-cell" /> : null}
-                          {columns.map((column) => (
+                          {visibleColumns.map((column) => (
                             <td key={String(column.key)} className={column.numeric ? 'num' : column.center ? 'center' : undefined}>
                               {column.render ? column.render(subRow) : String(subRow[column.key] ?? '')}
                             </td>
@@ -368,7 +373,7 @@ export function SortableTable<T extends object>({
             <tfoot>
               <tr className="table-footer-row">
                 {selection ? <td className="table-select-cell" /> : null}
-                {columns.map((column) => (
+                {visibleColumns.map((column) => (
                   <td key={String(column.key)} className={column.numeric ? 'num' : column.center ? 'center' : undefined}>
                     {footerCells[String(column.key)] ?? ''}
                   </td>

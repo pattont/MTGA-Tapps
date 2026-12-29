@@ -1,7 +1,7 @@
 /**
  * The Review page's data (`GET /api/review`) and its writes: reasons and the
  * nothing-to-learn flag per game, the player's own reasons, and a note saved
- * on its own. The contract is docs/plans/REVIEW_PAGE.md.
+ * on its own. The contract is docs/REVIEW_API.md.
  */
 import type { FilterOptions, ReplayAvailability } from '../api';
 
@@ -81,6 +81,7 @@ export interface ReviewLoss {
   worth_a_look?: WorthKey[];
   /** Its replay bookmarks (absent before the tracker has added the table). A bookmark reviews a game as a note does. */
   bookmarks?: number;
+  pending_bookmarks?: number;
   /**
    * A Brawl game: your commander card names and the opponent's (partners as two
    * names). Both present together, only on a game with a commander on either
@@ -278,8 +279,7 @@ export interface OwnReasonAnswer {
 }
 
 /**
- * Add a reason on a side: a new one of your own (shown there, off on the other
- * side), one already on the list switched on there again, or a deleted
+ * Add a reason on a side: a new one of your own for this outcome, one already on the list switched on there again, or a deleted
  * built-in reason of the side brought back.
  */
 export function addOwnReason(label: string, side: ReviewSide = 'loss'): Promise<OwnReasonAnswer> {
@@ -314,7 +314,7 @@ export interface ReasonList {
   /** False until the tracker has updated the database: the list can be read, not changed. */
   editable: boolean;
   reasons: ReasonEntry[];
-  /** How many reasons of your own there are, of `max_own`. */
+  /** Total across both lists. The limit applies independently to each list. */
   own: number;
   max_own: number;
   max_label: number;

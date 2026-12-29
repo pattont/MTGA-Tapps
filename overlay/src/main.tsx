@@ -2,8 +2,10 @@ import { render } from 'preact';
 import { App } from './App';
 import { BarApp } from './BarApp';
 import { OpponentApp } from './OpponentApp';
+import { SideboardApp } from './SideboardApp';
 import { log, pageView } from './tauri';
 import './styles.css';
+import './sideboard.css';
 
 window.addEventListener('error', (event) => log(`error: ${event.message} (${event.filename}:${event.lineno})`));
 window.addEventListener('unhandledrejection', (event) => log(`unhandled rejection: ${String(event.reason)}`));
@@ -16,4 +18,5 @@ document.addEventListener('keydown', (event) => {
 });
 
 const view = pageView();
-render(view === 'opponent' ? <OpponentApp /> : view === 'bar' ? <BarApp /> : <App />, document.getElementById('root')!);
+const Page = { deck: App, opponent: OpponentApp, bar: BarApp, sideboard: SideboardApp }[view];
+render(<Page />, document.getElementById('root')!);

@@ -1,7 +1,8 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameDetail, GameParticipant } from '../api';
+import { parseGameRoute, parseReplayRoute } from '../routes';
 import { GameDetailPage, OpponentDeckTypeCard } from './GameDetailPage';
 
 const SOURCE_LINES = [
@@ -357,7 +358,7 @@ describe('OpponentDeckTypeCard: Change', () => {
   });
 });
 
-describe('GameDetailPage: Change', () => {
+describe('GameDetailPage', () => {
   function json(body: unknown, init: ResponseInit = {}) {
     return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' }, status: 200, ...init });
   }
@@ -407,6 +408,143 @@ describe('GameDetailPage: Change', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('replays the biggest drop from the start of that turn and returns to the selected game’s life chart', async () => {
+    const detail = gameDetail({});
+    Object.assign(detail.game, { game_id: 'g2', best_of: 3, game_number: 2 });
+    detail.game.replay = { state: 'recorded', reason: null };
+    detail.life_curve = [
+      { turn_number: 1, player_life: 20, opponent_life: 20 },
+      { turn_number: 5, player_life: 20, opponent_life: 7 },
+      { turn_number: 7, player_life: 17, opponent_life: 7 },
+    ];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(url.startsWith('/api/game?') ? detail : {})));
+    const user = userEvent.setup();
+    render(<GameDetailPage gameId="g2" backHref="#recent-games" />);
+    const link = await screen.findByRole('link', { name: 'Replay turn 5' });
+    expect(link).toHaveClass('replay-wide-only', 'replay-link-recorded');
+    await user.hover(screen.getByRole('button', { name: /^Turn 7,/ }));
+    const replay = parseReplayRoute(link.getAttribute('href')!);
+    expect(replay).toMatchObject({ gameId: 'g2', turn: 5, row: null, at: null });
+    expect(parseGameRoute(replay!.returnHash!)).toEqual({
+      id: 'g2', focusId: 'game-life', returnHash: '#recent-games',
+    });
+  });
+
+  it('keeps the biggest drop without a replay pill when the game has no replay', async () => {
+    const detail = gameDetail({});
+    detail.game.replay = { state: 'unavailable', reason: 'No events' };
+    detail.life_curve = [
+      { turn_number: 1, player_life: 20, opponent_life: 20 },
+      { turn_number: 4, player_life: 9, opponent_life: 20 },
+    ];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(url.startsWith('/api/game?') ? detail : {})));
+    render(<GameDetailPage gameId="g1" />);
+    expect(await screen.findByRole('button', { name: /Biggest turn drop/ })).toBeVisible();
+    expect(screen.queryByText('Replay turn 4')).not.toBeInTheDocument();
+  });
+
+  it('uses the last equally frequent nonland play for both BO1 art layers', async () => {
+    const detail = gameDetail({ display_name: 'River' });
+    detail.player.colors = 'UR';
+    detail.player.went_first = 1;
+    detail.cards_played = [
+      { display_name: 'Island', type_category: 'Land', played_count: 3 },
+      { display_name: 'Opt', type_category: 'Instant', played_count: 1, turns_played: [2] },
+      { display_name: 'Consider', type_category: 'Instant', played_count: 1, turns_played: [4] },
+    ];
+    detail.deck_card_images = { Consider: 'https://cards.scryfall.io/normal/front/c/d/consider.jpg' };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(url.startsWith('/api/game?') ? detail : {})));
+    const { container } = render(<GameDetailPage gameId="g1" />);
+    const title = await screen.findByRole('heading', { name: /My Deck Colors: U, R vs\. River Colors: W, G/ });
+    const deckLink = within(title).getByRole('link', { name: 'My Deck' });
+    expect(deckLink.nextElementSibling).toBe(within(title).getByRole('img', { name: 'Colors: U, R' }));
+    const opponentLink = within(title).getByRole('link', { name: 'River' });
+    expect(opponentLink.nextElementSibling).toBe(within(title).getByRole('img', { name: 'Colors: W, G' }));
+    expect(within(title).queryByText('Selesnya Enchantments')).toBeNull();
+    const user = userEvent.setup();
+    await user.hover(screen.getByRole('img', { name: 'Preview Consider' }));
+    expect(await screen.findByRole('tooltip')).toHaveAttribute('data-card-name', 'Consider');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(title).toHaveTextContent('BO1');
+    expect(container.querySelector('.game-metrics .text-play')).toHaveTextContent('Play');
+    for (const layer of ['.deck-art-backdrop', '.game-banner-art']) {
+      expect(container.querySelector<HTMLElement>(layer)?.style.backgroundImage).toContain('/art_crop/front/c/d/consider.jpg');
+    }
+    expect(screen.queryByRole('navigation', { name: 'Games in this match' })).toBeNull();
+  });
+
+  it('separates a selected game loss from a match win and keeps consecutive swaps collapsible', async () => {
+    const detail = gameDetail({});
+    Object.assign(detail.game, { best_of: 3, game_number: 2, game_id: 'g2', match_result: 'win' });
+    detail.player.went_first = 0;
+    const row = { started_at: null, duration_seconds: 120, total_turns: 7 };
+    detail.match_games = [
+      { ...row, game_id: 'g1', game_number: 1, outcome: 'win', went_first: 1 },
+      { ...row, game_id: 'g2', game_number: 2, outcome: 'loss', changes: null },
+      { ...row, game_id: 'g3', game_number: 3, outcome: 'win', changes: { in: [], out: [] } },
+    ];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => json(url.startsWith('/api/game?') ? detail : {})));
+    const user = userEvent.setup();
+    const { container } = render(<GameDetailPage gameId="g2" backHref="#recent-games" />);
+    const nav = await screen.findByRole('navigation', { name: 'Games in this match' });
+    expect(screen.getByText('Game 2 · Loss')).toBeVisible();
+    expect(screen.getByText('Match Win · 2–1')).toBeVisible();
+    expect(nav.querySelector('[aria-current="page"]')).toHaveTextContent('Game 2');
+    expect(container.querySelector('.game-metrics .text-drawside')).toHaveTextContent('Draw');
+    expect(nav.children[0].querySelector('.game-tab-title')).toHaveTextContent('Game 1 Win');
+    expect(nav.children[0].querySelector('.game-tab-details .text-play')).toHaveTextContent('Play');
+    expect(nav.children[0].querySelector('.game-tab-details small')).toHaveTextContent('7 turns · 2 min');
+    // An older response may supply the order only on the selected participant.
+    expect(nav.children[1].querySelector('.game-tab-details .text-drawside')).toHaveTextContent('Draw');
+    expect(nav.children[2].querySelector('.text-play, .text-drawside')).toBeNull();
+    expect(screen.getByRole('link', { name: /Game 3/ })).toHaveAttribute('href', '#/game/g3?return=%23recent-games');
+    expect(screen.getByText('Deck comparison unavailable')).toBeVisible();
+    expect(screen.getByText('No changes')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Sideboard Decisions' })).toBeVisible();
+    const toggle = screen.getByRole('button', { name: 'Collapse Sideboard Decisions' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('No changes')).not.toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Expand Sideboard Decisions' }));
+    expect(screen.getByText('No changes')).toBeVisible();
+    expect(container.querySelector('.game-banner-art')).toBeNull();
+  });
+
+  it('keeps Blue off after a color-only save even if a running tracker still sends the observed pips', async () => {
+    const posts: unknown[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/game/deck-name' && init?.method === 'POST') {
+        posts.push(JSON.parse(String(init.body)));
+        return json({ game_id: 'g1', name: 'Mono-White Auras', source: 'user' });
+      }
+      if (url.startsWith('/api/game?')) {
+        return json(gameDetail({
+          display_name: 'River', colors: 'WU', color_label: 'Azorius', deck_label_type: 'Auras',
+          deck_label: posts.length ? 'Mono-White Auras' : 'Azorius Auras',
+          deck_label_source: posts.length ? 'user' : 'list',
+        }));
+      }
+      return json({ types: [], used_types: [] });
+    }));
+    const user = userEvent.setup();
+    render(<GameDetailPage gameId="g1" />);
+    const pencil = () => screen.findByRole('button', { name: 'Change the opponent deck name' });
+    await user.click(await pencil());
+    await user.click(screen.getByRole('button', { name: 'Blue' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Mono-White Auras')).toBeInTheDocument();
+    expect(posts).toEqual([{ game_id: 'g1', colors: 'W', type: 'Auras' }]);
+    expect(within(screen.getByTitle('Mono-White · Named by you')).getByRole('img', { name: 'Colors: W' })).toBeVisible();
+    const header = screen.getByRole('heading', { name: /My Deck vs.*River/ });
+    expect(within(header).getByRole('img', { name: 'Colors: W' })).toBeVisible();
+    expect(within(header).queryByRole('img', { name: 'Colors: W, U' })).toBeNull();
+    await user.click(await pencil());
+    expect(screen.getByRole('button', { name: 'White' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Blue' })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('fetches the game again after a save and shows the new name', async () => {

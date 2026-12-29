@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional
 
 from .deck_llm import is_deck_llm_enabled, diagnose as deck_llm_diagnose
-from .state import CardEvent
+from .state import CardEvent, ReviewEvent
 
 
 class TrackerSummaryMixin:
@@ -387,6 +387,16 @@ class TrackerSummaryMixin:
                 f"reached {top_creature['power']}/{top_creature['toughness']}"
             )
 
+    def _notify_desktop_review(self, event: ReviewEvent) -> None:
+        """Queue a saved result or an Arena transition for the desktop review."""
+        callback = getattr(self, "review_callback", None)
+        if callback is not None:
+            try:
+                callback(event)
+            except Exception:
+                # The desktop may already be shutting down.
+                pass
+
     def _print_game_summary(self):
         """Print summary when game ends."""
         self._try_resolve_winner_from_log_tail()
@@ -422,7 +432,12 @@ class TrackerSummaryMixin:
         # The game row exists only once this returns True; the replay link is
         # printed only when the unified launcher told us the dashboard URL.
         if self._persist_game_analytics(outcome, reason):
-            replay_url = self._replay_link(self._current_game_id())
+            game_id = self._current_game_id()
+            if outcome in ("win", "loss") and not getattr(self, "_left_review_screen", False):
+                self._notify_desktop_review(game_id)
+                if self.game_state.sideboarding:
+                    self._notify_review_sideboarding()
+            replay_url = self._replay_link(game_id)
             if replay_url:
                 self._print_line(f"Replay: {replay_url}")
 

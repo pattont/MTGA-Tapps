@@ -238,7 +238,7 @@ export function BackupCard() {
         )}
       </p>
 
-      <div className="settings-field">
+      <div className="settings-field" data-setting="Backup folder" data-keywords="location sync drive icloud dropbox onedrive">
         <span>Backup folder</span>
         <div className="settings-key-row">
           <input
@@ -280,7 +280,7 @@ export function BackupCard() {
         </p>
       </div>
 
-      {schedule && <div className="history-tool">
+      {schedule && <div className="history-tool" data-setting="Automatic backups" data-keywords="schedule daily weekly keep retention">
         <strong>Automatic backups</strong>
         <div className="history-controls">
           <label>Schedule
@@ -307,7 +307,7 @@ export function BackupCard() {
         {schedule.error && <p role="alert">Automatic backup problem · {schedule.error}</p>}
       </div>}
 
-      <div className="backup-actions">
+      <div className="backup-actions" data-setting="Back up now" data-keywords="include API keys">
         <button
           type="button"
           className="deck-export-button"
@@ -425,7 +425,7 @@ export function BackupCard() {
         <p className="settings-hint">No backups in this folder yet.</p>
       ) : null}
 
-      <div className="settings-field">
+      <div className="settings-field" data-setting="Merge or restore from a file" data-keywords="import tappsbackup">
         <span>Merge / restore from a file elsewhere</span>
         <div className="settings-key-row">
           <input

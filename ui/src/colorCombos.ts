@@ -73,3 +73,13 @@ export function colorComboLabel(value: string | null | undefined): string | null
   }
   return COMBO_NAMES[colors] ?? colors;
 }
+
+/** Reverse the editor's unambiguous color words. "4c" alone can't tell us which four. */
+const colorsByWord = new Map(
+  [...Object.keys(COLOR_NAMES), ...Object.keys(COMBO_NAMES), 'C', WUBRG_ORDER]
+    .map((letters) => [colorComboLabel(letters)?.toLowerCase(), letters] as const),
+);
+
+export function colorsFromDeckName(name: string | null | undefined): string | undefined {
+  return name ? colorsByWord.get(name.split(' ', 1)[0].toLowerCase()) : undefined;
+}

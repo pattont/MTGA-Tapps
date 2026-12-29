@@ -304,7 +304,7 @@ function Tiles({ t, m }: { t: ReportTheme; m: ReportModel }) {
         >
           <Text style={{ fontSize: 8, color: t.muted }}>{tile.label}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', marginTop: 4 }}>
-            <Text style={{ fontSize: 16, fontWeight: 700, color: t.text, lineHeight: 1 }}>{tile.value}</Text>
+            <Text style={{ fontSize: 16, fontWeight: 700, color: t[tile.tone ?? 'text'], lineHeight: 1 }}>{tile.value}</Text>
             {tile.extra ? (
               <Text style={{ fontSize: 8, color: t.muted, marginLeft: 4, marginBottom: 1, flexShrink: 1, maxLines: 1, textOverflow: 'ellipsis' }}>
                 {tile.extra}

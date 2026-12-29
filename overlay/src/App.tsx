@@ -1,3 +1,4 @@
+import { LiveBookmark, useLiveBookmark } from './liveBookmark';
 import { CardTooltip } from './components/CardTooltip';
 import { previewGame } from './preview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -35,15 +36,9 @@ function verticalPadding(element: HTMLElement | null): number {
   }
 }
 
-/**
- * The background slider → charcoal alpha. Text is never faded; only the
- * ground is. Tops out at 88 % so the board still shows through a little at
- * 100, and the curve keeps the default (60) reasonably dark (≈72 %) with
- * room above it.
- */
+/** Literal background opacity. The shell migrates the old curved values. */
 export function tintAlpha(slider: number): number {
-  const v = Math.max(0, Math.min(1, slider));
-  return Math.round(0.88 * Math.pow(v, 0.4) * 1000) / 1000;
+  return Math.max(0, Math.min(1, slider));
 }
 
 /**
@@ -97,7 +92,12 @@ export function App() {
   const [platform, setPlatform] = useState('windows');
   const [layout, setLayout] = useState<LayoutInfo>({ layout: 'rail', pinned: false, panelOpen: false, visible: true, dock: 'right' });
   const [livePayload, setPayload] = useState<OverlayPayload | null>(null);
-  const payload = layout.preview ? previewGame : livePayload;
+  // Only legacy trackers show a plan inside the panel.
+  const payload = layout.preview ? previewGame
+    : livePayload?.state?.sideboarding && livePayload.sideboard_plan
+      ? { ...livePayload, sideboard_plan: null } : livePayload;
+  const [editor, setEditor] = useState<OverlayPayload | null>(null);
+  const popupOpen = useRef(false);
   const [liveLink, setLink] = useState<Link>('connecting');
   const link = layout.preview ? 'online' : liveLink;
   const [sort, setSort] = useState<SortKey>('odds');
@@ -120,6 +120,17 @@ export function App() {
   }, []);
   /** Last height reported to the shell, so re-opening the panel lands at the right size at once. */
   const lastHeight = useRef<number | null>(null);
+  // Keep saved edits, but clear the preview controls before live play.
+  const wasPreview = useRef(false);
+  useEffect(() => {
+    if (wasPreview.current && !layout.preview) {
+      setFlyout(false);
+      setSideboardOpen(false);
+      setHover(null);
+    }
+    wasPreview.current = Boolean(layout.preview);
+  }, [layout.preview]);
+
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
 
@@ -163,6 +174,7 @@ export function App() {
     if (!settings) return;
     if (!pollerRef.current) {
       pollerRef.current = new OverlayPoller(settings.apiUrl, {
+        onEditor: setEditor,
         onLiveGame: () => {
           if (layoutRef.current.preview) void tauri.invoke('end_preview');
         },
@@ -198,6 +210,18 @@ export function App() {
   }, [layout.visible, layout.preview, settings]);
 
   useEffect(() => () => pollerRef.current?.stop(), []);
+
+  useEffect(() => {
+    const id = editor?.state?.sideboarding;
+    if (id && layout.visible && !layout.preview && liveLink === 'online' && settings?.sideboardPopup && showsPlan(editor)) {
+      const { scale, palette, highContrast } = settings;
+      void tauri.invoke('set_sideboard', { view: { id, plan: editor.sideboard_plan, scale, palette, highContrast, reviewLeft: editor.state?.review_left, reviewRight: editor.state?.review_right } });
+      popupOpen.current = true;
+    } else if (popupOpen.current) {
+      void tauri.invoke('set_sideboard', { view: null });
+      popupOpen.current = false;
+    }
+  }, [editor, settings, layout.visible, layout.preview, liveLink]);
 
   // The opponent panel or the bar just turned on: its new window needs the game so far.
   useEffect(() => {
@@ -348,6 +372,7 @@ export function App() {
     return Math.max(0, state.lands_total - state.lands_left);
   }, [payload]);
 
+  const bookmark = useLiveBookmark(payload, !layout.preview && layout.visible && liveLink === 'online' && settings?.deckPanel !== false, cursor);
   if (!settings) return <div ref={rootRef} class="root" />;
 
   // Opponent only: nothing of the deck panel is drawn. The window is still
@@ -379,6 +404,7 @@ export function App() {
       ) : layout.layout === 'panel' ? (
         <>
           <Panel
+            bookmark={<LiveBookmark control={bookmark} showIcon={settings.showBookmarkIcon} />}
             payload={payload}
             link={link}
             settings={settings}
@@ -447,6 +473,8 @@ export function App() {
         <>
           <div class="rail-host">
             <Rail
+            bookmark={<LiveBookmark control={bookmark} showIcon={settings.showBookmarkIcon} compact />}
+              order={settings.railOrder}
               payload={payload}
               link={link}
               dock={settings.dock}

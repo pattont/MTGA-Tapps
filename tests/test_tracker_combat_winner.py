@@ -6817,11 +6817,13 @@ class _InlineThread:
             self._target()
 
 
-def test_opponent_archetype_lookup_fires_once_and_caches(monkeypatch):
+def test_opponent_archetype_lookup_fires_once_and_caches(monkeypatch, tmp_path):
     """The background AI lookup runs at most one API call per game."""
     from mtga_tracker import tracker_analytics as ta
 
     tracker = make_tracker()
+    tracker._console_db_path = tmp_path / "tracker.sqlite3"
+    tracker._analytics_store().connect().close()
     tracker.game_state.in_match = True
     tracker.session_games_played = 0
     tracker.opponent_cards = [
@@ -6871,12 +6873,14 @@ def test_opponent_archetype_lookup_never_blocks_or_calls_when_disabled(monkeypat
     tracker._start_opponent_archetype_lookup(tracker._current_game_id())
 
 
-def test_opponent_archetype_lookup_sends_each_cards_colors(monkeypatch):
+def test_opponent_archetype_lookup_sends_each_cards_colors(monkeypatch, tmp_path):
     """The AI call gets every seen card's color identity, so it can't name a
     color the opponent never showed (a W/U/R game came back "Selesnya")."""
     from mtga_tracker import tracker_analytics as ta
 
     tracker = make_tracker()
+    tracker._console_db_path = tmp_path / "tracker.sqlite3"
+    tracker._analytics_store().connect().close()
     tracker.game_state.in_match = True
     tracker.opponent_cards = [
         CardEvent("Dedicated Commons (Land)", "opponent"),
@@ -6909,7 +6913,7 @@ def test_opponent_archetype_lookup_sends_each_cards_colors(monkeypatch):
     ]
 
 
-def test_opponent_archetype_lookup_offers_the_formats_deck_types(monkeypatch):
+def test_opponent_archetype_lookup_offers_the_formats_deck_types(monkeypatch, tmp_path):
     """One call per game, with the game's format's deck types (most played
     first) so the AI answers from the same vocabulary as the deck-names file."""
     from mtga_tracker import deck_names, deck_names_file
@@ -6917,6 +6921,8 @@ def test_opponent_archetype_lookup_offers_the_formats_deck_types(monkeypatch):
     from tests.deck_names_fixtures import SAMPLE_FILE
 
     tracker = make_tracker()
+    tracker._console_db_path = tmp_path / "tracker.sqlite3"
+    tracker._analytics_store().connect().close()
     tracker.game_state.in_match = True
     tracker.game_state.format_str = "Ladder"
     tracker.opponent_cards = [
@@ -6944,6 +6950,7 @@ def test_opponent_archetype_lookup_offers_the_formats_deck_types(monkeypatch):
 
     # A format with no deck pool: the six roles only.
     other = make_tracker()
+    other._console_db_path = tracker._console_db_path
     other.game_state.in_match = True
     other.game_state.format_str = "QuickDraft_FDN_20260101"
     other.opponent_cards = list(tracker.opponent_cards)

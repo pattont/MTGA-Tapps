@@ -16,34 +16,44 @@ export interface CompareSide {
   art: ReactNode;
   /** Where the cards come from; null when there is nothing to read yet. */
   source: CompareSource | null;
+  loaded?: { cards: ManagedCard[]; facts?: Record<string, CardFacts> };
   note?: string;
+  action?: ReactNode;
   /** Tracked-game record; null when never played. */
   record?: DeckRecord | null;
 }
 
 /**
- * A saved deck's latest revision, or an Arena deck as of the last read.
+ * A saved deck revision, or an Arena deck as of the last read.
  * `version` (a revision or read time) refetches when the list changes.
  */
 export interface CompareSource { kind: 'saved' | 'arena'; id: string; version?: string }
 
 type Loaded = { key: string; cards?: ManagedCard[]; facts?: Record<string, CardFacts>; error?: string };
 
-function useDeckCards(kind?: CompareSource['kind'], id?: string, version?: string): Loaded | null {
+function useDeckCards(side: CompareSide): Loaded | null {
+  const { kind, id, version } = side.source ?? {};
+  const provided = side.loaded;
   const key = `${kind}:${id}:${version ?? ''}`;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   useEffect(() => {
-    if (!kind || !id) return;
+    if (provided || !kind || !id) return;
     const controller = new AbortController();
     const load = kind === 'saved'
-      ? fetchManagedDeck(id, undefined, controller.signal).then((deck) => ({ cards: deck.deck.cards, facts: deck.card_info }))
-      : fetchArenaDeck(id, controller.signal).then((deck) => ({ cards: deck.cards, facts: deck.card_info }));
+      ? fetchManagedDeck(id, version, controller.signal).then((deck) => ({ cards: deck.deck.cards, facts: deck.card_info }))
+      : fetchArenaDeck(id, controller.signal).then((deck) => {
+        if (version && deck.refreshed_at && deck.refreshed_at !== version) {
+          throw new Error('The Arena list changed. Reopen the comparison to check it again.');
+        }
+        return { cards: deck.cards, facts: deck.card_info };
+      });
     load.then((deck) => { if (!controller.signal.aborted) setLoaded({ key, ...deck }); })
       .catch((err: unknown) => {
         if (!controller.signal.aborted) setLoaded({ key, error: err instanceof Error ? err.message : 'This deck could not be loaded.' });
       });
     return () => controller.abort();
-  }, [kind, id, key]);
+  }, [kind, id, key, version, provided]);
+  if (provided) return { key, ...provided };
   return loaded?.key === key ? loaded : null;
 }
 
@@ -55,7 +65,7 @@ function Cost({ facts }: { facts?: CardFacts }) {
   return facts?.mana_cost ? <ManaCost cost={facts.mana_cost} /> : null;
 }
 
-function DeckSide({ side, tone }: { side: CompareSide; tone: 'a' | 'b' }) {
+function DeckSide({ side, tone, ready }: { side: CompareSide; ready: boolean; tone: 'a' | 'b' }) {
   return (
     <div className={`deck-compare-deck deck-compare-${tone}`}>
       <span className="deck-compare-art">{side.art}</span>
@@ -64,6 +74,7 @@ function DeckSide({ side, tone }: { side: CompareSide; tone: 'a' | 'b' }) {
         <small>{side.summary}</small>
         <span className="deck-compare-deck-meta"><ColorPips colors={side.colors} size={14} />{side.note ? <small>{side.note}</small> : null}</span>
         <DeckRecordBadge record={side.record} />
+        {ready && side.action}
       </span>
     </div>
   );
@@ -92,8 +103,8 @@ function DiffColumn({ tone, deckName, otherName, cards, facts }: {
 /** Body of the Compare dialog: two decks side by side, what differs, then what they share. */
 export function DeckCompare({ sides, waiting }: { sides: [CompareSide, CompareSide]; waiting?: string }) {
   const [flipped, setFlipped] = useState(false);
-  const first = useDeckCards(sides[0].source?.kind, sides[0].source?.id, sides[0].source?.version);
-  const second = useDeckCards(sides[1].source?.kind, sides[1].source?.id, sides[1].source?.version);
+  const first = useDeckCards(sides[0]);
+  const second = useDeckCards(sides[1]);
   const [sideA, sideB] = flipped ? [sides[1], sides[0]] : sides;
   const [a, b] = flipped ? [second, first] : [first, second];
   const facts = { ...a?.facts, ...b?.facts };
@@ -107,12 +118,12 @@ export function DeckCompare({ sides, waiting }: { sides: [CompareSide, CompareSi
   return (
     <div className="deck-compare">
       <div className="deck-compare-hero">
-        <DeckSide side={sideA} tone="a" />
+        <DeckSide ready={!!result} side={sideA} tone="a" />
         <div className="deck-compare-vs">
           <span aria-hidden="true">VS</span>
           <button type="button" className="deck-compare-swap" aria-label="Swap sides" title="Swap sides" onClick={() => setFlipped((value) => !value)}><ArrowLeftRight size={16} /></button>
         </div>
-        <DeckSide side={sideB} tone="b" />
+        <DeckSide ready={!!result} side={sideB} tone="b" />
       </div>
 
       {!result ? (

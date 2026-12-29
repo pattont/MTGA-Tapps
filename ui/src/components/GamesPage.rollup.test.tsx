@@ -78,6 +78,7 @@ it('shows a Best-of-3 as one row that opens to its games, with the match result'
   expect(within(early).getByText('Std. BO3 · 1 game')).toBeInTheDocument();
   expect(within(early).getByText('Loss')).toBeInTheDocument();
   expect(within(won).getByText('Std. BO3 · 2 games')).toBeInTheDocument();
+  expect(within(won).getByText('Win 2–0')).toBeVisible();
   // The match's turns are its games' together.
   expect(within(won).getByText('20')).toBeInTheDocument();
 

@@ -9,6 +9,13 @@ function named(deck: Partial<OverlayOpponent['deck']>): OverlayOpponent {
 }
 
 describe('deck names in the opponent panel', () => {
+  it('shows the earlier deck on the panel and rail without a guessed record', () => {
+    const prior = named({ source: 'match' });
+    expect(deckLine(prior)).toEqual({ name: 'Rakdos Midrange', note: 'From this match' });
+    expect(bandText(prior).note).toBe('From this match');
+    expect(railTitle(prior)).toBe('Rakdos Midrange (from this match)');
+  });
+
   it('says a list or rule name comes from the meta decks or the signature cards', () => {
     expect(deckLine(named({ source: 'list' }))).toEqual({ name: 'Rakdos Midrange', note: 'Matches current meta decks' });
     expect(deckLine(named({ source: 'rule' }))).toEqual({ name: 'Rakdos Midrange', note: 'From its signature cards' });

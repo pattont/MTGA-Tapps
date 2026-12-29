@@ -14,9 +14,9 @@ describe('overlay view helpers', () => {
 
   it('maps the background slider the way the in-game overlay does', () => {
     expect(tintAlpha(0)).toBe(0);
-    expect(tintAlpha(100)).toBe(0.88);
-    expect(tintAlpha(60)).toBeCloseTo(0.717, 3);
-    expect(tintAlpha(250)).toBe(0.88);
+    expect(tintAlpha(100)).toBe(1);
+    expect(tintAlpha(60)).toBe(0.6);
+    expect(tintAlpha(250)).toBe(1);
   });
 
   it('shortens format labels and reads deck colours from costs', () => {
@@ -29,8 +29,8 @@ describe('overlay view helpers', () => {
   it('words cards that left the library unseen the way the overlay does', () => {
     expect(unseenCount(demo)).toBe(0);
     expect(libraryNotice(demo)).toBeNull();
-    expect(libraryNotice({ unseen: 24 })).toBe("24 cards left your library and Arena's log didn't name them. Counts show the most that can be left.");
-    expect(libraryNotice({ unseen: 1 })).toContain("didn't name it.");
+    expect(libraryNotice({ unseen: 24 })).toBe("24 cards are unaccounted for. ≤3 means up to 3 copies remain.");
+    expect(libraryNotice({ unseen: 1 })).toContain("1 card is unaccounted for.");
     expect(libraryNotice({ log_gap: true })).toBe("Arena's log skipped a large move. Counts may be out of date until your next draw.");
   });
 

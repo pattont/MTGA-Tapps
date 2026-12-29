@@ -7,7 +7,7 @@ import { X } from 'lucide-react';
  * on the page behind shouldn't throw away what you were looking at.
  */
 export function DeckModal({ title, subtitle, busy, onClose, returnFocus, headerActions, wide = false, className, children }: {
-  title: string; busy: boolean; onClose: () => void; returnFocus: HTMLElement | null; headerActions?: ReactNode; wide?: boolean;
+  title: ReactNode; busy: boolean; onClose: () => void; returnFocus: HTMLElement | null; headerActions?: ReactNode; wide?: boolean;
   /** A line under the title (the Share dialog's game summary). */
   subtitle?: ReactNode;
   /** Extra class on the dialog, for a modal with its own sizing. */
@@ -42,7 +42,12 @@ export function DeckModal({ title, subtitle, busy, onClose, returnFocus, headerA
       className={['deck-manager-modal', wide ? 'deck-manager-modal-wide' : '', className ?? ''].filter(Boolean).join(' ')}
       aria-modal="true"
       aria-labelledby={titleId}
-      onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
+      onCancel={(event) => {
+        // React bubbles a nested dialog's native cancel to its parent.
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        if (!busy) onClose();
+      }}
     >
       <div className="deck-manager-modal-heading">
         {subtitle ? (

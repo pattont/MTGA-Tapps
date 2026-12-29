@@ -41,7 +41,7 @@ from .format_normalizer import (
     normalize_match_format,
 )
 from .deck_llm import identify_deck, is_deck_llm_enabled
-from .colors import BASIC_LAND_COLORS
+from .colors import BASIC_LAND_COLORS, HYBRID, deck_color_evidence
 from .inventory import iter_inventory_snapshots, parse_inventory_snapshot
 from .overlay_state import build_overlay_state, idle_overlay_state
 from .rank_progress import (
@@ -281,6 +281,7 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             "session_id": self.session_id,
             "updated_at": (now or self._now()).isoformat(),
             "in_game": 1 if in_game else 0,
+            "bookmarkable": int(bool(game_id) and not self._is_untracked_match()),
             "player_colors": (
                 self._live_colors_with_commanders(self.player_cards, g.player_commanders)
                 if in_game
@@ -392,10 +393,13 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 return cached
         self._live_color_index_attempt = time.monotonic()
         index: Dict[str, str] = {}
+        hybrid_costs: Dict[str, str] = {}
         arena_layers = 0
         try:
             for name, parsed in (self.card_db.mana_cost_index_by_name() or {}).items():
                 cost = str(parsed[0] if isinstance(parsed, tuple) else parsed or "")
+                if "/" in cost:
+                    hybrid_costs[str(name)] = cost
                 letters = "".join(ch for ch in "WUBRG" if ch in cost)
                 if letters:
                     index[str(name)] = letters
@@ -414,12 +418,16 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             # to fail (a failed build here delays the pips by a retry cycle).
             conn = self._analytics_store().connect()
             if conn is not None:
+                columns = {row[1] for row in conn.execute("PRAGMA table_info(cards)")}
+                cost_field = "mana_cost" if "mana_cost" in columns else "NULL"
                 rows = conn.execute(
-                    "SELECT name, color_identity FROM cards WHERE color_identity IS NOT NULL"
+                    f"SELECT name, color_identity, {cost_field} FROM cards WHERE color_identity IS NOT NULL"
                 ).fetchall()
-                for name, identity in rows:
+                for name, identity, cost in rows:
                     if name:
                         index[str(name)] = str(identity) or "C"
+                        if cost and "/" in cost:
+                            hybrid_costs.setdefault(str(name), cost)
         except Exception:
             pass
         try:
@@ -434,18 +442,19 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
         # Basic lands carry no color identity in Arena's DB but tell you the
         # deck's colors on turn one — they outrank every layer above.
         index.update(BASIC_LAND_COLORS)
+        self._live_hybrid_costs = hybrid_costs
         self._live_color_index_cache = index
         self._live_color_index_complete = arena_layers > 0
         return index
 
     def _live_colors_for(self, cards) -> str:
-        """WUBRG letters for the color identity of cards a side has played
+        """WUBRG letters supported by cards a side has played
         this game — fills the Live Log scoreboard pips in real time (the
         game_card_summary rows only exist after the game persists)."""
         letters: set = set()
         for event in cards or []:
-            identity = self._live_card_identity(event)
-            if not identity:
+            identity = self._live_card_evidence(event)
+            if not identity or identity == HYBRID:
                 continue
             if identity == "C" and self._live_event_is_land(event):
                 # A nonbasic land with no identity says nothing about the
@@ -457,9 +466,8 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
         # scoreboard shows with the diamond pip.
         return colored or ("C" if "C" in letters else "")
 
-    def _live_card_identity(self, event) -> Optional[str]:
-        """WUBRG identity ("C" when colorless) of one card event, or None
-        when no card database knows the card."""
+    def _live_card_evidence(self, event) -> Optional[str]:
+        """Deck colors supported by one play, HYBRID if ambiguous, None if unknown."""
         # Play events carry the display name — "Mountain (Land)",
         # "Smaug the Magnificent (Creature 6/6)" — and no card database
         # knows that string; the bare card name is what everything here
@@ -476,6 +484,10 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             # (cached per name) so a brand-new set or a late-readable
             # DB still lights the pips the turn the card is played.
             identity = self._live_color_lookup(name)
+        costs = getattr(self, "_live_hybrid_costs", {})
+        cost = costs.get(name) or costs.get(name.split(" // ")[0].strip())
+        if identity and cost:
+            return deck_color_evidence(identity, cost) or HYBRID
         return identity
 
     def _live_color_lookup(self, name: str) -> Optional[str]:
@@ -551,10 +563,10 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
     def _live_deck_land_stats(self) -> Optional[tuple]:
         """(deck_size, deck_lands) from the submitted decklist, cached per
         deck — feeds the live draw-quality strip's expected-lands math."""
-        ids = list(self.game_state.submitted_deck_cards or [])
+        ids = self.game_state.submitted_deck_cards or []
         if not ids:
             return None
-        cache_key = (len(ids), ids[0], ids[-1])
+        cache_key = tuple(ids)
         cached = getattr(self, "_live_deck_land_cache", None)
         if cached and cached[0] == cache_key:
             return cached[1]
@@ -575,10 +587,10 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
     def _overlay_deck_names(self) -> List[str]:
         """The submitted maindeck as one card name per copy, cached per
         submission (grpId -> name goes through the card DB once)."""
-        ids = list(self.game_state.submitted_deck_cards or [])
+        ids = self.game_state.submitted_deck_cards or []
         if not ids:
             return []
-        cache_key = (len(ids), ids[0], ids[-1])
+        cache_key = tuple(ids)
         cached = getattr(self, "_overlay_deck_names_cache", None)
         if cached and cached[0] == cache_key:
             return cached[1]
@@ -596,10 +608,10 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
     def _overlay_sideboard_names(self) -> List[str]:
         """The submitted sideboard as one card name per copy (cached like the
         maindeck)."""
-        ids = list(getattr(self.game_state, "submitted_sideboard_cards", None) or [])
+        ids = getattr(self.game_state, "submitted_sideboard_cards", None) or []
         if not ids:
             return []
-        cache_key = (len(ids), ids[0], ids[-1])
+        cache_key = tuple(ids)
         cached = getattr(self, "_overlay_sideboard_names_cache", None)
         if cached and cached[0] == cache_key:
             return cached[1]
@@ -670,19 +682,21 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                 ended = dict(frozen)
                 ended["game_active"] = False
                 ended["game_over"] = True
-                return json.dumps(ended)
-            return json.dumps(idle_overlay_state(game_active=False))
-        if getattr(g, "mid_game_attach", False):
-            return json.dumps(
-                idle_overlay_state(
-                    game_active=True,
-                    mid_game_attach=True,
-                    deck_name=g.player_deck_name,
-                )
-            )
-        deck = self._overlay_deck_names()
+            else:
+                ended = idle_overlay_state(game_active=False)
+            # Explicit null outside the editor distinguishes current trackers
+            # from older versions that only knew the match was unfinished.
+            ended["sideboarding"] = self._current_game_id() if g.sideboarding else None
+            return json.dumps(ended)
+        from .overlay_zones import with_opponent_zones
+
+        mid_game = getattr(g, "mid_game_attach", False)
+        deck = None if mid_game else self._overlay_deck_names()
         if not deck:
-            return json.dumps(idle_overlay_state(game_active=True, deck_name=g.player_deck_name))
+            idle = idle_overlay_state(
+                game_active=True, mid_game_attach=mid_game, deck_name=g.player_deck_name
+            )
+            return json.dumps(with_opponent_zones(self, idle))
         # Departures start from the kept opening hand; everything after it
         # is counted by _observe_library_zone_transfer. Once Arena has shown
         # the whole library (a search) they start from that instead: every
@@ -720,7 +734,7 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
             # being dealt, which is not a loss.
             count_unseen=bool(g.opening_hand_capture_closed and (g.turn_number or 0) >= 1),
         )
-        self._last_in_game_overlay_state = state
+        self._last_in_game_overlay_state = with_opponent_zones(self, state)
         return json.dumps(state, separators=(",", ":"))
 
     def _overlay_left_results_screen(self) -> None:
@@ -1401,7 +1415,7 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
         try:
             with conn:
                 # Covers printed and silent (visible = 0) replay rows alike.
-                for table_name in ("game_events", "game_turns"):
+                for table_name in ("game_events", "game_turns", "replay_bookmarks"):
                     conn.execute(f"DELETE FROM {table_name} WHERE game_id = ?", (game_id,))
         except sqlite3.Error:
             # Cleanup is best-effort; the audit's orphan sweep also covers it.
@@ -1948,7 +1962,9 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                     display_name = excluded.display_name,
                     deck_name = excluded.deck_name,
                     deck_id = excluded.deck_id,
-                    deck_archetype = excluded.deck_archetype,
+                    deck_ai_original = CASE WHEN excluded.deck_archetype IS NULL
+                        THEN participants.deck_ai_original END,
+                    deck_archetype = COALESCE(excluded.deck_archetype, participants.deck_archetype),
                     deck_size = excluded.deck_size,
                     deck_size_source = excluded.deck_size_source,
                     opening_hand_size = excluded.opening_hand_size,
@@ -2005,12 +2021,12 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
         return [str(event.card_name).strip() for event in self._opponent_card_events()]
 
     def _card_colors_by_name(self, events) -> Dict[str, Optional[str]]:
-        """Card name -> color identity for the AI prompt (None = unknown).
+        """Card name -> deck color evidence for the AI prompt (None = unknown).
         Never raises: a failed lookup only leaves that card unknown."""
         colors: Dict[str, Optional[str]] = {}
         for event in events:
             try:
-                identity = self._live_card_identity(event)
+                identity = self._live_card_evidence(event)
             except Exception:
                 identity = None
             colors[str(event.card_name).strip()] = identity
@@ -2083,10 +2099,14 @@ class TrackerAnalyticsMixin(ReplayEventsMixin):
                         try:
                             with conn:
                                 cursor = conn.execute(
-                                    "UPDATE participants SET deck_archetype = ? "
+                                    "UPDATE participants SET deck_archetype = ?, deck_ai_original = NULL "
                                     "WHERE game_id = ? AND role = 'opponent'",
                                     (archetype, game_id),
                                 )
+                                if cursor.rowcount:
+                                    from .match_archetype import reconcile
+
+                                    reconcile(conn, game_id)
                             if cursor.rowcount > 0:
                                 break
                         finally:

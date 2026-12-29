@@ -3,7 +3,7 @@ import type { OverlayDrawQuality } from '../types';
 
 /**
  * The Stream Kit Lands widget at the panel's width (Settings → Flood meter):
- * lands seen against expectation, on a gauge with the screw zone in gold on
+ * lands seen against expectation, on a gauge with the screw zone in orange on
  * the left and the flood zone in blue on the right.
  */
 export function FloodMeter({ quality }: { quality: OverlayDrawQuality }) {

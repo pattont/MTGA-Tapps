@@ -6,6 +6,7 @@ deckfinder_config.json) are readable/writable from the web Settings page.
 
 Endpoints (all under /api/settings):
 - GET  /api/settings           -> tracker, startup, Deck AI/Finder, platform, overlay
+- POST /api/settings/post-game-review -> {enabled} toggle the prompt or {sleeves} sync Replay colors
 - POST /api/settings/startup   -> save login and automatic-browser preferences
 - POST /api/settings/updates   -> save update preferences (partial booleans:
                                   check, auto_download, auto_install)
@@ -32,8 +33,11 @@ Endpoints (all under /api/settings):
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
+
+from . import settings
 
 
 def _ai_providers():
@@ -382,9 +386,21 @@ def _platform_info() -> Dict[str, Any]:
 
 def _overlay_status() -> Dict[str, Any]:
     """Whether the in-game overlay is shipped, enabled, and running."""
-    from .overlay_launcher import get_manager
+    try:
+        from .overlay_launcher import get_manager
 
-    return get_manager().refresh()
+        return get_manager().refresh()
+    except Exception:
+        # A failed probe says nothing about the installed binary or saved preferences.
+        logging.getLogger(__name__).exception("Could not read overlay status")
+        return {
+            "enabled": None,
+            "available": None,
+            "running": None,
+            "binary": None,
+            "log": None,
+            "error": "Could not check the overlay. Reload Settings to try again.",
+        }
 
 
 def _startup_payload() -> Dict[str, Any]:
@@ -516,7 +532,7 @@ def _restore_defaults(payload: Dict[str, Any], db_path: Optional[Path] = None) -
 
     Startup, update preferences, saved game modes, the
     overlay, Buy on Paper, deck naming updates, the Deck AI switch, the
-    AI review switches and local-model limits, and the built-in review
+    AI review switches and local-model limits, Post-game review and the built-in review
     reasons (their names, shown on their sides, deleted ones back) go back
     to their defaults.
     What is the user's own (Settings → AI's switch, Deck AI keys, provider and
@@ -605,6 +621,10 @@ def _restore_defaults(payload: Dict[str, Any], db_path: Optional[Path] = None) -
         ("Deck AI", deck_ai),
         # The review switches and local limits; never the AI switch itself.
         ("AI", lambda: ai_settings.restore_defaults(deck_llm.settings_path())),
+        (
+            "Post-game review",
+            lambda: settings.save_post_game_review(settings.DEFAULT_POST_GAME_REVIEW),
+        ),
         ("Review reasons", review_reasons),
     )
     errors = []
@@ -642,6 +662,7 @@ def handle_get(path: str, db_path: Optional[Path] = None) -> Optional[Tuple[int,
             "buy_on_paper": paper_prices.status(),
             "deck_names": deck_names_file.status(),
             "tracking": _tracking_payload(),
+            "post_game_review": settings.post_game_review_enabled(),
         }
     except Exception as exc:  # pragma: no cover - defensive surface
         return 500, {"error": f"{type(exc).__name__}: {exc}"}
@@ -663,6 +684,13 @@ def handle_post(
             from .deckfinder_api import write_creator_config
 
             return 200, {"deck_finder": write_creator_config(payload)}
+        if path == "/api/settings/post-game-review":
+            if set(payload) == {"sleeves"}:
+                settings.save_review_sleeves(payload["sleeves"])
+                return 200, {"ok": True}
+            if set(payload) != {"enabled"}:
+                raise ValueError("Send the post-game review switch or sleeve colors separately.")
+            return 200, {"post_game_review": settings.save_post_game_review(payload["enabled"])}
         if path == "/api/settings/startup":
             return 200, {"startup": _save_startup(payload)}
         if path == "/api/settings/tracking":

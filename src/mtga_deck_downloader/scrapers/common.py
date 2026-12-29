@@ -1,8 +1,48 @@
 from __future__ import annotations
 
 import threading
+from queue import Empty, LifoQueue
 
 import requests
+
+from mtga_deck_downloader.fetching import check_cancelled
+
+
+def listing_color_letters(value: object) -> str | None:
+    """Normalize compact AetherHub codes and comma-separated TCGplayer codes."""
+    if not isinstance(value, str):
+        return None
+    letters = set(value.upper().replace(",", "").replace(" ", ""))
+    if not letters or not letters <= set("WUBRGC"):
+        return None
+    return "".join(letter for letter in "WUBRG" if letter in letters) or "C"
+
+
+class SessionPool:
+    """Reuse connections without running concurrent requests on a single session."""
+
+    def __init__(self, factory, size=3):
+        self._factory = factory
+        self._sessions = LifoQueue()
+        self._slots = threading.BoundedSemaphore(size)
+
+    def _request(self, method, *args, **kwargs):
+        with self._slots:
+            check_cancelled()
+            try:
+                session = self._sessions.get_nowait()
+            except Empty:
+                session = self._factory()
+            try:
+                return getattr(session, method)(*args, **kwargs)
+            finally:
+                self._sessions.put(session)
+
+    def get(self, *args, **kwargs):
+        return self._request("get", *args, **kwargs)
+
+    def post(self, *args, **kwargs):
+        return self._request("post", *args, **kwargs)
 
 
 class ScrapeError(RuntimeError):
@@ -91,6 +131,8 @@ def create_session() -> requests.Session:
 
 def decode_response_text(response: requests.Response) -> str:
     encoding = response.encoding or ""
+    if encoding and not _is_latin1_default(encoding):
+        return response.content.decode(encoding, errors="replace")
     apparent = response.apparent_encoding or ""
     if _is_latin1_default(encoding) and apparent.lower().replace("_", "-") == "utf-8":
         encoding = "utf-8"

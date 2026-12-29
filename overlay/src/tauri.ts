@@ -4,7 +4,7 @@
  * no-op shell so the UI can be developed and tested without the binary.
  */
 
-import { DEFAULT_BAR_ORDER } from './barModel';
+import { DEFAULT_BAR_ORDER, DEFAULT_OPP_RAIL } from './barModel';
 import type { BarInfo, LayoutInfo, Settings } from './types';
 
 type Unlisten = () => void;
@@ -22,11 +22,11 @@ export function isTauri(): boolean {
 /** Which window this page is: the shell marks the opponent window and the
     bar before the page loads; in a browser, `?view=opponent` or `?view=bar`
     does the same. */
-export function pageView(): 'deck' | 'opponent' | 'bar' {
+export function pageView(): 'deck' | 'opponent' | 'bar' | 'sideboard' {
   if (typeof window === 'undefined') return 'deck';
   const marked = (window as unknown as { __TAPPS_VIEW__?: string }).__TAPPS_VIEW__;
   const view = marked ?? (isTauri() ? null : new URLSearchParams(window.location.search).get('view'));
-  return view === 'opponent' || view === 'bar' ? view : 'deck';
+  return view === 'opponent' || view === 'bar' || view === 'sideboard' ? view : 'deck';
 }
 
 let shell: Shell | null = null;
@@ -63,6 +63,8 @@ function browserShell(): Shell {
   return {
     async invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
       switch (command) {
+        case 'sideboard_view':
+          return ((window as { __TAPPS_SIDEBOARD__?: unknown }).__TAPPS_SIDEBOARD__ ?? null) as T;
         case 'get_settings':
           // `window.__TAPPS_SETTINGS__` starts the page from other settings
           // (tests and scripts/screenshots.mjs: opponent only, a dock side).
@@ -92,6 +94,13 @@ function browserShell(): Shell {
           settings = { ...(settings ?? defaultSettings()), barOrder: args.order as string[] };
           send('overlay-settings', settings);
           return settings as T;
+        case 'live_bookmark_write': {
+          // The fixture browser can exercise confirmation and Undo without a
+          // tracker. Ordinary development pages have no write transport.
+          const result = (window as { __TAPPS_BOOKMARK_RESULT__?: unknown }).__TAPPS_BOOKMARK_RESULT__;
+          if (!result) throw new Error('Bookmark writes require the overlay');
+          return result as T;
+        }
         case 'platform':
           return (navigator.platform.toLowerCase().includes('mac') ? 'macos' : 'windows') as T;
         case 'arena_status':
@@ -130,12 +139,13 @@ function browserShell(): Shell {
     and the browser stub both use it. */
 export function defaultSettings(): Settings {
   return {
-    opacity: 0.8,
-    railOpacity: 0.9,
+    opacity: 0.83,
+    railOpacity: 0.84,
     minimalOpacity: 0.5,
     scale: 100,
     panelMaxHeight: 850,
     dock: 'left',
+    opponentOnlyDock: 'right',
     returnAfterSeconds: 4,
     panelOpen: false,
     panelPinned: true,
@@ -145,20 +155,25 @@ export function defaultSettings(): Settings {
     nameColor: 'type',
     palette: 'standard',
     highContrast: false,
-    sessionRecord: 'scoreboard',
+    sessionRecord: 'split',
     floodMeter: 'above',
     deckPanel: true,
     opponentPanel: true,
+    opponentHistory: true,
+    showBookmarkIcon: true,
+    sideboardPopup: true,
     opponentOpen: false,
     opponentPinned: true,
     minimized: 'rail',
     barOrder: [...DEFAULT_BAR_ORDER],
+    railOrder: ['turn', 'land', 'library'],
+    opponentRailOrder: [...DEFAULT_OPP_RAIL],
     panelStyle: 'full',
     followArena: true,
     hideWhenArenaNotInFront: true,
     apiUrl: 'http://127.0.0.1:8765',
-    hotkeysMacos: { toggle: 'Alt+Shift+T', visibility: 'Alt+Shift+H', opponent: 'Alt+Shift+O' },
-    hotkeysWindows: { toggle: 'Alt+Shift+T', visibility: 'Alt+Shift+H', opponent: 'Alt+Shift+O' },
+    hotkeysMacos: { toggle: 'Alt+Shift+T', visibility: 'Alt+Shift+H', opponent: 'Alt+Shift+O', bookmark: 'Alt+Shift+B' },
+    hotkeysWindows: { toggle: 'Alt+Shift+T', visibility: 'Alt+Shift+H', opponent: 'Alt+Shift+O', bookmark: 'Alt+Shift+B' },
     positions: { leftY: null, rightY: null, floatX: null, floatY: null },
     monitor: null,
   };

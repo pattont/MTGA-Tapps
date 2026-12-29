@@ -541,6 +541,11 @@ class TrackerStateLookupMixin:
             if owner_seat not in (1, 2) or not isinstance(obj_ids, list):
                 continue
             g = self.game_state
+            if owner_seat == g.opponent_seat_id and (
+                owner_seat in g.library_stale_seats
+                or g.library_size_by_seat.get(owner_seat) != len(obj_ids)
+            ):
+                self._live_status_dirty = True
             g.library_size_by_seat[int(owner_seat)] = len(obj_ids)
             g.library_stale_seats.discard(int(owner_seat))
             g.library_ids_by_seat[int(owner_seat)] = frozenset(
@@ -565,6 +570,8 @@ class TrackerStateLookupMixin:
         # Either library may have changed unseen (saved as unknown at game end
         # unless Arena lists it again first).
         g.library_stale_seats.update((1, 2))
+        g.overlay_zones.clear()
+        self._live_status_dirty = True
         if g.library_log_gap:
             return
         g.library_log_gap = True
@@ -657,6 +664,19 @@ class TrackerStateLookupMixin:
             return
         if key is not None:
             g.library_seen_annotations.add(key)
+        # Arena can batch the London bottom with turn 1 upkeep. That Put
+        # is by the seat itself. A spell's put-back still counts on turn 1.
+        if (
+            entering
+            and g.turn_number == 1
+            and g.mulligan_count
+            and isinstance(src, dict)
+            and src.get("type") == "ZoneType_Hand"
+            and isinstance(annotation, dict)
+            and annotation.get("affectorId") == g.player_seat_id
+            and self._annotation_category(annotation) == "Put"
+        ):
+            return
         bucket = g.library_departures if leaving else g.library_returns
         bucket[name] = bucket.get(name, 0) + 1
 

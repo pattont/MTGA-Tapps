@@ -244,7 +244,7 @@ function BreakdownTable({
 
 function statusColor(t: ReportTheme, status: DrawQualityCell['status']): string {
   if (status === 'flood') return t.you;
-  if (status === 'screw') return t.opp;
+  if (status === 'screw') return t.drawScrew;
   if (status === 'streak') return t.accent;
   return t.subtle;
 }

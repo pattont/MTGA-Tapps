@@ -251,6 +251,63 @@ def _overlay(tracker):
     return json.loads(tracker._overlay_state_json(in_game=True, format_label=None, on_play=None))
 
 
+def test_sideboarding_changes_middle_cards_without_changing_sizes_or_ends():
+    tracker = make_tracker()
+    g = _library_game(tracker, list(range(7)))
+    tracker.card_db.get_card_type_category = lambda i: "Land" if i == 902 else "Instant"
+    g.submitted_sideboard_cards = [903, 902, 904]
+    _overlay(tracker)
+    assert tracker._live_deck_land_stats() == (8, 0)
+
+    g.submitted_deck_cards[2] = 902
+    g.submitted_sideboard_cards[1] = 900
+    state = _overlay(tracker)
+    assert {c["name"]: c["total"] for c in state["cards"]} == {
+        "Card900": 3,
+        "Card901": 4,
+        "Card902": 1,
+    }
+    assert {c["name"] for c in state["sideboard"]} == {"Card903", "Card900", "Card904"}
+    assert tracker._live_deck_land_stats() == (8, 1)
+
+
+def test_london_bottom_in_turn_one_packet_does_not_cancel_a_later_draw():
+    tracker = make_tracker()
+    g = _library_game(tracker, list(range(7)))
+    g.turn_number = 1
+    g.mulligan_count = 1
+    bottom = {"id": 125, "affectorId": 1, "details": [{"key": "category", "valueString": ["Put"]}]}
+    move = tracker._observe_library_zone_transfer
+    move({"instanceId": 411, "grpId": 900}, bottom, _zones(), 11, 10)
+    assert g.library_returns == {}
+    move({"instanceId": 412, "grpId": 901}, dict(bottom, id=126, affectorId=300), _zones(), 11, 10)
+    assert g.library_returns == {"Card901": 1}
+    g.turn_number = 14
+    move({"instanceId": 493, "grpId": 900}, {"id": 510}, _zones(), 10, 11)
+    state = _overlay(tracker)
+    assert state["unseen"] == 0
+    assert {c["name"]: c["left"] for c in state["cards"]} == {"Card900": 3, "Card901": 4}
+
+
+def test_london_bottom_keeps_another_copy_in_the_opening_hand_accounted_for():
+    tracker = make_tracker()
+    g = _library_game(tracker, list(range(7)))
+    g.turn_number = 1
+    g.mulligan_count = 1
+    # One Card901 was kept, another bottomed in the turn-one upkeep message.
+    tracker._observe_library_zone_transfer(
+        {"instanceId": 462, "grpId": 901},
+        {"id": 148, "affectorId": 1, "details": [{"key": "category", "valueString": ["Put"]}]},
+        _zones(),
+        11,
+        10,
+    )
+    state = _overlay(tracker)
+    assert state["unseen"] == 0
+    assert state["draw_pool"] == state["library_size"] == 7
+    assert {c["name"]: c["left"] for c in state["cards"]} == {"Card900": 4, "Card901": 3}
+
+
 def test_a_library_search_resyncs_the_overlay_after_an_unseen_mill():
     """The opponent milled half the library in a message Arena logged only
     as a summary, so no card was seen to leave; the search later that turn
@@ -640,7 +697,7 @@ def test_overlay_endpoint_etag_304_and_cors(tmp_path):
 
     Handler.db_path = db_path
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     try:
         conn = HTTPConnection("127.0.0.1", server.server_address[1])
@@ -936,3 +993,29 @@ def test_cached_archetype_guess_matches_the_uncached_one(tmp_path):
             "losses": 0,
         }
     live_api.reset_poll_connections()
+
+
+def test_opponent_zone_counts_are_live_even_without_own_list(monkeypatch):
+    from mtga_tracker.overlay_zones import observe_zones
+
+    tracker = make_tracker()
+    g = tracker.game_state
+    g.in_match = True
+    g.player_seat_id, g.opponent_seat_id = 2, 1
+    g.observed_starting_deck_total_by_seat[1] = 61
+    monkeypatch.setattr(tracker, "_live_card_cost", lambda name: ("{2}", 2))
+    tracker._observe_library_sizes(
+        {"zones": [{"type": "ZoneType_Library", "ownerSeatId": 1, "objectInstanceIds": [1, 2]}]}
+    )
+    grave = {"type": "ZoneType_Graveyard", "ownerSeatId": 1, "objectInstanceIds": [5, 6]}
+    hand = {"type": "ZoneType_Hand", "ownerSeatId": 1, "objectInstanceIds": [7]}
+    observe_zones(tracker, [grave, hand], {5: {"grpId": 900}, 6: {"grpId": 901}})
+    assert _overlay(tracker)["opponent_zones"] == {
+        "library": 2, "size": 61, "hand": 1, "graveyard": 2, "graveyard_mv": 4
+    }
+    observe_zones(tracker, [grave], {})
+    assert _overlay(tracker)["opponent_zones"]["graveyard_mv"] is None
+    observe_zones(tracker, [dict(grave, objectInstanceIds=[])], {})
+    assert _overlay(tracker)["opponent_zones"]["graveyard_mv"] == 0
+    tracker._note_summarized_message()
+    assert "opponent_zones" not in _overlay(tracker)

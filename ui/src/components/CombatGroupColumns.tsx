@@ -44,12 +44,7 @@ export function withScryShare(
   );
 }
 
-/**
- * Renders Combat & Resources groups in EXPLICIT columns so the game page and
- * deck page lay out identically. CSS multi-column masonry balances by content
- * height, which broke groups into different columns on each page; a fixed
- * column assignment keeps "the same box in the same place" everywhere.
- */
+/** The deck page keeps each group in a fixed column. */
 export function CombatGroupColumns({ columns }: { columns: CombatGroupTable[][] }) {
   return (
     <div className="combat-columns">
@@ -88,11 +83,7 @@ export function CombatGroupColumns({ columns }: { columns: CombatGroupTable[][] 
   );
 }
 
-/**
- * The one canonical column layout for Combat & Resources, shared by the game
- * and deck pages. Titles missing from `groups` are skipped, so both pages can
- * feed the same buckets even if a category is absent.
- */
+/** Skip categories missing from the deck profile. */
 // eslint-disable-next-line react-refresh/only-export-components
 export function bucketCombatGroups(groups: CombatGroupTable[]): CombatGroupTable[][] {
   const buckets = [

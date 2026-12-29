@@ -12,6 +12,7 @@ export function ReplayLink({
   gameId,
   availability,
   returnHash,
+  turn,
   variant,
   className,
   label: accessibleLabel,
@@ -20,6 +21,8 @@ export function ReplayLink({
   gameId: string;
   availability?: ReplayAvailability | null;
   returnHash?: string | null;
+  /** Start at the first event of this turn. */
+  turn?: number;
   variant: 'button' | 'icon';
   className?: string;
   /** Accessible name for the icon variant (defaults to "Watch replay"). */
@@ -37,7 +40,7 @@ export function ReplayLink({
   ]
     .filter(Boolean)
     .join(' ');
-  const label = 'Watch replay';
+  const label = turn == null ? 'Watch replay' : `Replay turn ${turn}`;
   const iconLabel = accessibleLabel ?? label;
   const content = (
     <>
@@ -63,7 +66,7 @@ export function ReplayLink({
     <a
       aria-label={variant === 'icon' ? iconLabel : undefined}
       className={classes}
-      href={replayRouteHash(gameId, { returnHash: returnHash ?? undefined })}
+      href={replayRouteHash(gameId, { turn, returnHash: returnHash ?? undefined })}
       rel={newTab ? 'noreferrer' : undefined}
       target={newTab ? '_blank' : undefined}
       title={state === 'recorded' ? label : RECONSTRUCTED_TITLE}

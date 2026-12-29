@@ -16,11 +16,13 @@ const free = { top: false, bottom: false, left: false, right: false };
 const closed: BarInfo = { visible: true, trayAbove: false, attached: free, deckOpen: false, opponentOpen: false };
 const game = () => ({ ...opponentPayload(), today: todayRecord(), draw_quality: drawQuality() });
 
+const detailed = (): Settings => ({ ...defaultSettings(), barOrder: ['deck', 'opponent', 'turn', 'land', 'library', 'today'] });
+
 function barProps(overrides: Partial<Parameters<typeof Bar>[0]> = {}) {
   return {
     payload: game(),
     offline: false,
-    settings: defaultSettings(),
+    settings: detailed(),
     info: closed,
     landsInPlay: 4,
     pulse: false,
@@ -39,9 +41,16 @@ function barProps(overrides: Partial<Parameters<typeof Bar>[0]> = {}) {
 const itemsOf = (container: Element, row = '.bar') => Array.from(container.querySelectorAll<HTMLElement>(`${row} [data-item]`)).map((el) => el.dataset.item);
 
 describe('Bar', () => {
-  it('shows both panel buttons, the land odds, the library and today by default', () => {
+  it.each(['bar', 'minimal'] as const)('starts %s with only the buttons, turn and land odds', (minimized) => {
+    const settings = { ...defaultSettings(), minimized };
+    const { container } = render(<Bar {...barProps({ settings })} />);
+    expect(itemsOf(container)).toEqual(['deck', 'opponent', 'turn', 'land']);
+  });
+
+
+  it('shows both panel buttons, turn, the land odds, the library and today when configured', () => {
     const { container } = render(<Bar {...barProps()} />);
-    expect(itemsOf(container)).toEqual(['deck', 'opponent', 'land', 'library', 'today']);
+    expect(itemsOf(container)).toEqual(['deck', 'opponent', 'turn', 'land', 'library', 'today']);
     expect(container.querySelector('[data-item="land"] .v')?.textContent).toBe('27%');
     expect(container.querySelector('[data-item="library"] .v')?.textContent).toBe('41/60');
     expect(container.querySelector('[data-item="today"] .v')?.textContent).toBe('6–2');
@@ -51,13 +60,13 @@ describe('Bar', () => {
   });
 
   it('follows the saved order and draws only the pills listed', () => {
-    const settings = { ...defaultSettings(), barOrder: ['turn', 'opponent', 'flood', 'deck', 'versus', 'seen', 'rank'] };
+    const settings = { ...defaultSettings(), barOrder: ['turn', 'opponent', 'flood', 'deck', 'oppLands', 'rank'] };
     const { container } = render(<Bar {...barProps({ settings })} />);
-    expect(itemsOf(container)).toEqual(['turn', 'opponent', 'flood', 'deck', 'versus', 'seen', 'rank']);
+    expect(itemsOf(container)).toEqual(['turn', 'opponent', 'flood', 'deck', 'oppLands', 'rank']);
     expect(container.querySelector('[data-item="turn"] .v')?.textContent).toBe('5');
     expect(container.querySelector('[data-item="flood"] .v')?.textContent).toBe('Flooding');
-    expect(container.querySelector('[data-item="versus"] .v')?.textContent).toBe('3–1');
-    expect(container.querySelector('[data-item="seen"] .v')?.textContent).toBe('4');
+    expect(container.querySelector('[data-item="oppLands"] .v')?.textContent).toBe(String(opponentBlock().lands));
+    expect(container.querySelector('[data-item="seen"]')).toBeNull();
     expect(container.querySelector('[data-item="rank"] .v')?.textContent).toBe('Diamond 23/6');
   });
 
@@ -98,7 +107,7 @@ describe('Bar', () => {
     expect(button.querySelector('.bar-name')?.textContent).toBe('Rakdos Midrange');
     expect(button.getAttribute('title')).toMatch(/^Rakdos Midrange \(likely/);
     expect(button.disabled).toBe(false);
-    // A card new this game: the button pulses, as the opponent rail's Seen cell does.
+    // A card new this game: the button pulses, as the opponent rail's label does.
     expect(button.classList.contains('pulse')).toBe(true);
   });
 
@@ -113,10 +122,10 @@ describe('Bar', () => {
 
   it('has no button for a panel that is turned off in the tracker', () => {
     const deckOnly = render(<Bar {...barProps({ settings: { ...defaultSettings(), opponentPanel: false } })} />);
-    expect(itemsOf(deckOnly.container)).toEqual(['deck', 'land', 'library', 'today']);
+    expect(itemsOf(deckOnly.container)).toEqual(['deck', 'turn', 'land']);
     cleanup();
     const opponentOnly = render(<Bar {...barProps({ settings: { ...defaultSettings(), deckPanel: false } })} />);
-    expect(itemsOf(opponentOnly.container)).toEqual(['opponent', 'land', 'library', 'today']);
+    expect(itemsOf(opponentOnly.container)).toEqual(['opponent', 'turn', 'land']);
   });
 
   it('says the tracker is not running on the logo, and hides game controls', () => {
@@ -150,11 +159,11 @@ describe('Bar: Customize', () => {
 
   it('gives every shown item a grip and lists the hidden pills in a second row', () => {
     const { container } = render(<Bar {...customizing()} />);
-    expect(itemsOf(container)).toEqual(['deck', 'opponent', 'land', 'library', 'today']);
-    expect(container.querySelectorAll('.bar .bar-edit .grip').length).toBe(5);
+    expect(itemsOf(container)).toEqual(['deck', 'opponent', 'turn', 'land', 'library', 'today']);
+    expect(container.querySelectorAll('.bar .bar-edit .grip').length).toBe(6);
     const tray = container.querySelector('.bar-tray') as HTMLElement;
     expect(within(tray).getByText('Hidden')).toBeTruthy();
-    expect(itemsOf(container, '.bar-tray')).toEqual(['turn', 'flood', 'versus', 'seen', 'rank']);
+    expect(itemsOf(container, '.bar-tray')).toEqual(['flood', 'oppLands', 'rank']);
     // The gear is the way in; in Customize the row's own buttons take its place.
     expect(screen.queryByRole('button', { name: 'Customize the bar' })).toBeNull();
     // The buttons do not toggle a panel while they are being arranged.
@@ -163,7 +172,7 @@ describe('Bar: Customize', () => {
 
   it('draws every pill while customizing, with a dash where it has nothing to show', () => {
     const { container } = render(<Bar {...customizing({ payload: idlePayload() })} />);
-    expect(itemsOf(container)).toEqual(['deck', 'opponent', 'land', 'library', 'today']);
+    expect(itemsOf(container)).toEqual(['deck', 'opponent', 'turn', 'land', 'library', 'today']);
     expect(container.querySelector('.bar [data-item="land"] .v')?.textContent).toBe('—');
     expect(container.querySelector('.bar-tray [data-item="rank"] .v')?.textContent).toBe('—');
   });
@@ -180,9 +189,9 @@ describe('Bar: Customize', () => {
     const onOrder = vi.fn();
     const { container } = render(<Bar {...customizing({ onOrder })} />);
     tap(container.querySelector('.bar [data-item="library"]') as HTMLElement);
-    expect(onOrder).toHaveBeenLastCalledWith(['deck', 'opponent', 'land', 'today']);
-    tap(container.querySelector('.bar-tray [data-item="turn"]') as HTMLElement);
-    expect(onOrder).toHaveBeenLastCalledWith(['deck', 'opponent', 'land', 'library', 'today', 'turn']);
+    expect(onOrder).toHaveBeenLastCalledWith(['deck', 'opponent', 'turn', 'land', 'today']);
+    tap(container.querySelector('.bar-tray [data-item="rank"]') as HTMLElement);
+    expect(onOrder).toHaveBeenLastCalledWith(['deck', 'opponent', 'turn', 'land', 'library', 'today', 'rank']);
   });
 
   it('never hides a panel button', () => {
@@ -198,13 +207,13 @@ describe('Bar: Customize', () => {
     const { container } = render(<Bar {...customizing({ onOrder })} />);
     const land = container.querySelector('.bar [data-item="land"]') as HTMLElement;
     fireEvent.keyDown(land, { key: 'ArrowRight' });
-    expect(onOrder).toHaveBeenLastCalledWith(['deck', 'opponent', 'library', 'land', 'today']);
+    expect(onOrder).toHaveBeenLastCalledWith(['deck', 'opponent', 'turn', 'library', 'land', 'today']);
     fireEvent.keyDown(land, { key: 'ArrowLeft' });
-    expect(onOrder).toHaveBeenLastCalledWith(['deck', 'land', 'opponent', 'library', 'today']);
+    expect(onOrder).toHaveBeenLastCalledWith(['deck', 'opponent', 'land', 'turn', 'library', 'today']);
     fireEvent.keyDown(land, { key: 'Enter' });
-    expect(onOrder).toHaveBeenLastCalledWith(['deck', 'opponent', 'library', 'today']);
-    fireEvent.keyDown(container.querySelector('.bar-tray [data-item="seen"]') as HTMLElement, { key: ' ' });
-    expect(onOrder).toHaveBeenLastCalledWith(['deck', 'opponent', 'land', 'library', 'today', 'seen']);
+    expect(onOrder).toHaveBeenLastCalledWith(['deck', 'opponent', 'turn', 'library', 'today']);
+    fireEvent.keyDown(container.querySelector('.bar-tray [data-item="flood"]') as HTMLElement, { key: ' ' });
+    expect(onOrder).toHaveBeenLastCalledWith(['deck', 'opponent', 'turn', 'land', 'library', 'today', 'flood']);
   });
 
   it('reorders by dragging: the item follows the pointer among the others', () => {
@@ -216,19 +225,19 @@ describe('Bar: Customize', () => {
     };
     place(container.querySelector('.bar') as HTMLElement, 0, 0, 400, 38);
     place(container.querySelector('.bar-tray') as HTMLElement, 0, 42, 400, 38);
-    const order = ['deck', 'opponent', 'land', 'library', 'today'];
+    const order = ['deck', 'opponent', 'turn', 'land', 'library', 'today'];
     const layout = () => order.forEach((id, index) => { const el = container.querySelector(`.bar [data-item="${id}"]`); if (el) place(el, 30 + index * 70, 4, 60, 30); });
     layout();
     const today = container.querySelector('.bar [data-item="today"]') as HTMLElement;
     fireEvent.pointerDown(today, { button: 0, pointerId: 1, clientX: 340, clientY: 19 });
     // Dragged left to between Deck (centre 60) and Opponent (centre 130).
     fireEvent.pointerMove(today, { pointerId: 1, clientX: 100, clientY: 19 });
-    expect(itemsOf(container)).toEqual(['deck', 'today', 'opponent', 'land', 'library']);
+    expect(itemsOf(container)).toEqual(['deck', 'today', 'opponent', 'turn', 'land', 'library']);
     expect(container.querySelector('.bar [data-item="today"]')?.classList.contains('dragging')).toBe(true);
     // Nothing is saved until it is dropped.
     expect(onOrder).not.toHaveBeenCalled();
     fireEvent.pointerUp(container.querySelector('.bar [data-item="today"]') as HTMLElement, { pointerId: 1, clientX: 100, clientY: 19 });
-    expect(onOrder).toHaveBeenCalledWith(['deck', 'today', 'opponent', 'land', 'library']);
+    expect(onOrder).toHaveBeenCalledWith(['deck', 'today', 'opponent', 'turn', 'land', 'library']);
   });
 
   it('hides a pill dragged onto the Hidden row', () => {
@@ -244,7 +253,7 @@ describe('Bar: Customize', () => {
     fireEvent.pointerMove(land, { pointerId: 1, clientX: 200, clientY: 60 });
     expect(itemsOf(container, '.bar-tray')).toContain('land');
     fireEvent.pointerUp(container.querySelector('[data-item="land"]') as HTMLElement, { pointerId: 1, clientX: 200, clientY: 60 });
-    expect(onOrder).toHaveBeenCalledWith(['deck', 'opponent', 'library', 'today']);
+    expect(onOrder).toHaveBeenCalledWith(['deck', 'opponent', 'turn', 'library', 'today']);
   });
 
   it('closes with Done or Esc, and opens the overlay settings from its row', () => {
@@ -259,7 +268,7 @@ describe('Bar: Customize', () => {
   });
 
   it('says so when nothing is hidden', () => {
-    const settings = { ...defaultSettings(), barOrder: ['deck', 'opponent', 'land', 'library', 'today', 'turn', 'flood', 'versus', 'seen', 'rank'] };
+    const settings = { ...defaultSettings(), barOrder: ['deck', 'opponent', 'land', 'library', 'today', 'turn', 'flood', 'oppLands', 'rank'] };
     const { container } = render(<Bar {...customizing({ settings })} />);
     expect(itemsOf(container, '.bar-tray')).toEqual([]);
     expect(container.querySelector('.bar-tray')?.textContent).toContain('Nothing hidden');
@@ -312,15 +321,16 @@ describe('the bar on a screen edge', () => {
 });
 
 describe('the minimal bar', () => {
-  const minimal = (overrides: Partial<Settings> = {}) => ({ ...defaultSettings(), minimized: 'minimal' as const, ...overrides });
+  const minimal = (overrides: Partial<Settings> = {}) => ({ ...detailed(), minimized: 'minimal' as const, ...overrides });
 
-  it('is the same bar as one plain line: a word and a figure for each pill', () => {
+  it('is the same bar as one plain line: icons for the land odds and library', () => {
     const { container } = render(<Bar {...barProps({ settings: minimal() })} />);
     expect(container.querySelector('.bar-shell')?.classList.contains('minimal')).toBe(true);
-    expect(itemsOf(container)).toEqual(['deck', 'opponent', 'land', 'library', 'today']);
-    expect(container.querySelector('[data-item="land"]')?.textContent).toBe('Land27%');
-    expect(container.querySelector('[data-item="library"]')?.textContent).toBe('Lib41/60');
-    expect(container.querySelector('[data-item="today"]')?.textContent).toBe('Today6–2');
+    expect(itemsOf(container)).toEqual(['deck', 'opponent', 'turn', 'land', 'library', 'today']);
+    expect(container.querySelectorAll('.stat-icon')).toHaveLength(4);
+    expect(container.querySelector('[data-item="land"]')?.textContent).toBe('27%');
+    expect(container.querySelector('[data-item="library"]')?.textContent).toBe('41/60');
+    expect(container.querySelector('[data-item="today"]')?.textContent).toBe('6–2');
     // The ordinary bar keeps its own labels.
     cleanup();
     const bar = render(<Bar {...barProps()} />);
@@ -329,22 +339,21 @@ describe('the minimal bar', () => {
   });
 
   it('words every other pill tersely too, and leaves a figure that explains itself bare', () => {
-    const settings = minimal({ barOrder: ['deck', 'opponent', 'turn', 'flood', 'versus', 'seen', 'rank'] });
+    const settings = minimal({ barOrder: ['deck', 'opponent', 'turn', 'flood', 'oppLands', 'rank'] });
     const { container } = render(<Bar {...barProps({ settings })} />);
-    expect(container.querySelector('[data-item="turn"]')?.textContent).toBe('Turn5');
-    expect(container.querySelector('[data-item="flood"]')?.textContent).toBe('DrawsFlooding');
-    expect(container.querySelector('[data-item="versus"]')?.textContent).toBe('Vs3–1');
-    expect(container.querySelector('[data-item="seen"]')?.textContent).toBe('Seen4');
+    expect(container.querySelector('[data-item="turn"]')?.textContent).toBe('5');
+    expect(container.querySelector('[data-item="flood"]')?.textContent).toBe('Flooding');
+    expect(container.querySelector('[data-item="oppLands"]')?.textContent).toBe(String(opponentBlock().lands));
     expect(container.querySelector('[data-item="rank"] .k')).toBeNull();
     expect(container.querySelector('[data-item="rank"]')?.textContent).toBe('Diamond 23/6');
   });
 
-  it('writes the opponent\'s colours as letters: no coloured pips', () => {
+  it('keeps the opponent name without repeating the colors', () => {
     const { container } = render(<Bar {...barProps({ settings: minimal(), pulse: true })} />);
     const button = container.querySelector('[data-item="opponent"]') as HTMLButtonElement;
     expect(button.querySelector('.bar-pips')).toBeNull();
     expect(button.querySelector('img')).toBeNull();
-    expect(button.querySelector('.bar-letters')?.textContent).toBe('BR');
+    expect(button.querySelector('.bar-letters')).toBeNull();
     expect(button.querySelector('.bar-name')?.textContent).toBe('Rakdos Midrange');
     expect(button.classList.contains('pulse')).toBe(true);
   });
@@ -364,7 +373,7 @@ describe('the minimal bar', () => {
     cleanup();
     const editing = render(<Bar {...barProps({ settings: minimal(), customizing: true })} />);
     expect(editing.container.querySelector('.bar-shell.minimal.customizing')).toBeTruthy();
-    expect(itemsOf(editing.container, '.bar-tray')).toEqual(['turn', 'flood', 'versus', 'seen', 'rank']);
+    expect(itemsOf(editing.container, '.bar-tray')).toEqual(['flood', 'oppLands', 'rank']);
     expect(container).toBeTruthy();
   });
 
@@ -393,6 +402,7 @@ function fakeShell(settings: Settings, bar: BarInfo = closed) {
     async invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
       calls.push([command, args]);
       if (command === 'get_settings') return settings as T;
+      if (command === 'update_settings') return args?.settings as T;
       if (command === 'get_bar' || command === 'set_bar_size') return bar as T;
       if (command === 'set_bar_order') return { ...settings, barOrder: args?.order } as T;
       if (command === 'get_layout') return { layout: 'rail', pinned: true, panelOpen: false, visible: true, dock: 'left' } as T;
@@ -429,6 +439,18 @@ describe('BarApp', () => {
     expect(pageView()).toBe('bar');
   });
 
+  it.each(['bar', 'minimal'] as const)('passes the %s logo grab point to the shell', async (minimized) => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
+    const shell = fakeShell({ ...defaultSettings(), minimized });
+    const { container } = render(<BarApp />);
+    await vi.waitFor(() => expect(container.querySelector('.logo')).toBeTruthy());
+    const logo = container.querySelector('.logo')!;
+    fireEvent.mouseDown(logo, { button: 2 });
+    fireEvent.mouseDown(logo, { button: 0, clientX: 21, clientY: 75 });
+    await vi.waitFor(() => expect(shell.named('start_bar_drag')).toEqual([{ x: 21, y: 75 }]));
+    expect(shell.named('startDragging')).toEqual([]);
+  });
+
   it('draws the body the deck page shares, and the panels the shell says are open', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
     const shell = fakeShell({ ...defaultSettings(), minimized: 'bar' });
@@ -456,10 +478,10 @@ describe('BarApp', () => {
     shell.send('overlay-payload', game());
     fireEvent.click(screen.getByRole('button', { name: 'Customize the bar' }));
     await vi.waitFor(() => expect(container.querySelector('.bar-tray')).toBeTruthy());
-    const turn = container.querySelector('.bar-tray [data-item="turn"]') as HTMLElement;
-    fireEvent.keyDown(turn, { key: 'Enter' });
-    await vi.waitFor(() => expect(shell.named('set_bar_order')).toEqual([{ order: ['deck', 'opponent', 'land', 'library', 'today', 'turn'] }]));
-    await vi.waitFor(() => expect(itemsOf(container)).toEqual(['deck', 'opponent', 'land', 'library', 'today', 'turn']));
+    const rank = container.querySelector('.bar-tray [data-item="rank"]') as HTMLElement;
+    fireEvent.keyDown(rank, { key: 'Enter' });
+    await vi.waitFor(() => expect(shell.named('set_bar_order')).toEqual([{ order: ['deck', 'opponent', 'turn', 'land', 'rank'] }]));
+    await vi.waitFor(() => expect(itemsOf(container)).toEqual(['deck', 'opponent', 'turn', 'land', 'rank']));
     fireEvent.click(screen.getByRole('button', { name: 'Overlay settings' }));
     await vi.waitFor(() => expect(shell.named('open_settings').length).toBe(1));
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
@@ -557,6 +579,24 @@ describe('bar style in the other windows', () => {
     await vi.waitFor(() => expect(container.querySelector('.rail')).toBeTruthy());
   });
 
+  it('edits the sample rail live and keeps the change after closing preview', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(idlePayload())));
+    const shell = fakeShell(defaultSettings());
+    const { container } = render(<App />);
+    await vi.waitFor(() => expect(shell.hears('overlay-open-settings')).toBe(true));
+    const layout = { layout: 'rail', pinned: true, visible: true, dock: 'left', panelOpen: false };
+    shell.send('overlay-layout', { ...layout, preview: true });
+    shell.send('overlay-open-settings', undefined);
+    await vi.waitFor(() => expect(container.querySelector('.fly')).toBeTruthy());
+    fireEvent.click(container.querySelector('.rail-editor summary')!);
+    fireEvent.click(container.querySelector('[data-stat="today"]')!);
+    await vi.waitFor(() => expect(container.querySelector('.rail')?.textContent).toContain('6–2'));
+    expect(shell.named('update_settings')[0]?.settings).toMatchObject({ railOrder: ['turn', 'land', 'library', 'today'] });
+    shell.send('overlay-layout', { ...layout, preview: false });
+    await vi.waitFor(() => expect(container.querySelector('.fly')).toBeNull());
+    expect(container.querySelector('.rail')?.textContent).toContain('Today');
+  });
+
   it('ends preview on a real game even with only the deck rail enabled', async () => {
     let live = false;
     const fetchGame = vi.fn(async () => Response.json(live ? inGamePayload() : idlePayload()));
@@ -628,10 +668,13 @@ describe('bar style in the other windows', () => {
     await vi.waitFor(() => expect(shell.hears('overlay-payload')).toBe(true));
     shell.send('overlay-payload', idlePayload());
     shell.send('overlay-bar', { ...closed, preview: true });
-    await vi.waitFor(() => expect(itemsOf(container)).toContain('library'));
+    await vi.waitFor(() => expect(itemsOf(container)).toContain('land'));
     expect(container.textContent).toContain('Rakdos Midrange');
+    fireEvent.click(screen.getByRole('button', { name: 'Customize the bar' }));
+    await vi.waitFor(() => expect(container.querySelector('.bar-tray')).toBeTruthy());
     shell.send('overlay-bar', { ...closed, preview: false });
-    await vi.waitFor(() => expect(itemsOf(container)).toEqual([]));
+    await vi.waitFor(() => expect(container.querySelector('.bar-tray')).toBeNull());
+    expect(itemsOf(container)).toEqual([]);
   });
 
   it('reuses the bar after Rail without reopening Customize', async () => {
@@ -668,7 +711,7 @@ describe('bar style in the other windows', () => {
     const restored = restoredDefaults({ ...defaultSettings(), minimized: 'bar', barOrder: ['deck', 'opponent', 'rank'], panelStyle: 'tracker' });
     expect(restored.minimized).toBe('bar');
     // The bar's own arrangement and the list's look are preferences: back to their defaults.
-    expect(restored.barOrder).toEqual(['deck', 'opponent', 'land', 'library', 'today']);
+    expect(restored.barOrder).toEqual(['deck', 'opponent', 'turn', 'land']);
     expect(restored.panelStyle).toBe('full');
   });
 });

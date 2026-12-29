@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { AiLossesReply, AiLossesReview } from '../api';
 import { ColorPips } from '../components/ColorPips';
 import { DeckModal } from '../components/DeckModal';
@@ -160,11 +160,13 @@ function LandChart({ cards }: { cards: LossCard[] }) {
 }
 
 function Answer({
+  deckPage,
   review,
   reply,
   cards,
   returnHash,
 }: {
+  deckPage: boolean;
   review: AiLossesReview;
   reply: AiLossesReply;
   cards: LossCard[];
@@ -174,44 +176,78 @@ function Answer({
   const [lit, setLit] = useState<number | null>(() => firstLitPattern(reply));
   const litLetters = lit === null ? null : (games[lit] ?? null);
   const metrics = review.scope?.metrics;
-  return (
-    <>
-      <div className="lr-strip" style={{ ['--lr-cols' as string]: Math.min(10, Math.max(1, cards.length)) }}>
-        {cards.map((card) => (
-          <LossChip key={card.letter} card={card} returnHash={returnHash} tone={cardTone(litLetters, card.letter)} />
+  const strip = (
+    <div className="lr-strip" style={{ ['--lr-cols' as string]: Math.min(10, Math.max(1, cards.length)) }}>
+      {cards.map((card) => (
+        <LossChip key={card.letter} card={card} returnHash={returnHash} tone={cardTone(litLetters, card.letter)} />
+      ))}
+    </div>
+  );
+  const comparisons = metrics && (
+    <div>
+      <h4 className="lr-comparison-title">Compared with recent wins</h4>
+      <div className="lr-comparison">
+        {Object.entries(metrics).map(([key, m]) => (
+          <span key={key}>
+            <b>{m.label}</b>
+            {m.loss.join('/')} losses · {m.win[1] ? m.win.join('/') + ' wins' : 'No win data'}
+          </span>
         ))}
       </div>
+      <p className="so-fine">
+        Counts use games with recorded evidence for each measure.{' '}
+        {review.scope?.excluded?.length
+          ? 'Quick or incomplete losses excluded from patterns: ' + review.scope.excluded.join(', ')
+          : ''}
+      </p>
+    </div>
+  );
+  const steps = reply.next_steps.length ? (
+    <>
+      <span className="so-label">{deckPage ? 'What to try next' : 'Next steps'}</span>
+      <ol className="so-takeaways">
+        {reply.next_steps.map((step, index) => (
+          <li key={index}>
+            <span>{step}</span>
+          </li>
+        ))}
+      </ol>
+    </>
+  ) : null;
+  const evidence = (
+    <>
+      <div className="lr-luck">
+        <div className="lr-luck-text">
+          <span className="so-label lr-luck-label">Luck · draws and mana</span>
+          <p>{reply.luck_note ?? 'The review did not cover draws or mana.'}</p>
+          {!deckPage && steps}
+        </div>
+        <LandChart cards={cards} />
+      </div>
+      <p className="so-opinion-note lr-note">
+        {LIMITS}
+        {reply.dropped?.length ? ` Left out of this answer: ${reply.dropped.join('; ')}.` : ''}
+      </p>
+    </>
+  );
+  return (
+    <>
+      {!deckPage && strip}
       <div className="so-verdict lr-verdict">
-        <div className="so-kicker">The short version</div>
+        <div className="so-kicker">{deckPage ? 'Key findings' : 'The short version'}</div>
         <p className="so-verdict-text">{reply.summary || 'The model gave no short version.'}</p>
         <div className="so-verdict-meta">
           <span>
             {cards.length} losses · {reply.patterns.length} patterns
           </span>
-          <span>
-            An opinion from {review.model} ({review.provider_label}), from game summaries, not full logs
-          </span>
+          {!deckPage && (
+            <span>
+              An opinion from {review.model} ({review.provider_label}), from game summaries, not full logs
+            </span>
+          )}
         </div>
       </div>
-      {metrics && (
-        <div>
-          <h4 className="lr-comparison-title">Compared with recent wins</h4>
-          <div className="lr-comparison">
-            {Object.entries(metrics).map(([key, m]) => (
-              <span key={key}>
-                <b>{m.label}</b>
-                {m.loss.join('/')} losses · {m.win[1] ? m.win.join('/') + ' wins' : 'No win data'}
-              </span>
-            ))}
-          </div>
-          <p className="so-fine">
-            Counts use games with recorded evidence for each measure.{' '}
-            {review.scope?.excluded?.length
-              ? 'Quick or incomplete losses excluded from patterns: ' + review.scope.excluded.join(', ')
-              : ''}
-          </p>
-        </div>
-      )}
+      {!deckPage && comparisons}
       {reply.patterns.length ? (
         <div className="lr-patterns">
           {reply.patterns.map((pattern, index) => (
@@ -263,34 +299,29 @@ function Answer({
           ))}
         </div>
       ) : null}
-      <div className="lr-luck">
-        <div className="lr-luck-text">
-          <span className="so-label lr-luck-label">Luck · draws and mana</span>
-          <p>{reply.luck_note ?? 'The model said nothing about draws and mana.'}</p>
-          {reply.next_steps.length ? (
-            <>
-              <span className="so-label">Next steps</span>
-              <ol className="so-takeaways">
-                {reply.next_steps.map((step, index) => (
-                  <li key={index}>
-                    <span>{step}</span>
-                  </li>
-                ))}
-              </ol>
-            </>
-          ) : null}
-        </div>
-        <LandChart cards={cards} />
-      </div>
-      <p className="so-opinion-note lr-note">
-        {LIMITS}
-        {reply.dropped?.length ? ` Left out of this answer: ${reply.dropped.join('; ')}.` : ''}
-      </p>
+      {deckPage ? (
+        <>
+          {steps && <div className="lr-next">{steps}</div>}
+          <details className="lr-details">
+            <summary>Games reviewed ({cards.length})</summary>
+            {strip}
+          </details>
+          <details className="lr-details">
+            <summary>Draws, comparisons and review limits</summary>
+            {comparisons}
+            {evidence}
+          </details>
+        </>
+      ) : (
+        evidence
+      )}
     </>
   );
 }
 
 function Controls({
+  children,
+  deckPage,
   ai,
   n,
   onN,
@@ -299,6 +330,8 @@ function Controls({
   onChoice,
   saved,
 }: {
+  children?: ReactNode;
+  deckPage: boolean;
   ai: LossesReview;
   n: LossCount;
   onN: (value: LossCount) => void;
@@ -308,6 +341,8 @@ function Controls({
   saved: boolean;
 }) {
   if (ai.job) return null;
+  const ask = deckPage ? 'Analyze losses' : '✦ Ask the AI Coach';
+  const repeat = deckPage ? 'Analyze again' : 'Look again';
   const blocked =
     !ai.estimate || !ai.estimate.provider_ready || !ai.estimate.fits || Boolean(ai.estimate.spending_pause);
   return (
@@ -326,7 +361,7 @@ function Controls({
         <label className="lr-select">
           <span className="so-visually-hidden">Against</span>
           <select value={choice} onChange={(event) => onChoice(event.target.value)}>
-            <option value="">Every opponent</option>
+            <option value="">{deckPage ? 'All opponents' : 'Every opponent'}</option>
             {options.map((option) => (
               <option key={`${option.kind}:${option.value}`} value={`${option.kind}:${option.value}`}>
                 {option.value}
@@ -335,6 +370,7 @@ function Controls({
           </select>
         </label>
       ) : null}
+      {children}
       {ai.providerReady ? (
         <button
           className={saved ? 'so-button so-button-ai so-button-small' : 'so-button so-button-ai'}
@@ -342,14 +378,14 @@ function Controls({
           type="button"
           onClick={ai.start}
         >
-          {ai.starting ? 'Starting…' : ai.failure ? 'Try again' : saved ? 'Look again' : '✦ Ask the AI Coach'}
+          {ai.starting ? 'Starting…' : ai.failure ? 'Try again' : saved ? repeat : ask}
         </button>
       ) : null}
     </div>
   );
 }
 
-function CostText({ ai, saved }: { ai: LossesReview; saved: boolean }) {
+function CostText({ ai, saved, deckPage }: { ai: LossesReview; saved: boolean; deckPage: boolean }) {
   if (!ai.providerReady) {
     return (
       <>
@@ -370,6 +406,31 @@ function CostText({ ai, saved }: { ai: LossesReview; saved: boolean }) {
     );
   if (!ai.estimate) return <span aria-busy="true">Working out the size and cost…</span>;
   if (ai.estimate.spending_pause) return <SpendingPause message={ai.estimate.spending_pause} />;
+  if (deckPage && ai.estimate.fits && ai.estimate.provider_ready) {
+    const estimate = ai.estimate;
+    const { money, detail } = lossesCostText(estimate);
+    const count = estimate.losses?.losses_sent;
+    const provider = estimate.provider_label ?? 'Your AI provider';
+    return (
+      <>
+        <b>{money}</b>{' '}
+        {estimate.local || !estimate.cost.priced ? (
+          detail
+        ) : (
+          <>
+            {provider}
+            {estimate.model && ` (${estimate.model})`} receives{' '}
+            {count === 1 ? 'one loss summary' : `${count ?? ''} loss summaries`} and win statistics
+            {estimate.input_tokens ? ` (about ${estimate.input_tokens.toLocaleString()} tokens)` : ''}. Billed to your
+            key.
+          </>
+        )}{' '}
+        <button className="so-link" type="button" onClick={ai.showSent}>
+          Preview data
+        </button>
+      </>
+    );
+  }
   if (saved && ai.estimate.fits) {
     return (
       <>
@@ -433,6 +494,7 @@ export function LossesReviewSection({
   const [picked, setPicked] = useState<LossCount | null>(null);
   const pickedOpponent = opponentOptions?.find((option) => `${option.kind}:${option.value}` === choice) ?? null;
   const chosen = pickedOpponent ? choice : '';
+  const deckPage = id === 'deck-losses-review';
   const fixed = group ?? opponentDeck ?? null;
   const target = useMemo<LossesTarget>(() => {
     if (group) return { deck, group };
@@ -482,21 +544,42 @@ export function LossesReviewSection({
       ) : null}
     </>
   );
+  const reviewOptions = (
+    <>
+      <label className="lr-select">
+        {deckPage ? 'Review period' : 'Next review'}{' '}
+        <select value={scope} onChange={(e) => setScope(e.target.value)}>
+          <option value="all">All history</option>
+          <option value="latest">Latest registered main deck</option>
+          {Object.values(page).some(Boolean) && <option value="page">Page dates and format</option>}
+        </select>
+      </label>
+      <label>
+        <input type="checkbox" checked={notes} onChange={(e) => setNotes(e.target.checked)} /> Include notes and reasons
+      </label>
+    </>
+  );
+  const controls = (
+    <Controls
+      deckPage={deckPage}
+      ai={ai}
+      choice={chosen}
+      n={n}
+      options={fixed ? undefined : opponentOptions}
+      saved={Boolean(shown)}
+      onChoice={setChoice}
+      onN={setPicked}
+    >
+      {deckPage && reviewOptions}
+    </Controls>
+  );
   const headingAction =
     running && ai.job ? (
       <span className="so-clock" aria-label="Waiting for">
         {formatClock(ai.job.elapsed)}
       </span>
-    ) : shown ? (
-      <Controls
-        ai={ai}
-        choice={chosen}
-        n={n}
-        options={fixed ? undefined : opponentOptions}
-        saved
-        onChoice={setChoice}
-        onN={setPicked}
-      />
+    ) : shown && !deckPage ? (
+      controls
     ) : undefined;
 
   const failure = ai.failure ? (
@@ -542,8 +625,8 @@ export function LossesReviewSection({
               ? savedFilter + ' · '
               : 'All history · '}
           {scopeText ? `${scopeText} ` : ''}
-          {reply && reply.patterns.length ? 'Point at a pattern to light up its games. ' : ''}
-          <CostText ai={ai} saved />
+          {!deckPage && reply && reply.patterns.length ? 'Point at a pattern to light up its games. ' : ''}
+          {(!deckPage || !ai.providerReady) && <CostText deckPage={deckPage} ai={ai} saved />}
         </p>
         {failure}
         {ai.notice ? (
@@ -553,7 +636,14 @@ export function LossesReviewSection({
         ) : null}
         {reply ? (
           // A new answer starts with its own first pattern lit.
-          <Answer key={shown.id} cards={cards} reply={reply} returnHash={returnHash} review={shown} />
+          <Answer
+            deckPage={deckPage}
+            key={shown.id}
+            cards={cards}
+            reply={reply}
+            returnHash={returnHash}
+            review={shown}
+          />
         ) : (
           <div className="so-plain">
             <p className="so-fine">
@@ -567,17 +657,21 @@ export function LossesReviewSection({
   } else {
     body = (
       <div className="so-ready lr-ready">
-        <p className="lr-intro">
-          Get an AI opinion on your last losses with {deck}
-          {opponent ? ` against ${opponent}` : ''}, read together: what keeps going wrong, what was in your hands and
-          what was luck. You have {ai.lossCount.toLocaleString()} {ai.lossCount === 1 ? 'loss' : 'losses'}
-          {opponent ? ' against it' : ' with it'}.
-          {ai.providerReady
-            ? ''
-            : ` It needs an AI provider: your own key (OpenAI, Anthropic, Google, xAI) or a model on this computer (Ollama, LM Studio).${
-                ai.providerMissing ? ` No ${ai.providerMissing} is set yet.` : ''
-              }`}
-        </p>
+        {deckPage ? (
+          !ai.providerReady && <p className="lr-intro">Connect an AI provider to review your recent losses.</p>
+        ) : (
+          <p className="lr-intro">
+            Get an AI opinion on your last losses with {deck}
+            {opponent ? ` against ${opponent}` : ''}, read together: what keeps going wrong, what was in your hands and
+            what was luck. You have {ai.lossCount.toLocaleString()} {ai.lossCount === 1 ? 'loss' : 'losses'}
+            {opponent ? ' against it' : ' with it'}.
+            {ai.providerReady
+              ? ''
+              : ` It needs an AI provider: your own key (OpenAI, Anthropic, Google, xAI) or a model on this computer (Ollama, LM Studio).${
+                  ai.providerMissing ? ` No ${ai.providerMissing} is set yet.` : ''
+                }`}
+          </p>
+        )}
         {failure}
         {ai.estimate && ai.estimate.fits && ai.estimate.cut_level > 0 && ai.estimate.cut_text ? (
           <div className="so-notice" role="note">
@@ -589,28 +683,20 @@ export function LossesReviewSection({
             {ai.estimate.cut_text.slice(1)}.
           </div>
         ) : null}
-        {ai.providerReady ? (
+        {!deckPage && ai.providerReady && (
           <>
             <p className="so-cost-line" role="status">
-              <CostText ai={ai} saved={false} />
+              <CostText deckPage={false} ai={ai} saved={false} />
             </p>
-            <Controls
-              ai={ai}
-              choice={chosen}
-              n={n}
-              options={fixed ? undefined : opponentOptions}
-              saved={false}
-              onChoice={setChoice}
-              onN={setPicked}
-            />
+            {controls}
           </>
-        ) : null}
+        )}
         {!ai.providerReady ? (
           <div className="so-row">
             <a className="so-button" href={SETTINGS_AI_HASH}>
               Set up in Settings → AI
             </a>
-            <span className="so-fine">Don&apos;t want AI? Turn it off there.</span>
+            {!deckPage && <span className="so-fine">Don&apos;t want AI? Turn it off there.</span>}
           </div>
         ) : null}
         {ai.notice ? (
@@ -623,29 +709,29 @@ export function LossesReviewSection({
   }
 
   return (
-    <Section badge={badge} headingAction={headingAction} id={id} title={lossesTitle(opponent)}>
+    <Section badge={badge} headingAction={headingAction} id={id} title={deckPage ? 'AI Coach' : lossesTitle(opponent)}>
       <div className="lr-wrap">
         {ai.providerReady && !running && (
-          <div className="coach-options">
-            <label className="lr-select">
-              Next review{' '}
-              <select value={scope} onChange={(e) => setScope(e.target.value)}>
-                <option value="all">All history</option>
-                <option value="latest">Latest registered main deck</option>
-                {Object.values(page).some(Boolean) && <option value="page">Page dates and format</option>}
-              </select>
-            </label>
-            <label>
-              <input type="checkbox" checked={notes} onChange={(e) => setNotes(e.target.checked)} /> Include notes and
-              reasons
-            </label>
-            {ai.estimate?.losses && (
-              <span>
-                {ai.estimate.losses.losses_sent} of {ai.estimate.losses.losses_total} losses · recent wins as aggregate
-                counts
-              </span>
+          <>
+            {deckPage && !shown && (
+              <p className="lr-intro">Find patterns in your recent losses and get suggestions for your next game.</p>
             )}
-          </div>
+            <div className="coach-options">
+              {deckPage && controls}
+              {!deckPage && reviewOptions}
+              {!deckPage && ai.estimate?.losses && (
+                <span>
+                  {ai.estimate.losses.losses_sent} of {ai.estimate.losses.losses_total} losses · recent wins as
+                  aggregate counts
+                </span>
+              )}
+            </div>
+            {deckPage && (
+              <p className="so-cost-line" role="status">
+                <CostText deckPage ai={ai} saved={Boolean(shown)} />
+              </p>
+            )}
+          </>
         )}
         {body}
       </div>

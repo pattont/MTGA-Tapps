@@ -1501,3 +1501,37 @@ def test_the_example_schedule_runs_the_job_daily_in_the_background():
     assert plist["EnvironmentVariables"]["PYTHONUNBUFFERED"] == "1"
     assert plist["ProcessType"] == "Background"
     assert plist["LowPriorityIO"] is True and plist["Nice"] == 10
+
+
+def test_ladder_sample_keeps_queue_and_rank_counts_before_list_cutoffs():
+    raw = dict(
+        event="Traditional_Ladder",
+        sample_start=START,
+        sample_through="2026-12-02T00:00:00+00:00",
+        archetypes={11: "Orzhov Lifedrain", 12: "Orzhov Lifegain", 13: "Boros"},
+        sample_rows=[
+            dict(primary_tag_group_id=11, stats={"bronze": {"total_matches": 7}}),
+            dict(primary_tag_group_id=12, stats={"bronze": {"total_matches": 2}}),
+            dict(primary_tag_group_id=13, stats={"gold": {"total_matches": 3}}),
+        ],
+    )
+    sample = builder.ladder_sample("standard", raw, {})
+    assert sample["best_of"] == 3
+    assert sample["counts"] == {"Orzhov Lifegain": [9, 0, 0, 0], "": [0, 0, 3, 0]}
+
+
+def test_published_ladder_samples_preserve_each_queue(tmp_path):
+    raws = [_role_raw(), _role_raw(event="Traditional_Ladder")]
+    for raw, total in zip(raws, (27, 13)):
+        raw.update(
+            sample_start=START,
+            sample_through="2026-11-27T00:00:00+00:00",
+            sample_rows=[dict(primary_tag_group_id=1, stats={"gold": {"total_matches": total}})],
+        )
+    data = _build(tmp_path, {"standard": raws})
+    standard = deck_names.parse_file(data).formats["standard"]
+    assert [(s.best_of, s.counts["Mono-Red Aggro"][2]) for s in standard.ladder] == [
+        (1, 27),
+        (3, 13),
+    ]
+    assert standard.periods[0].decks[0].played == 600

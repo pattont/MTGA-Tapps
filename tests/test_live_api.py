@@ -957,6 +957,100 @@ def test_frozen_last_game_not_used_while_in_game(tmp_path):
     store.close()
 
 
+def test_todays_games_score_the_whole_bo3_but_count_only_todays_games(tmp_path):
+    store = _store(tmp_path)
+    conn = store.connect()
+    today = datetime.now().date().isoformat()
+    _seed_history(
+        conn,
+        [
+            ("G1", "Our deck", "Foe", None, "loss", "2025-01-01"),
+            ("G2", "Our deck", "Foe", None, "win", today),
+            ("G3", "Our deck", "Foe", None, "win", today),
+            ("single", "Our deck", "Foe", None, "loss", today),
+        ],
+    )
+    with conn:
+        conn.execute("UPDATE matches SET format = 'Constructed_BestOf3' WHERE id = 'm-G1'")
+        conn.executemany(
+            "UPDATE games SET match_id = 'm-G1', game_number = ? WHERE id = ?",
+            [(1, "G1"), (2, "G2"), (3, "G3")],
+        )
+    store.close()
+    body = live_api.build_live_payload(tmp_path / "tracker.sqlite3")
+    assert (body["today"]["wins"], body["today"]["losses"]) == (2, 1)
+    games = {row["id"]: row for row in body["games"]}
+    assert set(games) == {"G2", "G3", "single"}
+    assert "match_result" not in games["single"]
+    for key in ("G2", "G3"):
+        row = games[key]
+        assert row["match_id"] == "m-G1" and row["best_of"] == 3
+        assert (row["match_wins"], row["match_losses"], row["match_result"]) == (2, 1, "win")
+
+
+def test_todays_games_wait_for_a_match_result_after_one_win(tmp_path):
+    store = _store(tmp_path)
+    conn = store.connect()
+    today = datetime.now().date().isoformat()
+    _seed_history(conn, [("G1", "Our deck", "Foe", None, "win", today)])
+    with conn:
+        conn.execute("UPDATE matches SET best_of = 3")
+    assert live_api._games_payload(conn, today)[0]["match_result"] is None
+    with conn:
+        conn.execute("UPDATE matches SET match_result = 'loss'")
+    row = live_api._games_payload(conn, today)[0]
+    assert row["outcome"] == "win" and row["match_result"] == "loss"
+    store.close()
+
+
+def test_todays_games_follow_deck_edits_and_named_colors(tmp_path):
+    from mtga_tracker import deck_name_edits
+
+    store = _store(tmp_path)
+    conn = store.connect()
+    today = datetime.now().date().isoformat()
+    _seed_history(conn, [("G1", "Our deck", "Foe", "Azorius Enchantments", "win", today)])
+    with conn:
+        conn.execute("UPDATE matches SET format = 'Play'")
+    store.close()
+    db = tmp_path / "tracker.sqlite3"
+
+    def matchup():
+        game = live_api.build_live_payload(db)["games"][0]
+        return game["opponent_deck"], game["opponent_colors"]
+
+    assert matchup() == ("Azorius Enchantments", "WU")
+    deck_name_edits.create_rename(db, "Azorius Enchantments", "WU", "Auras")
+    assert matchup() == ("Azorius Auras", "WU")
+    deck_name_edits.set_game_name(db, "G1", "W", "Auras")
+    assert matchup() == ("Mono-White Auras", "W")
+
+
+def test_todays_games_use_observed_colors_for_generic_names(tmp_path):
+    store = _store(tmp_path)
+    conn = store.connect()
+    today = datetime.now().date().isoformat()
+    _seed_history(conn, [("G1", "Our deck", "Foe", "4c Legends", "loss", today)])
+    with conn:
+        conn.execute("UPDATE matches SET format = 'Play'")
+        conn.executemany(
+            "INSERT INTO cards (name, color_identity, mana_cost, first_seen_at) "
+            "VALUES (?, ?, ?, '2026-01-01')",
+            [
+                ("Skyward Spider", "WU", "{W/U}{W/U}"),
+                ("Plains", "W", None),
+                ("White spell", "W", "{W}"),
+            ],
+        )
+        conn.execute(
+            "INSERT INTO game_card_summary (game_id, participant_id, card_id, display_name, played_count) "
+            "SELECT 'G1', 'G1-o', id, name, 1 FROM cards"
+        )
+    game = live_api._games_payload(conn, today)[0]
+    assert game["opponent_colors"] == "W"
+    store.close()
+
+
 def test_games_list_is_todays_games_and_the_most_recent_game(tmp_path):
     """23:58 → 00:05: the game just played is still the most recent game (the
     "Last game" line), but yesterday's other games, whatever their session,
@@ -1199,6 +1293,7 @@ def test_records_include_the_finished_game_between_games(tmp_path):
     now = live_api.build_live_payload(tmp_path / "tracker.sqlite3")["now"]
     assert (now["deck_record"]["wins"], now["deck_record"]["losses"]) == (0, 1)
     assert now["match_score"] == {"wins": 0, "losses": 1, "draws": 0}
+    assert now["head_to_head"] is None
 
     store = _store(tmp_path)
     frozen = _live(match_id="m-G1", game_id="G1")
@@ -1215,6 +1310,8 @@ def test_records_include_the_finished_game_between_games(tmp_path):
     assert now["in_game"] is False and now["last_game_frozen"] is True
     assert (now["deck_record"]["wins"], now["deck_record"]["losses"]) == (1, 1)
     assert now["match_score"] == {"wins": 1, "losses": 1, "draws": 0}
+    # The first game against this player is still on screen, not a prior meeting.
+    assert now["head_to_head"] is None
 
 
 def test_live_payload_passes_opponent_seen_and_draw_quality(tmp_path):
@@ -1224,10 +1321,32 @@ def test_live_payload_passes_opponent_seen_and_draw_quality(tmp_path):
     _log_line(
         store,
         "x",
-        live=_live(opponent_seen=json.dumps(seen), draw_quality=json.dumps(quality)),
+        live=_live(
+            opponent_seen=json.dumps(seen),
+            draw_quality=json.dumps(quality),
+            overlay_json=json.dumps(
+                {
+                    "opponent_zones": {
+                        "library": 42,
+                        "size": 60,
+                        "hand": 0,
+                        "graveyard": 5,
+                        "graveyard_mv": 7,
+                        "private": ["not a counter"],
+                    }
+                }
+            ),
+        ),
     )
     store.close()
     now = live_api.build_live_payload(tmp_path / "tracker.sqlite3")["now"]
+    assert now["opponent_zones"] == {
+        "library": 42,
+        "size": 60,
+        "hand": 0,
+        "graveyard": 5,
+        "graveyard_mv": 7,
+    }
     assert now["opponent_seen"] == seen
     assert now["draw_quality"] == quality
 
@@ -1235,6 +1354,7 @@ def test_live_payload_passes_opponent_seen_and_draw_quality(tmp_path):
     _log_line(store, "y", live=_live(opponent_seen="not json", draw_quality=None))
     store.close()
     now = live_api.build_live_payload(tmp_path / "tracker.sqlite3")["now"]
+    assert "opponent_zones" not in now
     assert now["opponent_seen"] == [] and now["draw_quality"] is None
 
 
@@ -1351,6 +1471,9 @@ def test_today_counts_flood_and_screw_games(tmp_path, monkeypatch):
     payload = live_api.build_live_payload(tmp_path / "tracker.sqlite3")
     # Today leaves out the older game.
     assert (payload["today"]["flood_games"], payload["today"]["screw_games"]) == (2, 1)
+    games = payload["games"]
+    assert {g["id"] for g in games if g.get("is_flood")} == {"t1", "t3"}
+    assert {g["id"] for g in games if g.get("is_screw")} == {"t2"}
     # Only the player's rows of today's games were classified.
     assert asked == [["t1-p", "t2-p", "t3-p", "t4-p"]]
 
@@ -1889,3 +2012,212 @@ def test_live_and_stored_names_agree_for_the_same_cards(
     store.close()
     assert (stored.name, stored.source) == expected
     assert found == stored and live == stored
+
+
+def test_bo3_public_history_is_scoped_by_match_game_and_owner(tmp_path):
+    from mtga_tracker.opponent_history import opponent_history
+
+    store = _store(tmp_path)
+    source = _live(
+        game_id="G3",
+        game_number=3,
+        format="Traditional_Ladder",
+        match_type="best_of_3",
+        overlay_json=json.dumps({"game_active": True}),
+    )
+    _log_line(store, "g3", live=source)
+    conn = store.connect()
+    with conn:
+        conn.execute(
+            "INSERT INTO matches (id, session_id, best_of) VALUES ('M1','S1',3),('M2','S1',3)"
+        )
+        for game, match, num in [
+            ("G1", "M1", 1),
+            ("G2", "M1", 2),
+            ("G3", "M1", 3),
+            ("OTHER", "M2", 1),
+        ]:
+            conn.execute(
+                "INSERT INTO games (id,session_id,match_id,game_number) VALUES (?, 'S1', ?, ?)",
+                (game, match, num),
+            )
+            for role in ("player", "opponent"):
+                pid = game + role
+                conn.execute(
+                    "INSERT INTO participants (id,game_id,role) VALUES (?,?,?)", (pid, game, role)
+                )
+                conn.executemany(
+                    "INSERT INTO game_card_summary (game_id,participant_id,display_name,played_count,milled_count) VALUES (?,?,?,?,?)",
+                    [
+                        (game, pid, pid, 2, 1),
+                        (game, pid, "Shock (Instant)", 0, 1),
+                        (game, pid, "Card #76", 0, 1),
+                    ],
+                )
+    _game_event(store, "G1", "[0:15] Opponent: revealed [Shock], [Negate], [Negate] from hand")
+    _game_event(store, "G1", "[0:16] You: revealed [Duress] from hand")
+    _game_event(store, "G3", "[0:16] Opponent: revealed [Current] from hand")
+    _game_event(store, "OTHER", "[0:16] Opponent: revealed [Unrelated] from hand")
+    history = opponent_history(conn, source, frozen=False)["opponent_history"]
+    assert [g["game"] for g in history] == [1, 2]
+    assert history[0]["cards"][-1]["name"] == "Negate"
+    for game in history:
+        assert [(c["name"], c["count"]) for c in game["cards"]] == [
+            (f"G{game['game']}opponent", 2),
+            ("Shock", 0),
+        ] + ([("Negate", 0)] if game["game"] == 1 else [])
+    second = dict(source, game_number=2, game_id="G2")
+    assert opponent_history(conn, second, frozen=False)["opponent_history"] == history[:1]
+    assert opponent_history(conn, second, frozen=True)["opponent_revealed"][0]["name"] == "Shock"
+    assert not opponent_history(conn, dict(source, game_number=1), frozen=False)
+    assert not opponent_history(conn, dict(source, match_id="missing"), frozen=False)
+    db = tmp_path / "tracker.sqlite3"
+    assert live_api.build_live_payload(db)["now"]["opponent_history"] == history
+    assert live_api.build_overlay_payload(db)["opponent"]["opponent_history"] == history
+    with conn:
+        conn.execute("UPDATE matches SET best_of=1,format='Play' WHERE id='M1'")
+    assert not opponent_history(conn, source, frozen=False)
+    store.close()
+
+
+def test_frozen_scoreboard_keeps_overlay_match_without_a_saved_name(tmp_path, deck_file):
+    store = _named_store(tmp_path)
+    snapshot = _named_live(_AURAS, "W")
+    conn = store.connect()
+    with conn:
+        store._upsert_live_status(
+            conn,
+            {
+                "session_id": "S1",
+                "updated_at": datetime.now().isoformat(),
+                "in_game": 0,
+                "last_game_json": json.dumps(snapshot),
+                "overlay_json": json.dumps({"game_over": True}),
+            },
+        )
+    store.close()
+    now, opponent = _payloads(tmp_path / "tracker.sqlite3")
+    assert now["last_game_frozen"]
+    assert now["deck_match"]["name"] == opponent["deck"]["label"] == "Mono-White Auras"
+
+
+def _later_game(store, number, **overrides):
+    source = _named_live(
+        [],
+        "",
+        game_id=f"G{number}",
+        game_number=number,
+        match_type="best_of_3",
+        format="Standard Best-of-3 (Ranked)",
+        turn_number=1,
+        opponent_lands=0,
+    )
+    _log_line(store, "new game", live={**source, **overrides})
+
+
+def _prior_game(conn, number, name=None, kind=None, plays=()):
+    game = f"G{number}"
+    with conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO matches (id, session_id, format, best_of) "
+            "VALUES ('M1','S1','Traditional_Ladder',3)"
+        )
+        conn.execute(
+            "INSERT INTO games (id, session_id, match_id, game_number, outcome) "
+            "VALUES (?, 'S1', 'M1', ?, 'loss')",
+            (game, number),
+        )
+        conn.execute(
+            "INSERT INTO participants (id, game_id, role, deck_match, deck_match_source) "
+            "VALUES (?, ?, 'opponent', ?, ?)",
+            (game + "-o", game, name, kind),
+        )
+        conn.executemany(
+            "INSERT INTO game_card_summary "
+            "(game_id, participant_id, card_id, display_name, type_category, played_count) "
+            "SELECT ?, ?, id, name, primary_type, 1 FROM cards WHERE name = ?",
+            [(game, game + "-o", card) for card in plays],
+        )
+
+
+def test_bo3_starts_with_previous_deck_and_updates_from_new_cards(tmp_path, deck_file):
+    from mtga_tracker import deck_name_edits
+
+    store = _named_store(tmp_path)
+    _later_game(store, 2)
+    _prior_game(store.connect(), 1, "Dimir Control", "list", ["Plains"])
+    db = tmp_path / "tracker.sqlite3"
+    deck_name_edits.create_rename(db, "Dimir Control", "UB", "Flash")
+    now, opponent = _payloads(db)
+    assert now["opponent_deck"] == opponent["deck"]["label"] == "Dimir Flash"
+    assert now["opponent_colors"] == opponent["colors"] == "UB"
+    assert now["opponent_seen"] == opponent["seen"] == []
+    assert now["opponent_lands"] == opponent["lands"] == 0
+    assert opponent["deck"]["source"] == "match" and opponent["record"] is None
+    assert opponent["opponent_history"][0]["cards"][0]["name"] == "Plains"
+
+    _later_game(store, 2, opponent_colors="U", opponent_cards='["Island (Land)"]')
+    now, opponent = _payloads(db)
+    assert now["opponent_deck"] == opponent["deck"]["label"] == "Dimir Flash"
+    assert now["opponent_colors"] == opponent["colors"] == "UB"
+
+    _later_game(store, 2, opponent_cards=json.dumps(_AURAS), opponent_colors="W")
+    now, opponent = _payloads(db)
+    assert "opponent_deck" not in now
+    assert now["deck_match"]["name"] == opponent["deck"]["label"] == "Mono-White Auras"
+    assert now["opponent_colors"] == opponent["colors"] == "W"
+    store.close()
+
+
+def test_bo3_third_game_finds_earlier_deck_and_follows_delayed_edits(tmp_path, deck_file):
+    from mtga_tracker import deck_name_edits
+
+    store = _named_store(tmp_path)
+    _later_game(store, 3)
+    conn = store.connect()
+    _prior_game(conn, 1, plays=["Sacred Foundry"])
+    _prior_game(conn, 2)
+    db = tmp_path / "tracker.sqlite3"
+    first, etag = live_api.overlay_response(db)
+    assert json.loads(first)["opponent"]["deck"]["label"] == "Boros"
+    assert live_api.build_live_payload(db)["now"]["opponent_colors"] == "WR"
+    with conn:
+        conn.execute("UPDATE participants SET deck_archetype='Boros Mice' WHERE game_id='G1'")
+    second, changed = live_api.overlay_response(db)
+    assert etag != changed
+    assert json.loads(second)["opponent"]["deck"]["label"] == "Boros Mice"
+    assert live_api.build_live_payload(db)["now"]["opponent_deck"] == "Boros Mice"
+
+    deck_name_edits.set_game_name(db, "G1", "RW", "Equipment")
+    third, updated = live_api.overlay_response(db)
+    assert updated != changed
+    assert json.loads(third)["opponent"]["deck"]["label"] == "Boros Equipment"
+    _later_game(store, 3, opponent_cards=json.dumps(_AURAS), opponent_colors="W")
+    now, opponent = _payloads(db)
+    assert now["opponent_deck"] == opponent["deck"]["label"] == "Boros Equipment"
+    assert now["opponent_colors"] == opponent["colors"] == "WR"
+    store.close()
+
+
+def test_bo3_recovers_unsaved_history_guess_only_for_this_match(tmp_path, deck_file):
+    store = _named_store(tmp_path)
+    _later_game(store, 2)
+    conn = store.connect()
+    cards = ["Audacity", "Ethereal Armor"]
+    _label_history(conn, "Mono-White Weenie", cards)
+    _prior_game(conn, 1, plays=cards)
+    db = tmp_path / "tracker.sqlite3"
+    now, opponent = _payloads(db)
+    assert now["archetype_guess"]["archetype"] == opponent["deck"]["label"] == "Mono-White Weenie"
+    assert opponent["seen"] == []
+    for number, match in [(1, "M1"), (2, "unrelated")]:
+        _later_game(store, number, match_id=match, game_id="fresh")
+        now, opponent = _payloads(db)
+        assert now["archetype_guess"] is None and opponent["deck"]["label"] is None
+        assert now["opponent_colors"] == opponent["colors"] == ""
+    with conn:
+        conn.execute("UPDATE matches SET best_of=1, format='Play' WHERE id='M1'")
+    _later_game(store, 2, match_type="best_of_1", format="Play")
+    now, opponent = _payloads(db)
+    assert "opponent_deck" not in now and opponent["deck"]["source"] == "none"
+    store.close()

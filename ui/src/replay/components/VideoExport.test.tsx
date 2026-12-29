@@ -54,6 +54,17 @@ describe('VideoExportPanel', () => {
     expect(controller.start).toHaveBeenCalledWith(expect.objectContaining({ range: { fromIndex: first + 1, toIndex: first + 1 } }));
   });
 
+  it('keeps constant frame rate by default and explains the optional variable frame rate', () => {
+    const { controller } = panelWithController({ status: 'dialog' });
+    const faster = screen.getByRole('checkbox', { name: 'Faster export' });
+    expect(faster).not.toBeChecked();
+    fireEvent.click(faster);
+    expect(screen.getByText(/up to 30 fps/)).toBeInTheDocument();
+    expect(screen.getByText(/editors that need constant 30 fps/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(controller.start).toHaveBeenCalledWith(expect.objectContaining({ variable: true }));
+  });
+
   it('shows the size so far and the projected total while rendering', () => {
     const job = { id: 1, plan: { frames: [], fps: 30, seconds: 60 }, targetWidth: 1920, includeLog: true, quality: 'balanced', format: 'h264' } as never;
     panel({ status: 'running', job, progress: { phase: 'frames', done: 450, total: 1800, bytes: 6_000_000 } });
@@ -80,7 +91,7 @@ describe('VideoExportPanel', () => {
     const select = screen.getByRole('combobox', { name: 'Quality' }) as HTMLSelectElement;
     await waitFor(() => expect(select.disabled).toBe(true));
     expect(screen.getByText(/Quality can.t be changed here/)).toBeTruthy();
-    expect(screen.queryByText(/at most about/)).toBeNull();
+    expect(screen.queryByText(/estimated size/)).toBeNull();
   });
 
   it('keeps Quality for Firefox on H.264, which follows it', async () => {
@@ -90,7 +101,7 @@ describe('VideoExportPanel', () => {
     await waitFor(() => expect(encoder.encoderCodec).toHaveBeenCalled());
     await act(async () => {});
     expect((screen.getByRole('combobox', { name: 'Quality' }) as HTMLSelectElement).disabled).toBe(false);
-    expect(screen.getByText(/at most about/)).toBeTruthy();
+    expect(screen.getByText(/estimated size/)).toBeTruthy();
   });
 
   it('probes the chosen format and passes it to the export', async () => {

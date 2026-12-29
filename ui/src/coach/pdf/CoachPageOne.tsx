@@ -74,7 +74,11 @@ function Tiles({ t, m }: { t: ReportTheme; m: CoachReportModel }) {
             }}
           >
             <Text style={{ fontSize: 6.5, fontWeight: 700, letterSpacing: 0.5, color: tone }}>{tile.label.toUpperCase()}</Text>
-            <Text style={{ fontSize: 14.5, fontWeight: 800, color: t.text, marginTop: 3, letterSpacing: -0.2 }}>{tile.value}</Text>
+            <Text style={{ fontSize: 14.5, fontWeight: 800, color: t.text, marginTop: 3, letterSpacing: -0.2 }}>
+              {typeof tile.value === 'string' ? tile.value : (
+                <Text><Text style={{ color: t.drawFlood }}>{tile.value.flood}</Text> · <Text style={{ color: t.drawScrew }}>{tile.value.screw}</Text></Text>
+              )}
+            </Text>
             <Text style={{ fontSize: 6.8, color: t.subtle, marginTop: 2, maxLines: 1, textOverflow: 'ellipsis' }}>{tile.extra}</Text>
           </View>
         );

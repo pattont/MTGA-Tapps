@@ -6,11 +6,14 @@ from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup, Tag
 
+from mtga_deck_downloader.fetching import FetchCache, parallel_reads
 from mtga_deck_downloader.models import DeckEntry, MatchFormat
 from mtga_deck_downloader.scrapers.common import (
     CloudflareSession,
+    SessionPool,
     ScrapeError,
     decode_response_text,
+    listing_color_letters,
 )
 
 
@@ -39,20 +42,22 @@ class AetherhubScraper:
                 "Aetherhub scraping requires cloudscraper. Install the project's dependencies (pip install -e .)."
             ) from exc
 
-        self._session = CloudflareSession(
-            {
-                "User-Agent": (
-                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) "
-                    "AppleWebKit/537.36 (KHTML, like Gecko) "
-                    "Chrome/122.0.0.0 Safari/537.36"
-                ),
-                "Accept": "text/html,application/json;q=0.9,*/*;q=0.8",
-                "Accept-Language": "en-US,en;q=0.9",
-            }
+        self._session = SessionPool(
+            lambda: CloudflareSession(
+                {
+                    "User-Agent": (
+                        "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) "
+                        "AppleWebKit/537.36 (KHTML, like Gecko) "
+                        "Chrome/122.0.0.0 Safari/537.36"
+                    ),
+                    "Accept": "text/html,application/json;q=0.9,*/*;q=0.8",
+                    "Accept-Language": "en-US,en;q=0.9",
+                }
+            )
         )
-        self._deck_text_cache: dict[str, str | None] = {}
-        self._deck_id_cache: dict[str, str] = {}
-        self._user_id_cache: dict[str, str] = {}
+        self._deck_text_cache = FetchCache()
+        self._deck_id_cache = FetchCache()
+        self._user_id_cache = FetchCache()
 
     def fetch_decks(
         self,
@@ -68,29 +73,24 @@ class AetherhubScraper:
 
         results: list[DeckEntry] = []
         seen_urls: set[str] = set()
-        per_feed_limit = max(1, limit // len(feeds)) if selected_format is MatchFormat.ANY else limit
+        per_feed_limit = (
+            max(1, limit // len(feeds)) if selected_format is MatchFormat.ANY else limit
+        )
 
-        for idx, (url, format_label) in enumerate(feeds):
-            remaining = limit - len(results)
-            if remaining <= 0:
-                break
-
-            feed_limit = remaining
-            if selected_format is MatchFormat.ANY:
-                feed_limit = min(remaining, per_feed_limit)
-                # Let the final feed use any remaining slots.
-                if idx == len(feeds) - 1:
-                    feed_limit = remaining
-
+        def read(feed):
+            url, format_label = feed
             if self._is_user_decks_url(url):
-                parsed = self.fetch_creator_decks(url, selected_format=selected_format, limit=feed_limit)
-            else:
-                html = self._get_text(url)
-                if url == self.TOURNAMENT_URL:
-                    parsed = self._parse_tournament_page(html=html, limit=feed_limit)
-                else:
-                    parsed = self._parse_meta_page(html=html, format_label=format_label, limit=feed_limit)
+                return self.fetch_creator_decks(url, selected_format=selected_format, limit=limit)
+            html = self._get_text(url)
+            if url == self.TOURNAMENT_URL:
+                return self._parse_tournament_page(html=html, limit=limit)
+            return self._parse_meta_page(html=html, format_label=format_label, limit=limit)
 
+        # Allocate shares after reading, so the last feed can still fill gaps.
+        for idx, parsed in enumerate(parallel_reads(read, feeds, workers=2)):
+            remaining = limit - len(results)
+            feed_limit = remaining if idx == len(feeds) - 1 else min(remaining, per_feed_limit)
+            parsed = parsed[:feed_limit]
             for deck in parsed:
                 if deck.source_url in seen_urls:
                     continue
@@ -144,11 +144,13 @@ class AetherhubScraper:
         any_format_results: list[tuple[float, int, DeckEntry]] = []
         seen_urls: set[str] = set()
         row_order = 0
-        for match_format in formats:
-            format_id = self.CREATOR_FORMAT_IDS.get(match_format)
-            if format_id is None:
-                continue
-            payload = self._fetch_user_deck_rows(user_id=user_id, format_id=format_id, length=limit)
+
+        def read_format(match_format):
+            return self._fetch_user_deck_rows(
+                user_id=user_id, format_id=self.CREATOR_FORMAT_IDS[match_format], length=limit
+            )
+
+        for match_format, payload in zip(formats, parallel_reads(read_format, formats)):
             for row in payload:
                 row_order += 1
                 deck = self._parse_user_deck_row(
@@ -262,6 +264,8 @@ class AetherhubScraper:
 
         placement = str(row.get("data-place") or "").strip()
         player = str(row.get("data-player") or "").strip()
+        color_cell = row.find(attrs={"data-colors": True})
+        counts = str(color_cell.get("data-colors") or "").split("|") if color_cell else []
         notes = self._join_notes(
             [f"{placement} - {player}" if placement and player else placement or player, event_note]
         )
@@ -273,6 +277,7 @@ class AetherhubScraper:
             format_label="Standard / Bo3",
             event_name=event_name,
             event_date=event_date,
+            colors=self._listing_colors(counts),
             deck_text=None,
             notes=notes,
         )
@@ -321,7 +326,9 @@ class AetherhubScraper:
                 if isinstance(change_span, Tag):
                     change_note = " ".join(change_span.get_text(" ", strip=True).split())
 
-            notes = self._join_notes([metagame_share, f"Weekly change: {change_note}" if change_note else None])
+            notes = self._join_notes(
+                [metagame_share, f"Weekly change: {change_note}" if change_note else None]
+            )
 
             results.append(
                 DeckEntry(
@@ -330,6 +337,7 @@ class AetherhubScraper:
                     source_url=source_url,
                     format_label=format_label,
                     matches=matches,
+                    colors=listing_color_letters(row.get("data-color")),
                     deck_text=None,
                     notes=notes,
                 )
@@ -343,7 +351,7 @@ class AetherhubScraper:
         candidate_ids: list[str] = []
         for deck_id in (
             self._extract_deck_id(source_url),
-            self._deck_id_cache.get(source_url, ""),
+            self._deck_id_cache.get(source_url),
         ):
             if deck_id and deck_id not in candidate_ids:
                 candidate_ids.append(deck_id)
@@ -361,8 +369,9 @@ class AetherhubScraper:
     def _fetch_mtga_deck_text(self, deck_id: str) -> str | None:
         if not deck_id:
             return None
-        if deck_id in self._deck_text_cache:
-            return self._deck_text_cache[deck_id]
+        cached = self._deck_text_cache.get(deck_id)
+        if cached is not None:
+            return cached
         try:
             response = self._session.get(
                 urljoin(self.BASE_URL, "/Deck/FetchMtgaDeckJson"),
@@ -372,15 +381,12 @@ class AetherhubScraper:
             response.raise_for_status()
             payload = response.json()
         except Exception:
-            self._deck_text_cache[deck_id] = None
             return None
 
         if not isinstance(payload, dict):
-            self._deck_text_cache[deck_id] = None
             return None
         cards = payload.get("convertedDeck")
         if not isinstance(cards, list) or not cards:
-            self._deck_text_cache[deck_id] = None
             return None
 
         lines: list[str] = []
@@ -401,7 +407,6 @@ class AetherhubScraper:
                 line = name
             lines.append(line)
         if not lines:
-            self._deck_text_cache[deck_id] = None
             return None
         deck_text = "\n".join(lines)
         self._deck_text_cache[deck_id] = deck_text
@@ -445,8 +450,9 @@ class AetherhubScraper:
         return match.group(1) if match else ""
 
     def _fetch_user_id(self, username: str) -> str:
-        if username in self._user_id_cache:
-            return self._user_id_cache[username]
+        cached = self._user_id_cache.get(username)
+        if cached is not None:
+            return cached
         html = self._get_text(f"{self.BASE_URL}/User/{username}/Decks")
         match = re.search(r'id="metaHubTable"[^>]*data-user-id="(\d+)"', html)
         user_id = match.group(1) if match else ""
@@ -454,7 +460,9 @@ class AetherhubScraper:
             self._user_id_cache[username] = user_id
         return user_id
 
-    def _fetch_user_deck_rows(self, user_id: str, format_id: int, length: int) -> list[dict[str, object]]:
+    def _fetch_user_deck_rows(
+        self, user_id: str, format_id: int, length: int
+    ) -> list[dict[str, object]]:
         response = self._session.post(
             f"{self.BASE_URL}/Meta/FetchMetaListAdv?u={user_id}&formatId={format_id}",
             json=self._datatable_payload(length=length),
@@ -484,7 +492,9 @@ class AetherhubScraper:
             self._deck_id_cache[source_url] = deck_id
 
         tags = row.get("tags")
-        tag_list = [str(tag).strip() for tag in tags if str(tag).strip()] if isinstance(tags, list) else []
+        tag_list = (
+            [str(tag).strip() for tag in tags if str(tag).strip()] if isinstance(tags, list) else []
+        )
         exports = row.get("exports")
         views = row.get("views")
         note_parts: list[str] = [f"Creator: {creator_name}"]
@@ -533,8 +543,9 @@ class AetherhubScraper:
         return letters or None
 
     def _fetch_deck_id_from_page(self, source_url: str) -> str:
-        if source_url in self._deck_id_cache:
-            return self._deck_id_cache[source_url]
+        cached = self._deck_id_cache.get(source_url)
+        if cached is not None:
+            return cached
         html = self._get_text(source_url)
         match = self.USER_DECK_PAGE_ID_RE.search(html)
         deck_id = match.group(1) if match else ""

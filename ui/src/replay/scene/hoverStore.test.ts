@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PICTURES_MAX, UNDER_MAX_ROWS, previewPosition, underListHeight, underPictures } from './hoverStore';
+import { HoverStore, PICTURES_MAX, UNDER_MAX_ROWS, previewPosition, underListHeight, underPictures } from './hoverStore';
 import type { HoverInfo, HoverUnder } from './hoverStore';
 
 const base: HoverInfo = { key: 'scene:1', card: 'a1', name: 'Bear', x: 400, y: 500, source: 'scene' };
@@ -18,6 +18,24 @@ describe('underPictures', () => {
 });
 
 describe('previewPosition', () => {
+  it('refreshes an estimated grant when the recorded set confirms the same keyword', () => {
+    const store = new HoverStore();
+    const info: HoverInfo = { ...base, abilities: ['lifelink'] };
+    store.set({ ...info, under: [{ ...sword(), grants: ['lifelink'] }] });
+    store.set({ ...info, under: [sword()] });
+    expect(store.get()?.under?.[0].grants).toBeUndefined();
+  });
+
+  it('refreshes the same hovered card when protection appears or expires', () => {
+    const store = new HoverStore();
+    store.set(base);
+    store.set({ ...base, abilities: ['hexproof', 'indestructible'] });
+    expect(store.get()?.abilities).toEqual(['hexproof', 'indestructible']);
+    expect(previewPosition(store.get()!, viewport).top).toBeLessThan(previewPosition(base, viewport).top);
+    store.set({ ...base, abilities: [] });
+    expect(store.get()?.abilities).toEqual([]);
+  });
+
   it('keeps a plain card at the host width with no picture column', () => {
     const plain = previewPosition(base, viewport);
     expect(plain.width).toBe(plain.hostWidth);

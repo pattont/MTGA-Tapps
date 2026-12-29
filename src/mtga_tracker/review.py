@@ -162,7 +162,12 @@ def _by_week(days: List[Optional[date]], weeks: List[Dict[str, str]]) -> List[in
 
 
 def _loss_facts(
-    conn: sqlite3.Connection, where: str, params: List[Any], outcome: str = "loss"
+    conn: sqlite3.Connection,
+    where: str,
+    params: List[Any],
+    outcome: str = "loss",
+    *,
+    listed: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """What the counts need of every loss (or win) in view, newest first, in a
     fixed number of statements: the turn, how it ended (``conceded``: the
@@ -205,7 +210,12 @@ def _loss_facts(
     from .coach_report import commanders_by_game
 
     conceded = RESULTS[outcome]
-    summaries, _computed = dashboard._draw_summary_batch(conn, [(row[5], row[6]) for row in rows])
+    # The visible games already have draw flags from the deck report.
+    # Only comparison games need a separate read. This also avoids computing
+    # draw quality twice for games with no submitted list.
+    summaries, _computed = dashboard._draw_summary_batch(
+        conn, [(row[5], row[6]) for row in rows if listed is None or row[0] not in listed]
+    )
     commanders = {
         game_id: theirs
         for game_id, (_mine, theirs) in commanders_by_game(conn, (row[0] for row in rows)).items()
@@ -228,12 +238,16 @@ def _loss_facts(
         note,
         tags,
     ) in rows:
-        summary = summaries.get(participant_id)
-        status = (
-            review_store.draw_status(summary._asdict())
-            if summary is not None and summary.cards_seen
-            else "normal"
-        )
+        if listed is not None and game_id in listed:
+            flags = {f"is_{flag}": True for flag in listed[game_id]["flags"]}
+            status = review_store.draw_status(flags)
+        else:
+            summary = summaries.get(participant_id)
+            status = (
+                review_store.draw_status(summary._asdict())
+                if summary is not None and summary.cards_seen
+                else "normal"
+            )
         pool = deck_pool(raw_format) if raw_format else None
         fact = {
             "game_id": str(game_id),
@@ -570,10 +584,16 @@ def _reviewed_this_week(
     marked nothing to learn, noted or bookmarked since ``since``, and the newest
     such mark."""
     has_notes = dashboard._table_exists(conn, "game_annotations")
+    mark_time = (
+        "COALESCE(reviewed_at, created_at)"
+        if replay_bookmarks.pending_ready(conn)
+        else "created_at"
+    )
     bookmarks = (
         f"""
         UNION ALL
-        SELECT game_id, created_at FROM {replay_bookmarks.TABLE}
+        SELECT game_id, {mark_time} FROM {replay_bookmarks.TABLE}
+        WHERE {replay_bookmarks.reviewed_sql(conn)}
         """
         if replay_bookmarks.table_ready(conn)
         else ""
@@ -620,7 +640,7 @@ def review_payload(
     until: Optional[str] = None,
     result: str = "loss",
 ) -> Dict[str, Any]:
-    """``GET /api/review``'s body (see ``docs/plans/REVIEW_PAGE.md``). A period
+    """``GET /api/review``'s body (see ``docs/REVIEW_API.md``). A period
     with no losses (or wins, ``result="win"``) answers zeros, not an error."""
     from .coach_report import _loss_rows
 
@@ -653,12 +673,13 @@ def review_payload(
         options = review_store.reason_options(conn, side)
         # The tracker's suggestion, under the name the player gave the reason.
         suggest = review_store.suggestions(conn)
-        converted = review_edits.tags_converted(conn)
+        converted = review_edits.tags_converted(conn, side)
         rows = _loss_rows(conn, where, params, True, with_reasons=False, outcome=result)
         from .match_context import add_review_context
 
         add_review_context(conn, rows)
-        current = _loss_facts(conn, where, params, result)
+        by_id = {row["game_id"]: row for row in rows}
+        current = _loss_facts(conn, where, params, result, listed=by_id)
         before = _loss_facts(conn, *before_where, result) if before_where else None
         oldest_day = period["before"]["first"] if period["before"] else period["first"]
         # Two losses in a row is a loss fact: a win never carries it.
@@ -676,10 +697,8 @@ def review_payload(
         # Bookmarks count only once the table exists: without it every row is
         # what it was, with no ``bookmarks`` key.
         has_bookmarks = replay_bookmarks.table_ready(conn)
-        bookmarked = (
-            replay_bookmarks.counts_by_game(conn, [loss["game_id"] for loss in current])
-            if has_bookmarks
-            else {}
+        bookmarked, pending = replay_bookmarks.counts_by_game(
+            conn, [loss["game_id"] for loss in current]
         )
         deck_options, format_options = dashboard._filter_option_lists(conn)
         this_week, last_reviewed = (
@@ -697,16 +716,17 @@ def review_payload(
         date.fromisoformat(first_day) if first_day else None, date.fromisoformat(period["last"])
     )
     facts = {loss["game_id"]: loss for loss in current}
-    by_id = {row["game_id"]: row for row in rows}
 
     def state(loss: Dict[str, Any]) -> str:
         if reasons.get(loss["game_id"]):
             return "reason"
         if loss["game_id"] in flagged:
             return "nothing"
-        if loss["noted"] or bookmarked.get(loss["game_id"]):
-            # A bookmark reviews a game as a note does.
+        game_id = loss["game_id"]
+        if loss["noted"] or bookmarked.get(game_id, 0) > pending.get(game_id, 0):
             return "note"
+        if game_id in pending:
+            return "to_review"
         if loss["total_turns"] is not None and loss["total_turns"] <= QUICK_TURNS:
             return "quick"
         return "to_review"
@@ -736,6 +756,8 @@ def review_payload(
         }
         if has_bookmarks:
             entry["bookmarks"] = bookmarked.get(game_id, 0)
+            if game_id in pending:
+                entry["pending_bookmarks"] = pending[game_id]
         if wins:
             entry["worth_a_look"] = _worth_a_look(fact, toughest)
         loss_games.append(entry)
@@ -758,7 +780,9 @@ def review_payload(
         "losses": len(loss_games),
         "reviewed": len(loss_games) - len(to_review),
         "to_review": len(to_review),
-        "quick_to_review": sum(1 for loss in to_review if loss["quick"]),
+        "quick_to_review": sum(
+            1 for loss in to_review if loss["quick"] and not loss.get("pending_bookmarks")
+        ),
         "nothing_to_learn": sum(1 for loss in loss_games if loss["nothing_to_learn"]),
         "with_reason": sum(1 for loss in loss_games if loss["reasons"]),
         "reviewed_this_week": this_week,
@@ -795,7 +819,9 @@ def review_payload(
         # Only the wins' payload says which it is: the losses' stays as it was.
         body["result"] = "win"
         body["worth_a_look_count"] = sum(
-            1 for win in loss_games if win["worth_a_look"] and not win["reviewed"]
+            1
+            for win in loss_games
+            if (win["worth_a_look"] or win.get("pending_bookmarks")) and not win["reviewed"]
         )
         body["toughest_matchup"] = toughest
     return body

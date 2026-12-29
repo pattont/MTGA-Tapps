@@ -449,6 +449,12 @@ function WidgetCard({
         </span>
       </div>
       <p className="settings-hint">{widget.description}</p>
+      {widget.id === 'result' && (
+        <p className="settings-hint">
+          Use <a href="#/settings?section=settings-post-game-review">Post-game review</a> to save reasons and notes
+          for each game, including Bo3. Capture only the Arena window in OBS to keep the popup off stream.
+        </p>
+      )}
       <div className="stream-kit-options">
         <LookOptions widget={widget} options={options} onChange={onChange} />
         <WidgetOptions widget={widget} options={options} onChange={onChange} />

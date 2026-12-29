@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { deleteDecks, fetchDeckList, previewDeckDelete, type DeckListRow } from '../deleteApi';
@@ -32,6 +32,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 it('lists every deck with full pagination; colors and sort sit with the filters, Edit and Deck Report right above the table', async () => {
@@ -43,7 +44,7 @@ it('lists every deck with full pagination; colors and sort sit with the filters,
   expect(within(table).getAllByRole('link')[0]).toHaveTextContent('Deck 00');
   const pagination = screen.getByRole('navigation', { name: 'All decks pagination' });
   expect(within(pagination).getByText('Showing 1-20 of 45')).toBeInTheDocument();
-  const heading = screen.getByText(/Every deck you have games with \(45 decks\)/).closest('.section-heading');
+  const heading = screen.getByText(/Compare records, playstyles, and combat stats for 45 decks/).closest('.section-heading');
   expect(heading).toContainElement(screen.getByRole('button', { name: 'Collapse section' }));
   await user.selectOptions(screen.getByRole('combobox', { name: 'Sort decks' }), 'name-desc');
   expect(within(table).getAllByRole('link')[0]).toHaveTextContent('Deck 44');
@@ -65,6 +66,46 @@ it('lists every deck with full pagination; colors and sort sit with the filters,
   expect(colorPicker.compareDocumentPosition(sortMenu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(sortMenu.compareDocumentPosition(within(filters).getByLabelText('Period')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(filters.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it('keeps the record visible and moves playstyle and combat stats into expandable rows as space shrinks', async () => {
+  let resize: (width: number) => void;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: (entries: { contentRect: { width: number } }[]) => void) {
+      resize = (width) => callback([{ contentRect: { width } }]);
+    }
+    observe() {}
+    disconnect() {}
+  });
+  const user = userEvent.setup();
+  const decks = [
+    { ...deck('Food', 11, { wins: 6, losses: 4, win_rate: 60 }), damage_basis: 'new',
+      aggression_profile: 'Midrange', avg_damage_dealt: 12.5 },
+    deck('Draw', 1, { wins: 0, losses: 0, win_rate: null }),
+  ];
+  vi.mocked(fetchDeckList).mockResolvedValue({ decks, total: 2, filter_options: { decks: [], formats: [] } });
+  render(<AllDecksPage filters={{}} />);
+  const table = await screen.findByRole('table', { name: 'All decks' });
+  expect(within(table).getByRole('button', { name: 'Playstyle' })).toBeInTheDocument();
+  expect(within(table).getByText('6W–4L').closest('td')).toHaveTextContent('60%');
+  expect(within(table).queryByText('0W–0L')).toBeNull();
+  act(() => resize(720));
+  expect(within(table).getAllByRole('columnheader')).toHaveLength(4);
+  expect(within(table).queryByText('Midrange')).toBeNull();
+  await user.click(within(table).getAllByRole('button', { name: 'Show deck stats' })[0]);
+  expect(within(table).getByText('Midrange')).toBeInTheDocument();
+  expect(within(table).getByText('12.5')).toBeInTheDocument();
+  act(() => resize(350));
+  expect(within(table).getAllByRole('columnheader')).toHaveLength(3);
+  expect(within(table).getByRole('row', { name: /Food/ })).toHaveTextContent('6W–4L');
+  expect(within(table).getAllByLabelText('Colors: B, G')).toHaveLength(2);
+  await user.click(screen.getByRole('button', { name: 'Edit' }));
+  expect(within(table).getByText('Midrange').closest('td')).toHaveAttribute('colspan', '4');
+  await user.click(within(table).getByRole('button', { name: 'Hide deck stats' }));
+  expect(within(table).queryByText('Midrange')).toBeNull();
+  act(() => resize(1200));
+  expect(within(table).queryByRole('button', { name: 'Show deck stats' })).toBeNull();
+  expect(within(table).getByText('Midrange')).toBeInTheDocument();
 });
 
 it('filters like All Games: the deck picker with its search, and the format pills', async () => {
@@ -130,6 +171,28 @@ it('filters the list by deck colors, each choice with its mana symbols, kept in 
   // Clear filters takes the colors off with the rest.
   await user.click(screen.getByRole('button', { name: 'Clear filters' }));
   expect(changes.at(-1)).toEqual({});
+});
+
+it('filters by games in view, including the boundary, without reloading the list', async () => {
+  const user = userEvent.setup();
+  const decks = [deck('One', 4), deck('Two', 5, { matches: 2 }), deck('Three', 20, { colors: 'UR' })];
+  vi.mocked(fetchDeckList).mockResolvedValue({ decks, total: 3, filter_options: { decks: [], formats: [] } });
+  const onFiltersChange = vi.fn();
+  const view = render(<AllDecksPage filters={{}} onFiltersChange={onFiltersChange} />);
+  const minimum = await screen.findByRole('combobox', { name: 'Minimum games' });
+  expect(minimum).toHaveDisplayValue('All');
+  expect(within(minimum).getAllByRole('option').map((option) => option.textContent))
+    .toEqual(['All', '5+', '10+', '20+', '50+']);
+  await user.selectOptions(minimum, '5+');
+  expect(onFiltersChange).toHaveBeenCalledWith({ minGames: 5 });
+  view.rerender(<AllDecksPage filters={{ minGames: 5 }} onFiltersChange={onFiltersChange} />);
+  expect(screen.queryByRole('link', { name: 'One' })).toBeNull();
+  expect(screen.getByRole('link', { name: 'Two' })).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(onFiltersChange).toHaveBeenLastCalledWith({});
+  view.rerender(<AllDecksPage filters={{ minGames: 10, deckColors: 'BG' }} onFiltersChange={onFiltersChange} />);
+  expect(screen.getByText(/No decks match these filters/)).toBeInTheDocument();
+  expect(fetchDeckList).toHaveBeenCalledTimes(1);
 });
 
 it('opens the Deck Report from the row above the table', async () => {

@@ -543,6 +543,23 @@ def test_overlay_status_in_settings_get(tmp_path, monkeypatch):
     }
 
 
+def test_settings_remain_available_when_overlay_status_fails(monkeypatch, caplog):
+    def broken_refresh(self):
+        raise RuntimeError("overlay probe failed")
+
+    monkeypatch.setattr(OverlayManager, "refresh", broken_refresh)
+    code, body = settings_api.handle_get("/api/settings", None)
+
+    assert code == 200
+    assert {"tracker", "deck_ai", "deck_finder", "platform", "startup"} <= body.keys()
+    assert body["platform"] == settings_api._platform_info()
+    overlay = body["overlay"]
+    for field in ("enabled", "available", "running", "binary", "log"):
+        assert overlay[field] is None
+    assert "Reload Settings" in overlay["error"]
+    assert "overlay probe failed" in caplog.text
+
+
 @pytest.mark.parametrize("platform", ["darwin", "win32"])
 def test_binary_candidates_follow_the_platform(monkeypatch, platform):
     monkeypatch.setattr(overlay_launcher.sys, "platform", platform)

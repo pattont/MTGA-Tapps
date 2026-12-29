@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bot, CalendarClock, Eye, Gamepad2, Radio, Square, Tag } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { revealSetting } from './settings/revealSetting';
+import { SettingsSearch } from './settings/SettingsSearch';
+import { Bot, CalendarClock, Eye, Gamepad2, Radio, Settings2, Square, Tag } from 'lucide-react';
 import { STREAM_KIT_ROUTE_HASH } from '../routes';
 import { fetchOverlay } from '../stream/api';
 import { usePoll } from '../stream/usePoll';
@@ -13,9 +16,10 @@ import {
   fetchTrackerSettings,
   saveDeckFinderCreators,
   saveDeckNamesEnabled,
+  savePostGameReview,
   saveStartupSettings,
   startCollectionExport,
-  previewOverlay,
+  requestOverlay,
   setOverlayEnabled,
   setOverlayMinimized,
   setOverlayPanels,
@@ -23,7 +27,7 @@ import {
   type CollectionExportJob,
   type OverlayMinimized,
   type OverlayPanels,
-  type OverlaySettings,
+  type OverlayStatus,
   type AiSettings,
   type BuyOnPaperSettings,
   type DeckAiSettings,
@@ -39,11 +43,14 @@ import { formatDateTime } from '../format';
 import { FeatureSwitch } from './FeatureSwitch';
 import { RestoreDefaults } from './RestoreDefaults';
 import { AiSettingsGroup } from './settings/AiSettings';
+import { SharingSettings } from './settings/SharingSettings';
 import { AppearanceSettings } from './settings/AppearanceSettings';
 import { OverlayMinimizedChooser } from './settings/OverlayMinimized';
+import { PostGamePreview } from './settings/PostGamePreview';
 import { ReviewReasons } from './settings/ReviewReasons';
 import { ReviewReasonsHelpButton } from './settings/ReviewReasonsHelp';
 import { REASONS_SECTION_ID } from '../review/reasonSettings';
+import type { ReasonEntry } from '../review/reviewApi';
 import './settings/overlayCard.css';
 import { deckAiMissing, deckAiProvider, saveLabel, type SaveStatus } from './settings/settingsShared';
 import { StatusBadge } from './settings/StatusBadge';
@@ -391,9 +398,8 @@ function CollectionExport({ platform, games }: { platform: PlatformSettings; gam
           </li>
         ) : null}
         <li>
-          Reading the collection out of memory can take a few minutes (rarely up to ~10).{' '}
-          <span className="collection-export-flag">Stay on this page while it runs</span> — leaving
-          cancels the export.
+          <span className="collection-export-flag">Stay on this page for the automatic download.</span>{' '}
+          A scan from the last five minutes can be reused. A deep scan may take longer.
         </li>
       </ul>
 
@@ -511,7 +517,9 @@ function storedTheme(): ThemeName {
 export function SettingsPage({
   theme: appTheme,
   onThemeChange,
+  searchHost,
 }: {
+  searchHost?: HTMLElement | null;
   /** The app's theme, the topbar toggle's state, so the two stay in step. */
   theme?: ThemeName;
   onThemeChange?: (theme: ThemeName) => void;
@@ -538,11 +546,15 @@ export function SettingsPage({
   const [creators, setCreators] = useState<DeckFinderCreatorSettings | null>(null);
   const [platform, setPlatform] = useState<PlatformSettings | null>(null);
   const [startup, setStartup] = useState<StartupSettings | null>(null);
-  const [overlay, setOverlay] = useState<OverlaySettings | null>(null);
+  const [overlay, setOverlay] = useState<OverlayStatus | null>(null);
   // undefined while loading; null when the tracker predates the updater.
   const [updates, setUpdates] = useState<UpdateSettings | null | undefined>(undefined);
   const [buyOnPaper, setBuyOnPaper] = useState<BuyOnPaperSettings | null>(null);
   const [deckNames, setDeckNames] = useState<DeckNamesSettings | null>(null);
+  const [postGameReview, setPostGameReview] = useState<boolean>();
+  const [reviewReasons, setReviewReasons] = useState<ReasonEntry[] | null>();
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState('');
   const [tracking, setTracking] = useState<TrackingSettings | null>(null);
   // The overlay, Buy on Paper and Deck naming switches sit in their card titles,
   // so the page owns saving them (Settings → AI's group saves its own).
@@ -552,6 +564,18 @@ export function SettingsPage({
   const [buyOnPaperError, setBuyOnPaperError] = useState<string | null>(null);
   const [deckNamesBusy, setDeckNamesBusy] = useState(false);
   const [deckNamesError, setDeckNamesError] = useState<string | null>(null);
+
+  async function changePostGameReview(enabled: boolean) {
+    setReviewBusy(true);
+    setReviewError('');
+    try {
+      setPostGameReview(await savePostGameReview(enabled));
+    } catch (exc: unknown) {
+      setReviewError(exc instanceof Error ? exc.message : 'Could not change post-game review.');
+    } finally {
+      setReviewBusy(false);
+    }
+  }
 
   async function changeOverlayPanels(panels: OverlayPanels) {
     setOverlayBusy(true);
@@ -636,6 +660,8 @@ export function SettingsPage({
           // A tracker older than the Deck naming card: updates are on, no file is known.
           setDeckNames(settings.deck_names ?? { enabled: true, built: null });
           setTracking(settings.tracking ?? null);
+          setPostGameReview(settings.post_game_review);
+          setReviewError('');
           setCardsKey(generation);
         }
       })
@@ -675,6 +701,7 @@ export function SettingsPage({
 
   return (
     <>
+      {searchHost && createPortal(<SettingsSearch loading={!trackerInfo && !error} />, searchHost)}
       <Section
         key={`tracker-${cardsKey}`}
         id="settings-tracker"
@@ -744,7 +771,9 @@ export function SettingsPage({
           id="settings-overlay"
           title="In-game overlay"
           badge={
-            !overlay ? undefined : overlay.available ? (
+            !overlay ? undefined : overlay.running === null ? (
+              <StatusBadge tone="warn">Status unavailable</StatusBadge>
+            ) : overlay.available ? (
               <FeatureSwitch busy={overlayBusy} checked={overlay.enabled} label="In-game overlay" onChange={(next) => void changeOverlay(next)} />
             ) : (
               <StatusBadge tone="off">Not in this build</StatusBadge>
@@ -764,6 +793,48 @@ export function SettingsPage({
             />
           ))}
         </Section>
+
+        {postGameReview !== undefined ? (
+          <Section
+            id="settings-post-game-review"
+            title="Post-game review"
+            collapsible={false}
+            badge={
+              <FeatureSwitch
+                label="Post-game review"
+                checked={postGameReview}
+                busy={reviewBusy}
+                onChange={(enabled) => void changePostGameReview(enabled)}
+              />
+            }
+          >
+            <div className="post-game-options">
+              <p>
+                Review each recorded win or loss in a popup over Arena. Pick what decided the game,
+                add a note or choose <strong>Nothing to learn</strong>.
+              </p>
+              <p>
+                Drag the header to move the review or click <strong>−</strong> to minimize it.
+                You can keep typing while sideboarding and during the next game.
+              </p>
+              <div className="post-game-links section-description">
+                <span>Works even when the in-game overlay is off.</span>
+                <button
+                  type="button"
+                  className="review-link-button"
+                  onClick={() => {
+                    const reasons = document.getElementById(REASONS_SECTION_ID);
+                    if (reasons) revealSetting(reasons);
+                  }}
+                >
+                  Edit review reasons
+                </button>
+              </div>
+              {reviewError ? <p className="collection-export-status collection-export-fail" role="alert">{reviewError}</p> : null}
+            </div>
+            <PostGamePreview reasons={reviewReasons} />
+          </Section>
+        ) : null}
 
         <Section
           id="settings-buy-on-paper"
@@ -819,10 +890,20 @@ export function SettingsPage({
         <Section
           id={REASONS_SECTION_ID}
           title="Review reasons"
-          description="The reasons you pick under What decided it? on a loss or a win. Rename, hide, delete or add any of them."
+          description="Wins and losses have separate lists. Changes apply only to the selected list, even when a name appears on both."
           headingAction={<ReviewReasonsHelpButton />}
         >
-          <ReviewReasons />
+          <ReviewReasons onReasons={setReviewReasons} />
+        </Section>
+      </SettingsGroup>
+
+      <SettingsGroup key={`sharing-${cardsKey}`} title="Sharing" columns={1}>
+        <Section
+          id="settings-sharing"
+          title="Share options"
+          description="Choose which tabs appear when you share a game or deck in this browser. YouTube is available for games only."
+        >
+          <SharingSettings />
         </Section>
       </SettingsGroup>
 
@@ -912,7 +993,7 @@ function StartupForm({
 
   return (
     <div className="settings-form startup-settings">
-      <label className="settings-check">
+      <label className="settings-check" data-setting={loginLabel} data-keywords="login sign in automatic tray menu bar">
         <input
           checked={startup.start_at_login}
           disabled={busy || !startup.available}
@@ -926,7 +1007,7 @@ function StartupForm({
         you sign in, so tracking is ready before you queue.
       </p>
 
-      <label className="settings-check">
+      <label className="settings-check" data-setting="Open dashboard on launch" data-keywords="browser start">
         <input
           checked={startup.open_dashboard_on_launch}
           disabled={busy}
@@ -1065,7 +1146,7 @@ function UpdatesForm({
 
   return (
     <div className="settings-form update-settings">
-      <label className="settings-check">
+      <label className="settings-check" data-setting="Check for updates automatically">
         <input
           checked={updates.check}
           disabled={busy}
@@ -1079,7 +1160,7 @@ function UpdatesForm({
         your games is sent.
       </p>
 
-      <label className="settings-check">
+      <label className="settings-check" data-setting="Download updates automatically">
         <input
           checked={updates.auto_download}
           disabled={busy || !automatic}
@@ -1090,7 +1171,7 @@ function UpdatesForm({
       </label>
       <p className="settings-hint">When off, the sidebar offers a Download button instead.</p>
 
-      <label className="settings-check">
+      <label className="settings-check" data-setting="Install updates automatically" data-keywords="restart">
         <input
           checked={updates.auto_install}
           disabled={busy || !automatic}
@@ -1272,27 +1353,32 @@ function OverlayPreview({ busy }: { busy: boolean }) {
     }
     return 2000;
   }, active);
-  useEffect(() => () => {
-    if (previewing.current) void previewOverlay(false).catch(() => undefined);
-  }, []);
   useEffect(() => {
-    if (!active) return;
-    // The native shell also expires the preview if this tab disappears.
-    const timer = window.setTimeout(() => {
+    const stop = () => {
+      if (!previewing.current) return;
       previewing.current = false;
+      void requestOverlay('end-preview').catch(() => undefined);
+    };
+    const leave = () => {
+      stop();
       setActive(false);
-    }, 60_000);
-    return () => window.clearTimeout(timer);
-  }, [active]);
+    };
+    window.addEventListener('pagehide', leave);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      stop();
+    };
+  }, []);
 
-  async function toggle() {
+  async function send(request: Parameters<typeof requestOverlay>[0]) {
     setPending(true);
     setError('');
     try {
-      await previewOverlay(!active);
+      await requestOverlay(request);
+      if (request === 'open-settings') return;
       etag.current = null;
-      previewing.current = !active;
-      setActive(!active);
+      previewing.current = request === 'preview';
+      setActive(previewing.current);
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : 'Could not change the preview.');
     } finally {
@@ -1301,17 +1387,23 @@ function OverlayPreview({ busy }: { busy: boolean }) {
   }
 
   return (
-    <span className="overlay-preview">
+    <span className="overlay-preview" data-setting="Preview overlay" data-keywords="sample customize">
       <span id="overlay-preview-hint">
-        {error || (active ? 'Ends after a minute, when a game starts or when you return to Arena.' : 'Try a sample game without opening Arena.')}
+        {error || (active ? 'Edits save automatically. Stops at game start.' : 'Try a sample game without opening Arena.')}
       </span>
+      {active && (
+        <button className="deck-export-button customize-preview" type="button" disabled={pending || busy}
+          onClick={() => void send('open-settings')}>
+          <Settings2 aria-hidden="true" size={16} /> Customize
+        </button>
+      )}
       <button
         className="deck-export-button"
         type="button"
         aria-describedby="overlay-preview-hint"
         data-active={active}
         disabled={pending || busy}
-        onClick={() => void toggle()}
+        onClick={() => void send(active ? 'end-preview' : 'preview')}
       >
         {active ? <Square aria-hidden="true" size={15} fill="currentColor" /> : <Eye aria-hidden="true" size={16} />}
         {active ? 'Stop preview' : 'Preview overlay'}
@@ -1329,7 +1421,7 @@ function OverlayDetails({
   onPanels,
   onMinimized,
 }: {
-  overlay: OverlaySettings;
+  overlay: OverlayStatus;
   platform: PlatformSettings | null;
   busy: boolean;
   error: string | null;
@@ -1337,6 +1429,13 @@ function OverlayDetails({
   onPanels: (panels: OverlayPanels) => void;
   onMinimized: (minimized: OverlayMinimized) => void;
 }) {
+  if (overlay.running === null) {
+    return (
+      <div className="feature-body">
+        <p className="feature-status feature-status-stopped" role="status">{overlay.error}</p>
+      </div>
+    );
+  }
   const macos = platform?.system === 'macos';
   const panels = overlay.panels ?? 'both';
   // One sentence of state under the title's switch. "Off" is the whole story
@@ -1362,7 +1461,8 @@ function OverlayDetails({
         ) : null}
       </p>
       {overlay.available ? (
-        <fieldset className="collection-export-formats overlay-panels" disabled={busy}>
+        <fieldset className="collection-export-formats overlay-panels" disabled={busy}
+          data-setting="Which panels do you want?" data-keywords="deck opponent both">
           <legend className="collection-export-legend">Which panels do you want?</legend>
           <p className="overlay-choice-help">Pick the panels you can open during a game. Change them anytime.</p>
           <div className="collection-export-choices overlay-panel-choices">
@@ -1381,7 +1481,7 @@ function OverlayDetails({
       ) : null}
       {overlay.available ? <OverlayMinimizedChooser value={overlay.minimized ?? 'rail'} disabled={busy} onChange={onMinimized} /> : null}
       {overlay.available ? (
-        <div className="feature-keys">
+        <div className="feature-keys" data-setting="Keyboard shortcuts" data-keywords="hotkeys hot keys bookmark hide show">
           {panels !== 'opponent' ? (
             <span className="overlay-key">
               Deck panel <kbd>{macos ? '⌥⇧T' : 'Alt+Shift+T'}</kbd>
@@ -1394,6 +1494,9 @@ function OverlayDetails({
           ) : null}
           <span className="overlay-key">
             Hide / show <kbd>{macos ? '⌥⇧H' : 'Alt+Shift+H'}</kbd>
+          </span>
+          <span className="overlay-key">
+            Bookmark <kbd>{macos ? '⌥⇧B' : 'Alt+Shift+B'}</kbd>
           </span>
           <span className="overlay-key overlay-key-note">
             Looks and behaviour: the overlay's ⚙ menu. Also in the menu bar: Start / Stop Overlay.
@@ -1581,7 +1684,7 @@ function CreatorsForm({
     const value = drafts[key] ?? '';
     const rows = key === 'youtube' ? lineRows(key) : siteRows;
     return (
-      <label key={key} className="settings-field">
+      <label key={key} className="settings-field" data-setting={label}>
         <span>{label}</span>
         <textarea
           placeholder={key === 'youtube' ? '@HelloGoodGame | HGG\n@SlothMtg | Sloth' : 'CreatorName | Short name'}
@@ -1601,16 +1704,6 @@ function CreatorsForm({
         {CREATOR_SITES.filter(([key]) => key !== 'youtube').map(([key, label]) => creatorField(key, label))}
       </div>
       {CREATOR_SITES.filter(([key]) => key === 'youtube').map(([key, label]) => creatorField(key, label))}
-      <div>
-        <button
-          className="deck-export-button"
-          disabled={status === 'saving'}
-          type="button"
-          onClick={() => void save()}
-        >
-          {saveLabel(status, 'Save Creators')}
-        </button>
-      </div>
       <div className="feature-how">
         <h4 className="feature-how-title">What to enter</h4>
         <ul className="feature-rows">
@@ -1621,6 +1714,16 @@ function CreatorsForm({
             </li>
           ))}
         </ul>
+      </div>
+      <div className="settings-creators-footer">
+        <button
+          className="deck-export-button"
+          disabled={status === 'saving'}
+          type="button"
+          onClick={() => void save()}
+        >
+          {saveLabel(status, 'Save Creators')}
+        </button>
       </div>
     </div>
   );

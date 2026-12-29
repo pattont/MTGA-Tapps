@@ -710,7 +710,9 @@ class Reconstructor(ReconstructionBoard):
                     names = sorted(
                         {obj.name for obj in self.objs.values() if obj.owner == seat and obj.name}
                     )
-            info["colors"] = seat_colors(self.card_rows.get(name) for name in names)
+            info["colors"] = seat_colors(
+                (self.card_rows.get(name) for name in names), commander=bool(info.get("commanders"))
+            )
 
 
 def reconstruct(rows: Dict[str, Any]) -> Dict[str, Any]:

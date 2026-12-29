@@ -79,6 +79,20 @@ function bigBoard(count: number, tappedEvery = 4) {
 }
 
 describe('layoutBoard', () => {
+  it('keeps inference in board state while drawing the same creature and labels', () => {
+    const cards = { bear: card('Bear', 'Creature', { power: '2', toughness: '2' }) };
+    function scene(inferred: boolean) {
+      const b = new StreamBuilder();
+      b.add('game_start', { seats_hand_sizes: { 1: 0, 2: 0 }, library_sizes: { 1: 40, 2: 40 } });
+      b.move('bear1', 'bear', 'limbo', 'battlefield', PLAYER, 'unknown', { inferred });
+      const state = buildTimeline(b.build(cards, { playerSeat: PLAYER })).final;
+      expect(state.objects.get('bear1')?.inferred).toBe(inferred);
+      const layout = layoutBoard(state, OPTS);
+      return { placement: byObj(layout.cards, 'bear1'), labels: sceneLabels(layout, cards) };
+    }
+    expect(scene(true)).toEqual(scene(false));
+  });
+
   it('is deterministic and sorted by object key', () => {
     const state = sampleAt((e) => e.kind === 'block');
     const a = layoutBoard(state, OPTS);

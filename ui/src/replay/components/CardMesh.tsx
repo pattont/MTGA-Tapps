@@ -1,6 +1,6 @@
 /**
  * One card on the table: front and back planes (single-sided, so no
- * z-fighting), optional highlight ring and dashed "inferred" outline, and a
+ * z-fighting), optional highlight ring and a
  * soft shadow on the felt (cast further for a flying creature, which hovers). Position and rotation are owned by the motion
  * registry; React only updates the target.
  */
@@ -87,6 +87,9 @@ function CardMeshImpl({ placement, cardInfo, sleeve, store, kit, registry, spawn
       <group ref={group} onPointerOver={onOver} onPointerMove={onOver} onPointerOut={onOut} onClick={onClick}>
         <mesh geometry={kit.card} material={front} position-z={0.0008} />
         <mesh geometry={kit.card} material={back} position-z={-0.0008} rotation-y={Math.PI} />
+        {placement.sick && placement.faceUp && !placement.stackedUnder && (
+          <mesh geometry={kit.card} material={kit.sickMaterial} scale={[1.048, 1.034, 1]} position-z={-0.001} raycast={noRaycast} />
+        )}
         {placement.highlight ? (
           <mesh
             geometry={kit.ring}
@@ -107,16 +110,6 @@ function CardMeshImpl({ placement, cardInfo, sleeve, store, kit, registry, spawn
         {placement.removed && placement.zone === 'battlefield' ? (
           <mesh geometry={kit.card} material={kit.removedMaterial} position-z={0.0016} raycast={noRaycast} />
         ) : null}
-        {placement.inferred ? (
-          // A face-down card is the group turned over: turn the outline back so its tag reads.
-          <mesh
-            geometry={kit.inferred}
-            material={kit.inferredMaterial}
-            position-z={-0.002}
-            rotation-y={placement.faceUp ? 0 : Math.PI}
-            raycast={noRaycast}
-          />
-        ) : null}
       </group>
       <mesh ref={shadow} geometry={kit.shadow} material={flying ? kit.hoverShadowMaterial : kit.shadowMaterial} raycast={noRaycast} />
     </>
@@ -135,10 +128,14 @@ function samePlacement(a: CardPlacement, b: CardPlacement): boolean {
     a.rotY === b.rotY &&
     a.scale === b.scale &&
     a.highlight === b.highlight &&
-    a.inferred === b.inferred &&
     a.castable === b.castable &&
     a.removed === b.removed &&
     a.flying === b.flying &&
+    a.sick === b.sick &&
+    a.abilities === b.abilities &&
+    a.stackedUnder === b.stackedUnder &&
+    a.counters === b.counters &&
+    a.row === b.row &&
     a.seat === b.seat &&
     sameUnder(a.under, b.under)
   );

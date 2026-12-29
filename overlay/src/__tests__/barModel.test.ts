@@ -24,15 +24,17 @@ describe('bar style', () => {
   });
 });
 
+const order = normalizeBarOrder(['deck', 'opponent', 'land', 'library', 'today']);
+
 describe('bar order', () => {
-  it('starts with both buttons, the land odds, the library and today', () => {
-    expect(DEFAULT_BAR_ORDER).toEqual(['deck', 'opponent', 'land', 'library', 'today']);
+  it('starts with both buttons, turn, the land odds', () => {
+    expect(DEFAULT_BAR_ORDER).toEqual(['deck', 'opponent', 'turn', 'land']);
     expect(normalizeBarOrder(undefined)).toEqual(DEFAULT_BAR_ORDER);
     expect(normalizeBarOrder('land')).toEqual(DEFAULT_BAR_ORDER);
   });
 
   it('drops ids it does not know and repeats, and keeps the order given', () => {
-    expect(normalizeBarOrder(['today', 'deck', 'untapped', 'today', 'opponent', 7, 'land'])).toEqual(['today', 'deck', 'opponent', 'land']);
+    expect(normalizeBarOrder(['today', 'deck', 'versus', 'seen', 'today', 'opponent', 7, 'land'])).toEqual(['today', 'deck', 'opponent', 'land']);
   });
 
   it('always has both panel buttons, put first when a file lost them', () => {
@@ -42,8 +44,8 @@ describe('bar order', () => {
   });
 
   it('hides every pill that is not listed, in one fixed order', () => {
-    expect(hiddenItems(DEFAULT_BAR_ORDER)).toEqual(['turn', 'flood', 'versus', 'seen', 'rank']);
-    expect(hiddenItems(['deck', 'opponent', 'rank', 'turn'])).toEqual(['land', 'library', 'today', 'flood', 'versus', 'seen']);
+    expect(hiddenItems(DEFAULT_BAR_ORDER)).toEqual(['library', 'today', 'flood', 'oppLands', 'rank']);
+    expect(hiddenItems(['deck', 'opponent', 'rank', 'turn'])).toEqual(['land', 'library', 'today', 'flood', 'oppLands']);
     // A pill a later release adds is in no saved order, so it starts hidden.
     for (const pill of BAR_PILLS) expect(hiddenItems(['deck', 'opponent'])).toContain(pill);
   });
@@ -52,18 +54,18 @@ describe('bar order', () => {
     expect(isHideable('land')).toBe(true);
     expect(isHideable('deck')).toBe(false);
     expect(isHideable('opponent')).toBe(false);
-    expect(toggleShown(DEFAULT_BAR_ORDER, 'library')).toEqual(['deck', 'opponent', 'land', 'today']);
-    expect(toggleShown(DEFAULT_BAR_ORDER, 'turn')).toEqual(['deck', 'opponent', 'land', 'library', 'today', 'turn']);
-    expect(toggleShown(DEFAULT_BAR_ORDER, 'deck')).toEqual(DEFAULT_BAR_ORDER);
+    expect(toggleShown(order, 'library')).toEqual(['deck', 'opponent', 'land', 'today']);
+    expect(toggleShown(order, 'turn')).toEqual(['deck', 'opponent', 'land', 'library', 'today', 'turn']);
+    expect(toggleShown(order, 'deck')).toEqual(order);
   });
 
   it('moves an item one place with the arrow keys and stops at the ends', () => {
-    expect(nudge(DEFAULT_BAR_ORDER, 'land', -1)).toEqual(['deck', 'land', 'opponent', 'library', 'today']);
-    expect(nudge(DEFAULT_BAR_ORDER, 'land', 1)).toEqual(['deck', 'opponent', 'library', 'land', 'today']);
-    expect(nudge(DEFAULT_BAR_ORDER, 'deck', -1)).toEqual(DEFAULT_BAR_ORDER);
-    expect(nudge(DEFAULT_BAR_ORDER, 'today', 1)).toEqual(DEFAULT_BAR_ORDER);
+    expect(nudge(order, 'land', -1)).toEqual(['deck', 'land', 'opponent', 'library', 'today']);
+    expect(nudge(order, 'land', 1)).toEqual(['deck', 'opponent', 'library', 'land', 'today']);
+    expect(nudge(order, 'deck', -1)).toEqual(order);
+    expect(nudge(order, 'today', 1)).toEqual(order);
     // A hidden pill has no place to move in.
-    expect(nudge(DEFAULT_BAR_ORDER, 'turn', 1)).toEqual(DEFAULT_BAR_ORDER);
+    expect(nudge(order, 'turn', 1)).toEqual(order);
   });
 });
 
@@ -87,26 +89,26 @@ describe('dragging a pill', () => {
     expect(dropTarget('today', { x: 900, y: 20 }, below)).toEqual({ row: 'shown', index: 4 });
     // Its own centre does not count: held still, an item stays where it is.
     expect(dropTarget('land', { x: 240, y: 20 }, below)).toEqual({ row: 'shown', index: 2 });
-    expect(applyDrop(DEFAULT_BAR_ORDER, 'today', { row: 'shown', index: 0 })).toEqual(['today', 'deck', 'opponent', 'land', 'library']);
-    expect(applyDrop(DEFAULT_BAR_ORDER, 'land', { row: 'shown', index: 2 })).toEqual(DEFAULT_BAR_ORDER);
+    expect(applyDrop(order, 'today', { row: 'shown', index: 0 })).toEqual(['today', 'deck', 'opponent', 'land', 'library']);
+    expect(applyDrop(order, 'land', { row: 'shown', index: 2 })).toEqual(order);
   });
 
   it('hides a pill dragged onto the Hidden row, below the bar or above it', () => {
     expect(dropTarget('land', { x: 200, y: 60 }, below)).toEqual({ row: 'hidden', index: 0 });
     expect(dropTarget('land', { x: 200, y: 20 }, { ...below, boundary: 46, trayAbove: true })).toEqual({ row: 'hidden', index: 0 });
     expect(dropTarget('land', { x: 200, y: 60 }, { ...below, boundary: 46, trayAbove: true }).row).toBe('shown');
-    expect(applyDrop(DEFAULT_BAR_ORDER, 'land', { row: 'hidden', index: 0 })).toEqual(['deck', 'opponent', 'library', 'today']);
+    expect(applyDrop(order, 'land', { row: 'hidden', index: 0 })).toEqual(['deck', 'opponent', 'library', 'today']);
   });
 
   it('shows a hidden pill dragged into the bar, where it was dropped', () => {
     expect(dropTarget('turn', { x: 100, y: 20 }, below)).toEqual({ row: 'shown', index: 1 });
-    expect(applyDrop(DEFAULT_BAR_ORDER, 'turn', { row: 'shown', index: 1 })).toEqual(['deck', 'turn', 'opponent', 'land', 'library', 'today']);
+    expect(applyDrop(order, 'turn', { row: 'shown', index: 1 })).toEqual(['deck', 'turn', 'opponent', 'land', 'library', 'today']);
   });
 
   it('keeps a panel button in the bar wherever it is dragged', () => {
     // Over the Hidden row, past the Opponent button: it lands after that button, still in the bar.
     expect(dropTarget('deck', { x: 200, y: 60 }, below)).toEqual({ row: 'shown', index: 1 });
-    expect(applyDrop(DEFAULT_BAR_ORDER, 'deck', { row: 'hidden', index: 0 })).toEqual(DEFAULT_BAR_ORDER);
+    expect(applyDrop(order, 'deck', { row: 'hidden', index: 0 })).toEqual(order);
   });
 });
 
@@ -120,8 +122,7 @@ describe('what a pill shows', () => {
     expect(pillValue('library', payload, 4)).toEqual({ id: 'library', left: 41, size: 60, tone: 'ok' });
     expect(pillValue('turn', payload, 4)).toEqual({ id: 'turn', turn: 5 });
     expect(pillValue('flood', payload, 4)).toEqual({ id: 'flood', status: 'flood', label: 'Flooding' });
-    expect(pillValue('seen', payload, 4)).toEqual({ id: 'seen', count: 4 });
-    expect(pillValue('versus', payload, 4)).toEqual({ id: 'versus', wins: 3, losses: 1 });
+    expect(pillValue('oppLands', payload, 4)).toEqual({ id: 'oppLands', count: opponentBlock().lands });
   });
 
   it('reads today from the record and the rank', () => {
@@ -138,13 +139,9 @@ describe('what a pill shows', () => {
 
   it('has nothing to show between games, without an opponent, or with the tracker off', () => {
     const idle = { ...idlePayload(), draw_quality: drawQuality() };
-    for (const id of ['land', 'library', 'turn', 'flood', 'seen', 'versus'] as const) expect(pillValue(id, idle, null)).toBeNull();
+    for (const id of ['land', 'library', 'turn', 'flood', 'oppLands'] as const) expect(pillValue(id, idle, null)).toBeNull();
     for (const id of BAR_PILLS) expect(pillValue(id, { ...offlinePayload(), today: todayRecord() }, null)).toBeNull();
     for (const id of BAR_PILLS) expect(pillValue(id, null, null)).toBeNull();
-    // No record beside a deck-names file name (the opponent rail's rule), and none before any game against it.
-    const named = { ...game(), opponent: { ...opponentBlock(), deck: { label: 'Boros Mouse', source: 'list' as const, matched_cards: null } } };
-    expect(pillValue('versus', named, 4)).toBeNull();
-    expect(pillValue('versus', { ...game(), opponent: { ...opponentBlock(), record: null } }, 4)).toBeNull();
     // Between the games of a Bo3 the flood meter is not shown, so neither is its word.
     expect(pillValue('flood', { ...planPayload(), draw_quality: drawQuality() }, null)).toBeNull();
   });

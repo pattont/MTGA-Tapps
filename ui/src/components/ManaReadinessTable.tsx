@@ -4,31 +4,33 @@ import { SortableTable, type Column } from './SortableTable';
 
 const columns: Column<ManaReadinessRow>[] = [
   { key: 'label', header: 'Milestone' },
-  { key: 'games', header: 'Games', numeric: true },
   {
     key: 'on_time_pct',
-    header: 'On Time',
-    render: (row) => formatPercent(row.on_time_pct),
-    sortValue: (row) => row.on_time_pct,
-    numeric: true,
-  },
-  {
-    key: 'on_time_win_rate',
-    header: 'WR On Time',
-    render: (row) => formatPercent(row.on_time_win_rate),
-    sortValue: (row) => row.on_time_win_rate,
+    header: 'On time',
+    render: (row) => (
+      <span className="land-on-time">
+        <span aria-hidden="true"><span style={{ width: `${row.on_time_pct}%` }} /></span>
+        {row.on_time_pct.toFixed(1)}%
+      </span>
+    ),
     numeric: true,
   },
   {
     key: 'behind_games',
-    header: 'Games Behind',
+    header: 'Games behind',
+    render: (row) => row.behind_games.toLocaleString(),
+    numeric: true,
+  },
+  {
+    key: 'on_time_win_rate',
+    header: 'Win % on time',
+    render: (row) => formatPercent(row.on_time_win_rate),
     numeric: true,
   },
   {
     key: 'behind_win_rate',
-    header: 'WR Behind',
+    header: 'Win % behind',
     render: (row) => formatPercent(row.behind_win_rate),
-    sortValue: (row) => row.behind_win_rate,
     numeric: true,
   },
 ];

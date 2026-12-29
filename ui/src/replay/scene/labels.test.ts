@@ -1,15 +1,144 @@
 import { describe, expect, it } from 'vitest';
-import { PLAYER, SAMPLE_CARDS, makeSampleStream } from '../fixtures/sampleStream';
+import { OPPONENT, PLAYER, SAMPLE_CARDS, makeSampleStream } from '../fixtures/sampleStream';
 import { StreamBuilder, card } from '../fixtures/streamBuilder';
 import { makeTokenStream } from '../fixtures/tokenStream';
-import { CARD_HEIGHT, layoutBoard } from '../layout';
+import { CARD_HEIGHT, CARD_WIDTH, layoutBoard, TAPPED_ROTATION } from '../layout';
 import { buildTimeline, stateAt } from '../reducer';
 import { countersText, sceneLabels } from './labels';
+import { ABILITY_GLYPHS, abilityIcons, creatureAbilities } from './abilities';
 
 describe('scene labels', () => {
   const stream = makeSampleStream();
   const timeline = buildTimeline(stream);
   const opts = { mirrorOpponent: false, hindsight: true, playerSeat: PLAYER };
+
+  it('uses the entry totals once, including counters, until stats change or the creature leaves', () => {
+    const b = new StreamBuilder();
+    b.add('game_start', { seats_hand_sizes: { 1: 0, 2: 0 }, library_sizes: { 1: 40, 2: 40 } });
+    b.add('move', {
+      obj: 'a', card: 'angel', from: 'limbo', to: 'battlefield', owner: PLAYER, controller: PLAYER,
+      reason: 'put', inferred: false, index: null, power: 3, toughness: 2,
+    });
+    b.add('counter', { obj: 'a', type: '+1/+1', delta: 1, total: 1 });
+    b.move('b', 'angel', 'limbo', 'battlefield', PLAYER, 'put');
+    b.add('pt', { obj: 'a', power: 4, toughness: 3 });
+    b.add('identity', { obj: 'a', card: 'copy', face_down: false, power: 0, toughness: 4 });
+    b.move('a', 'copy', 'battlefield', 'graveyard', PLAYER, 'destroy');
+    const cards = { angel: card('Lightstall Inquisitor', 'Creature', { power: '2', toughness: '1' }), copy: card('Copy', 'Creature') };
+    const tl = buildTimeline(b.build(cards, { playerSeat: PLAYER }));
+    const stat = (seq: number, obj = 'a') => sceneLabels(layoutBoard(stateAt(tl, seq), opts), cards).find(l => l.id === 'stat:' + obj);
+    expect(stat(3)).toMatchObject({ text: '3/2', emphasis: true });
+    expect(stat(3, 'b')?.text).toBe('2/1');
+    expect(stat(4)?.text).toBe('4/3');
+    expect(stat(5)?.text).toBe('0/4');
+    expect(stateAt(tl, 6).objects.get('a')?.power).toBeNull();
+    expect(stat(1)?.text).toBe('3/2');
+  });
+
+  it('keeps a flying attacker in its row with icons in the visible bottom left when tapped', () => {
+    const seq = stream.events.find(e => e.kind === 'attack')!.seq;
+    const cards = { ...SAMPLE_CARDS, a1010: card('Flyer', 'Creature', { keywords: ['flying'] }) };
+    const scene = (step: number) => layoutBoard({ ...stateAt(timeline, step), cards }, opts);
+    const board = scene(seq);
+    const attacker = board.cards.find(c => c.obj === '215')!;
+    expect(attacker.flying).toBe(true);
+    expect(attacker.highlight).toBe('attacking');
+    expect(attacker.y).toBe(scene(seq - 1).cards.find(c => c.obj === '215')!.y);
+    for (const tapped of [true, false]) {
+      const creature = { ...attacker, tapped, rotZ: tapped ? TAPPED_ROTATION : 0, abilities: ['flying'] };
+      const labels = sceneLabels({ ...board, cards: [creature] }, cards);
+      const icons = labels.find(l => l.tone === 'abilities')!;
+      expect(icons.x).toBeCloseTo(-(tapped ? CARD_HEIGHT : CARD_WIDTH) * creature.scale / 2);
+      expect(icons.y).toBeCloseTo(-(tapped ? CARD_WIDTH : CARD_HEIGHT) * creature.scale / 2);
+    }
+  });
+
+  it('estimates only active attachment grants until a recorded set is available', () => {
+    const b = new StreamBuilder();
+    b.add('game_start', { seats_hand_sizes: { 1: 0, 2: 0 }, library_sizes: { 1: 40, 2: 40 } });
+    b.move('a', 'momo', 'limbo', 'battlefield', PLAYER, 'put');
+    b.move('b', 'bear', 'limbo', 'battlefield', PLAYER, 'put');
+    b.move('s', 'sheltered', 'limbo', 'battlefield', PLAYER, 'put');
+    b.add('attach', { obj: 's', to: 'a' });
+    b.add('pt', { obj: 'a', power: 2, toughness: 1 });
+    b.move('s', 'sheltered', 'battlefield', 'graveyard', PLAYER, 'destroy');
+    b.add('move', {
+      obj: 'other', card: 'sheltered', from: 'limbo', to: 'exile', owner: OPPONENT, controller: OPPONENT,
+      reason: 'exile', inferred: false, index: null, with: 'a',
+    });
+    b.move('e', 'wings', 'limbo', 'battlefield', PLAYER, 'put');
+    b.add('attach', { obj: 'e', to: 'b' });
+    b.add('attach', { obj: 'e', to: 'a' });
+    b.add('abilities', { obj: 'a', card: 'momo', previous: null, abilities: [] });
+    const cards = {
+      momo: card('Momo, Friendly Flier', 'Creature', { keywords: ['flying'], power: '1', toughness: '1' }),
+      bear: card('Bear', 'Creature'),
+      sheltered: card('Sheltered by Ghosts', 'Enchantment', { attachment_keywords: ['lifelink', 'ward'] }),
+      wings: card('Wings', 'Artifact', { attachment_keywords: ['flying'] }),
+    };
+    const tl = buildTimeline(b.build(cards, { playerSeat: PLAYER }));
+    const at = (seq: number, obj = 'a') => layoutBoard(stateAt(tl, seq), opts).cards.find(p => p.obj === obj)!;
+    const icons = (seq: number) => creatureAbilities(at(seq), cards.momo);
+    expect(icons(3)).toEqual(['flying']);
+    expect(icons(4)).toEqual(['flying', 'lifelink', 'ward']);
+    expect(at(5)).toMatchObject({ power: '2', toughness: '1' });
+    expect(icons(6)).toEqual(['flying']);
+    expect(at(7).under).toEqual([{ obj: 'other', card: 'sheltered', zone: 'exile' }]);
+    expect(icons(7)).toEqual(['flying']);
+    expect(at(9, 'b').flying).toBe(true);
+    expect(at(10, 'b').flying).toBe(false);
+    expect(icons(10)).toEqual(['flying']);
+    expect(icons(11)).toEqual([]);
+    expect(at(11).flying).toBe(false);
+    expect(icons(5)).toEqual(['flying', 'lifelink', 'ward']);
+  });
+
+  it('keeps temporary abilities on one creature while seeking, splitting and rejoining token stacks', () => {
+    const b = new StreamBuilder();
+    b.add('game_start', { seats_hand_sizes: { 1: 0, 2: 0 }, library_sizes: { 1: 40, 2: 40 } });
+    b.turnStart(1, PLAYER);
+    for (const obj of ['a', 'b']) {
+      b.add('move', {
+        obj, card: 'bird', from: 'limbo', to: 'battlefield', owner: PLAYER, controller: PLAYER,
+        reason: 'token_create', inferred: false, index: null, abilities: ['flying'],
+      });
+    }
+    const protectedBird = ['double strike', 'flying', 'hexproof', 'indestructible', 'vigilance'];
+    b.add('abilities', { obj: 'a', card: 'bird', previous: ['flying'], abilities: protectedBird });
+    b.turnStart(2, OPPONENT);
+    b.add('abilities', { obj: 'a', card: 'bird', previous: protectedBird, abilities: [] });
+    b.add('abilities', { obj: 'a', card: 'bird', previous: [], abilities: ['flying'] });
+    b.move('a', 'bird', 'battlefield', 'graveyard', PLAYER, 'sba');
+    const built = b.build({
+      bird: card('Bird', 'Creature', { power: '1', toughness: '1', is_token: true, keywords: ['flying'] }),
+    }, { playerSeat: PLAYER });
+    const tl = buildTimeline(built);
+    const at = (seq: number) => layoutBoard(stateAt(tl, seq), opts);
+    const labels = (seq: number) => sceneLabels(at(seq), built.cards).filter(l => l.tone === 'abilities');
+    expect(labels(3).map(l => l.abilities)).toEqual([['flying']]);
+    expect(at(6).cards.find(c => c.obj === 'a')?.flying).toBeFalsy();
+    expect(labels(6).map(l => l.obj)).toEqual(['b']);
+    expect(labels(7)).toHaveLength(1);
+    expect(stateAt(tl, 8).objects.get('a')?.abilities).toBeUndefined();
+    for (const seq of [5, 4]) {
+      expect(labels(seq)).toHaveLength(2);
+      const active = labels(seq).find(l => l.obj === 'a')!.abilities!;
+      expect(active).toEqual(['flying', 'hexproof', 'indestructible', 'double strike', 'vigilance']);
+      const icons = abilityIcons(active);
+      expect(icons.map(i => i.glyph)).toEqual([ABILITY_GLYPHS.flying, ABILITY_GLYPHS.hexproof, ABILITY_GLYPHS.indestructible, '+2']);
+      expect(new Set(icons.map(i => i.color)).size).toBe(4);
+    }
+  });
+
+  it('uses printed abilities and counters for older games, once each and only on visible creatures', () => {
+    const state = stateAt(timeline, stream.events.find(e => e.kind === 'pt')!.seq);
+    const p = layoutBoard(state, opts).cards.find(c => c.obj === 'tok1')!;
+    const creature = { ...p, counters: { Reach: 1, 'double strike': 2, vigilance: 0 } };
+    const printed = card('Test', 'Creature', { keywords: ['reach', 'lifelink', 'flashback'] });
+    expect(creatureAbilities(creature, printed)).toEqual(['reach', 'double strike', 'lifelink']);
+    expect(creatureAbilities({ ...creature, faceUp: false }, printed)).toEqual([]);
+    expect(creatureAbilities({ ...creature, abilities: [] }, printed)).toEqual([]);
+  });
 
   it('labels every pile except empty command zones', () => {
     const state = stateAt(timeline, stream.turns[0].first_seq);
@@ -53,6 +182,7 @@ describe('scene labels', () => {
     // Badge across the lower edge, counters across the upper edge.
     expect(badge.y).toBeLessThan(0);
     expect(chip.y).toBeGreaterThan(0);
+    expect(chip.y).toBeLessThan(CARD_HEIGHT * 0.35);
     // An unmodified creature shows its printed values, not emphasized.
     const plain = labels.find((l) => l.id === 'stat:215');
     expect(plain?.text).toMatch(/^\d+\/\d+$/);

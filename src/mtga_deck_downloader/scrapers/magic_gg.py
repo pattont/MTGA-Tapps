@@ -6,8 +6,14 @@ from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
+from mtga_deck_downloader.fetching import FetchCache, parallel_reads
 from mtga_deck_downloader.models import DeckEntry, MatchFormat
-from mtga_deck_downloader.scrapers.common import ScrapeError, create_session, decode_response_text
+from mtga_deck_downloader.scrapers.common import (
+    ScrapeError,
+    SessionPool,
+    create_session,
+    decode_response_text,
+)
 
 
 class MagicGGScraper:
@@ -58,33 +64,39 @@ class MagicGGScraper:
     )
 
     def __init__(self) -> None:
-        self._session = create_session()
-        self._results_cache: dict[tuple[str, int], list[DeckEntry]] = {}
+        self._session = SessionPool(create_session)
+        self._results_cache = FetchCache()
 
     def fetch_decks(self, selected_format: MatchFormat, limit: int = 50) -> list[DeckEntry]:
         cache_key = (selected_format.value, limit)
-        if cache_key in self._results_cache:
-            return list(self._results_cache[cache_key])
+        cached = self._results_cache.get(cache_key)
+        if cached is not None:
+            return list(cached)
 
         index_html = self._get_text(self.INDEX_URL)
         article_urls = self._extract_article_urls(index_html)
         if not article_urls:
             raise ScrapeError("No article links were discovered on magic.gg/decklists.")
 
+        def read(url):
+            return self._extract_article_decks(
+                article_html=self._get_text(url), article_url=url, selected_format=selected_format
+            )[: self.MAX_DECKS_PER_ARTICLE]
+
+        urls = [
+            url
+            for url in article_urls[: self.MAX_ARTICLES_TO_SCAN]
+            if selected_format is MatchFormat.ANY
+            or self._hint_format_from_article_url(url) in (None, selected_format)
+        ]
         decks: list[DeckEntry] = []
-        for article_url in article_urls[: self.MAX_ARTICLES_TO_SCAN]:
-            hinted = self._hint_format_from_article_url(article_url)
-            if selected_format is not MatchFormat.ANY and hinted is not None and hinted is not selected_format:
-                continue
-            article_html = self._get_text(article_url)
-            article_decks = self._extract_article_decks(
-                article_html=article_html,
-                article_url=article_url,
-                selected_format=selected_format,
-            )
-            decks.extend(article_decks[: self.MAX_DECKS_PER_ARTICLE])
-            if len(decks) >= limit:
-                break
+        while urls and len(decks) < limit:
+            # Even a full article can supply only twelve. Avoid speculative reads
+            # once a single article could finish the list.
+            count = min(3, 1 + (limit - len(decks) - 1) // self.MAX_DECKS_PER_ARTICLE)
+            batch, urls = urls[:count], urls[count:]
+            for article in parallel_reads(read, batch):
+                decks.extend(article)
 
         final = decks[:limit]
         self._results_cache[cache_key] = list(final)
@@ -271,7 +283,9 @@ class MagicGGScraper:
         return unescape(decoded)
 
     @staticmethod
-    def _detect_format(event_name: str, article_title: str = "", article_url: str = "") -> MatchFormat:
+    def _detect_format(
+        event_name: str, article_title: str = "", article_url: str = ""
+    ) -> MatchFormat:
         lowered = " ".join([event_name, article_title, article_url]).lower()
         if "bo3" in lowered or "best of 3" in lowered or "traditional" in lowered:
             return MatchFormat.BO3

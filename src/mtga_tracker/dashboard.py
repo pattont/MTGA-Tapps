@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_right
 import collections
 import functools
 import hashlib
@@ -44,7 +45,14 @@ from .draw_quality import (
     hypergeom_tail_at_most,
     is_land_row,
 )
-from .colors import _MANA_PIP_RE, color_combo_label, colors_in_name, normalize_colors
+from .colors import (
+    _MANA_PIP_RE,
+    color_combo_label,
+    colors_from_label,
+    colors_in_name,
+    deck_color_evidence,
+    normalize_colors,
+)
 from .colors import score_deck_colors as _score_deck_colors
 from . import (
     deck_names_file,
@@ -55,6 +63,7 @@ from . import (
     review_store,
 )
 from .deck_names import deck_types as _deck_types
+from .deck_names import deck_types_by_color
 from .deck_names import group_of as _deck_group
 from . import match_results as match_rules
 from .deck_names import split_name as _split_deck_name
@@ -449,6 +458,56 @@ def _card_name_aliases(display_name: Optional[str]) -> Set[str]:
     if " // " in clean_name:
         aliases.update(part.strip() for part in clean_name.split(" // ") if part.strip())
     return aliases
+
+
+# _clean_card_name strips leading whitespace too. Include these prefixes in
+# the index lookup so even padded names from old summaries can be linked.
+_LEADING_SPACE = tuple(chr(i) for i in range(0x3001) if chr(i).isspace())
+
+
+def _timeline_cards(
+    conn: sqlite3.Connection, rows: List[Dict[str, Any]], cache_scope: Optional[str] = None
+) -> Dict[str, Optional[str]]:
+    """Resolve bracketed names, including cards known only from other games."""
+    wanted = {
+        name
+        for row in rows
+        for match in _BRACKET_CONTENT_RE.finditer(str(row.get("text") or ""))
+        if (name := _clean_card_name(match.group(1)))
+    }
+    if not wanted:
+        return {}
+    if game_derived.index_exists(conn, "idx_card_summary_name_nocase"):
+        # One covering index range per prefix, including "(Type)" variants.
+        # Fetch the table row only for the first occurrence of each spelling.
+        # A missing type may have been filled on a later copy: in that case
+        # fall through to the original scan, preserving its exact tie break.
+        first: Dict[str, Tuple[int, Optional[str]]] = {}
+        for _, chunk in _in_chunks(sorted(wanted.union(_LEADING_SPACE))):
+            values = ",".join(["(?)"] * len(chunk))
+            for rid, raw, category in conn.execute(
+                f"""
+                WITH prefixes(name) AS (VALUES {values})
+                SELECT rowid, display_name, type_category FROM game_card_summary
+                WHERE rowid IN (
+                    SELECT MIN(s.rowid) FROM prefixes p
+                    CROSS JOIN game_card_summary s
+                    WHERE s.display_name COLLATE NOCASE >= p.name
+                      AND s.display_name COLLATE NOCASE < p.name || char(0x10ffff)
+                    GROUP BY s.display_name
+                )
+                """,
+                chunk,
+            ):
+                name = _clean_card_name(raw)
+                if name and name in wanted and (name not in first or rid < first[name][0]):
+                    first[name] = (rid, category)
+        if all(category for _, category in first.values()):
+            return {name: category for name, (_, category) in first.items()}
+
+    from .live_api import _linkable_cards
+
+    return _linkable_cards(conn, cache_scope)
 
 
 def _timeline_text_segments(
@@ -894,17 +953,20 @@ def _compute_draw_quality_batch(
                 ):
                     if int(size or 0) > 0:
                         history_stats[pid] = (int(size), int(lands or 0))
+            # Sort each deck once. Scanning its entire history for every
+            # missing list made a frequently played deck quadratic. Only
+            # positive-size lists qualify, so a missing pid cannot pick itself.
+            times: Dict[str, List[str]] = {}
+            for name, entries in history.items():
+                entries = sorted(entry for entry in entries if entry[1] in history_stats)
+                history[name] = entries
+                times[name] = [at for at, _ in entries]
             for pid, (deck_name, played_at) in deck_of.items():
-                entries = [
-                    (at, other)
-                    for at, other in history.get(deck_name, [])
-                    if other != pid and other in history_stats
-                ]
-                if not entries:
-                    continue
-                before = [entry for entry in entries if entry[0] <= played_at]
-                pick = max(before) if before else min(entries)
-                borrowed[pid] = history_stats[pick[1]]
+                if times.get(deck_name):
+                    # Last at or before, otherwise first after. Sorting tuples
+                    # preserves the participant-id tie break in both directions.
+                    index = max(0, bisect_right(times[deck_name], played_at) - 1)
+                    borrowed[pid] = history_stats[history[deck_name][index][1]]
 
     result: Dict[str, Dict[str, Any]] = {}
     for pid in ids:
@@ -955,23 +1017,24 @@ def _compute_opponent_letters(
     """Opponent colour letters per game from the cards the opponent revealed
     and, for Brawl, their recorded commanders. One grouped pass per slice of
     games (a correlated subquery per row costs far more over a history)."""
-    revealed: Dict[str, str] = {}
+    revealed: Dict[str, List[str]] = collections.defaultdict(list)
     commander: Dict[str, str] = {}
     try:
+        cost = "c.mana_cost" if "mana_cost" in _table_columns(conn, "cards") else "NULL"
         for placeholders, chunk in _in_chunks(game_ids):
-            for game_id, letters in conn.execute(
+            for game_id, identity, mana_cost in conn.execute(
                 f"""
-                SELECT s.game_id,
-                       GROUP_CONCAT(CASE WHEN c.color_identity IS NOT NULL THEN c.color_identity || 'C' END, '')
+                SELECT s.game_id, c.color_identity, {cost}
                 FROM game_card_summary s
                 JOIN participants po ON po.id = s.participant_id AND po.role = 'opponent'
                 JOIN cards c ON c.id = s.card_id
                 WHERE s.game_id IN ({placeholders})
-                GROUP BY s.game_id
                 """,
                 chunk,
             ):
-                revealed[str(game_id)] = str(letters or "")
+                evidence = deck_color_evidence(identity, mana_cost)
+                if evidence is not None:
+                    revealed[str(game_id)].append(evidence + "C")
             for game_id, letters in conn.execute(
                 f"""
                 SELECT po.game_id,
@@ -988,7 +1051,7 @@ def _compute_opponent_letters(
     except sqlite3.OperationalError:
         return {}
     return {
-        game_id: (revealed.get(game_id, ""), commander.get(game_id, ""))
+        game_id: ("".join(revealed.get(game_id, ())), commander.get(game_id, ""))
         for game_id in set(revealed) | set(commander)
     }
 
@@ -1019,9 +1082,10 @@ def _opponent_color_letters(
                 """,
                 (participant_id,),
             ).fetchone()[0]
+        cost = "c.mana_cost" if "mana_cost" in _table_columns(conn, "cards") else "NULL"
         rows = conn.execute(
-            """
-            SELECT c.color_identity
+            f"""
+            SELECT c.color_identity, {cost}
             FROM game_card_summary s
             JOIN cards c ON c.id = s.card_id
             WHERE s.game_id = ? AND s.participant_id = ?
@@ -1031,7 +1095,11 @@ def _opponent_color_letters(
         ).fetchall()
     except sqlite3.OperationalError:
         return ""
-    revealed_letters = "".join(str(row[0]) + "C" for row in rows)
+    revealed_letters = "".join(
+        letters + "C"
+        for identity, cost in rows
+        if (letters := deck_color_evidence(identity, cost)) is not None
+    )
     return _display_opponent_colors(raw_format, revealed_letters, commander_letters)
 
 
@@ -2250,11 +2318,13 @@ def _schedule_rows(
     conn: sqlite3.Connection, where: str, params: List[Any]
 ) -> Dict[str, List[Dict[str, Any]]]:
     """Win rate by weekday and by time-of-day bucket."""
+    from .habits import TIME_BUCKET, WEEKDAY
+
     weekday_rows = _dict_rows(
         conn.execute(
             f"""
             SELECT
-              CAST(strftime('%w', COALESCE(g.started_at, g.ended_at)) AS INTEGER) AS weekday,
+              {WEEKDAY} AS weekday,
               COUNT(*) AS games,
               SUM(g.outcome = 'win') AS wins,
               SUM(g.outcome = 'loss') AS losses,
@@ -2276,12 +2346,7 @@ def _schedule_rows(
         conn.execute(
             f"""
             SELECT
-              CASE
-                WHEN CAST(strftime('%H', COALESCE(g.started_at, g.ended_at)) AS INTEGER) BETWEEN 5 AND 11 THEN 0
-                WHEN CAST(strftime('%H', COALESCE(g.started_at, g.ended_at)) AS INTEGER) BETWEEN 12 AND 16 THEN 1
-                WHEN CAST(strftime('%H', COALESCE(g.started_at, g.ended_at)) AS INTEGER) BETWEEN 17 AND 21 THEN 2
-                ELSE 3
-              END AS bucket,
+              {TIME_BUCKET} AS bucket,
               COUNT(*) AS games,
               SUM(g.outcome = 'win') AS wins,
               SUM(g.outcome = 'loss') AS losses,
@@ -2612,12 +2677,12 @@ def _opener_land_rows(
 
 def _mana_readiness_rows(
     conn: sqlite3.Connection, where: str, params: List[Any]
-) -> List[Dict[str, Any]]:
+) -> Tuple[List[Dict[str, Any]], Set[str]]:
     """Land availability on curve: had N lands by (global) turn N, with win rates.
 
     Uses opening-hand lands plus visible drawn lands with a known turn number.
-    Games with unknown-turn land draws are excluded per threshold to avoid
-    counting a land as late/early when its draw turn was not captured.
+    Return the qualifying player ids alongside the rows so the distribution
+    uses the exact same games, including when some land draws lack turns.
     """
     stored = _derived_join(conn)
     games = conn.execute(
@@ -2636,11 +2701,11 @@ def _mana_readiness_rows(
         params,
     ).fetchall()
     if not games:
-        return []
+        return [], set()
     # Land draws of the games with no stored turns are read from their rows.
     land_draws = _compute_land_draw_turns(conn, (row[1] for row in games if row[4] is None))
     thresholds = (2, 3, 4, 5)
-    eligible = 0
+    participants: Set[str] = set()
     # Per threshold: [on-time wins, on-time losses, behind wins, behind losses].
     counts = [[0, 0, 0, 0] for _ in thresholds]
     for outcome, participant_id, opening_cards, opening_lands, stored_turns in games:
@@ -2653,13 +2718,14 @@ def _mana_readiness_rows(
         )
         if any(turn is None for turn in draws):
             continue
-        eligible += 1
+        participants.add(participant_id)
         lost = 0 if outcome == "win" else 1
         opening_lands = int(opening_lands or 0)
         for index, threshold in enumerate(thresholds):
             lands_by_turn = opening_lands + sum(1 for turn in draws if int(turn) <= threshold)
             counts[index][(0 if lands_by_turn >= threshold else 2) + lost] += 1
 
+    eligible = len(participants)
     rows: List[Dict[str, Any]] = []
     for threshold, tally in zip(thresholds, counts):
         on_time = {"wins": tally[0], "losses": tally[1]}
@@ -2684,7 +2750,7 @@ def _mana_readiness_rows(
                 ),
             }
         )
-    return rows
+    return rows, participants
 
 
 #: Damage to the opposing player per own turn. The second Aggro threshold
@@ -3226,6 +3292,7 @@ def _grouped_format_rows(
     field for older dashboard clients.
     """
     hide_midweek = "midweek_magic" in _hidden_mode_keys()
+    # Both pages need all queues for the shares. Only timed games count toward averages.
     raw_rows = _dict_rows(
         conn.execute(
             f"""
@@ -3234,7 +3301,9 @@ def _grouped_format_rows(
               COALESCE(m.best_of, 1) AS best_of,
               COUNT(*) AS games,
               SUM(g.outcome = 'win') AS wins,
-              SUM(g.outcome = 'loss') AS losses
+              SUM(g.outcome = 'loss') AS losses,
+              SUM(g.duration_seconds) AS duration_seconds,
+              COUNT(g.duration_seconds) AS timed_games
             FROM games g
             JOIN matches m ON m.id = g.match_id
             WHERE {where}
@@ -3253,6 +3322,10 @@ def _grouped_format_rows(
         entry["games"] += int(row["games"] or 0)
         entry["wins"] += int(row["wins"] or 0)
         entry["losses"] += int(row["losses"] or 0)
+        entry["timed_games"] = entry.get("timed_games", 0) + row["timed_games"]
+        entry["duration_seconds"] = entry.get("duration_seconds", 0) + (
+            row["duration_seconds"] or 0
+        )
         if row["raw_format"] not in entry["raw_formats"]:
             entry["raw_formats"].append(row["raw_format"])
 
@@ -3268,6 +3341,8 @@ def _grouped_format_rows(
         rows = []
         for entry in bucket.values():
             entry["win_rate"] = _win_rate(entry["wins"], entry["losses"])
+            if not entry["timed_games"]:
+                entry["duration_seconds"] = None
             if _format_mode_saved(entry["format_label"], *entry["raw_formats"]):
                 entry["saved_mode"] = True
             entry["raw_formats"] = ", ".join(sorted(entry["raw_formats"]))
@@ -3275,7 +3350,7 @@ def _grouped_format_rows(
         rows.sort(key=lambda item: (-item["games"], item["format_label"]))
         return rows
 
-    return _finish(top)[:20], []
+    return _finish(top), []
 
 
 def _deck_visuals(
@@ -3773,26 +3848,6 @@ _NEWEST_GAMES_CTE = """WITH newest AS (
                 )"""
 
 
-def _trend_range(
-    deck: Optional[str],
-    fmt: Optional[str],
-    trend_days: Optional[int],
-    trend_games: Optional[int],
-    db_path: Path,
-) -> Tuple[str, List[Any], str]:
-    """``(where, params, limit)`` of the Win Rate Trend's own range: the last
-    N days (0: all time) or the last N games, plus the 29 before them that
-    fill the first point's rolling window. Deck and format still apply; the
-    page's period does not."""
-    where, params = _games_filter(
-        deck,
-        fmt,
-        None if trend_games is not None else (trend_days or None),
-        db_path=db_path,
-    )
-    return where, params, (f"LIMIT {trend_games + 29}" if trend_games is not None else "")
-
-
 def _trend_rows(
     conn: sqlite3.Connection, where: str, params: List[Any], limit: str
 ) -> List[Dict[str, Any]]:
@@ -3816,23 +3871,61 @@ def _trend_rows(
     return rows
 
 
+def _overview_trend(
+    conn: sqlite3.Connection,
+    db_path: Path,
+    deck: Optional[str],
+    fmt: Optional[str],
+    days: Optional[int],
+    games: Optional[int],
+    chart_context: bool,
+) -> List[Dict[str, Any]]:
+    """Keep the trend independent of the page period, retaining deck and format.
+
+    Older clients expect 29 extra games for game counts and no extras for days.
+    With chart context we can show up to 30 earlier points and need 29 more
+    games to fill the first rolling window. The tracker owns the date boundary.
+    """
+    where, params = _games_filter(deck, fmt, None if games else days, db_path=db_path)
+    if games:
+        limit = games + (59 if chart_context else 29)
+        rows = _trend_rows(conn, where, params, f"LIMIT {limit}")
+        if not chart_context:
+            return rows
+        earlier, selected = rows[:-games], rows[-games:]
+    else:
+        selected = _trend_rows(conn, where, params, "")
+        if not chart_context or not days or not selected:
+            return selected
+        # Every game tied at the first timestamp is already in the selection.
+        where, params = _games_filter(deck, fmt, None, db_path=db_path)
+        stamp = _GAME_TIME_SQL.format(alias="g.")
+        earlier = _trend_rows(
+            conn, f"{where} AND {stamp} < ?", [*params, selected[0]["started_at"]], "LIMIT 59"
+        )
+    for row in earlier:
+        row["before_range"] = True
+    return earlier + selected
+
+
 def snapshot_trend(
     db_path: Path = DEFAULT_DB_PATH,
     deck: Optional[str] = None,
     fmt: Optional[str] = None,
     trend_days: Optional[int] = None,
     trend_games: Optional[int] = None,
+    chart_context: bool = False,
 ) -> List[Dict[str, Any]]:
     """``dashboard_snapshot(...)["trend"]`` for a trend range, without the
     rest of the Overview (which a trend range does not change)."""
     db_path = Path(db_path).expanduser()
     if not db_path.is_file():
         raise FileNotFoundError(f"Dashboard database not found: {db_path}")
-    where, params, limit = _trend_range(deck, fmt, trend_days, trend_games, db_path)
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
     with sqlite3.connect(db_uri, uri=True) as conn:
         conn.execute("PRAGMA query_only = ON")
-        return _trend_rows(conn, where, params, limit)
+        conn.execute("BEGIN")
+        return _overview_trend(conn, db_path, deck, fmt, trend_days, trend_games, chart_context)
 
 
 def dashboard_snapshot(
@@ -3845,6 +3938,7 @@ def dashboard_snapshot(
     until: Optional[str] = None,
     trend_days: Optional[int] = None,
     trend_games: Optional[int] = None,
+    chart_context: bool = False,
 ) -> Dict[str, Any]:
     """Return dashboard-friendly aggregate data from SQLite.
 
@@ -3852,19 +3946,13 @@ def dashboard_snapshot(
     `fmt` matches the raw queue/format string, and `days` keeps games started
     today or in the N - 1 days before it (whole calendar days, local time:
     `_day_window_start`). A trend range overrides the overview's
-    days/since/until range; game-count ranges include 29 earlier games so the
-    first plotted point can use the full 30-game rolling window.
+    days/since/until range. With chart_context, earlier games carry
+    before_range and rank snapshots include the stored match result when available.
     """
     db_path = Path(db_path).expanduser()
     if not db_path.is_file():
         raise FileNotFoundError(f"Dashboard database not found: {db_path}")
     where, params = _games_filter(deck, fmt, days, since, until, db_path=db_path)
-    if trend_days is not None or trend_games is not None:
-        trend_where, trend_params, trend_limit = _trend_range(
-            deck, fmt, trend_days, trend_games, db_path
-        )
-    else:
-        trend_where, trend_params, trend_limit = where, params, "LIMIT 200"
     db_uri = db_path.resolve().as_uri() + "?mode=ro"
     with sqlite3.connect(db_uri, uri=True) as conn, _PageReads(db_uri, conn) as reads:
         conn.execute("PRAGMA query_only = ON")
@@ -4118,13 +4206,6 @@ def dashboard_snapshot(
                     WHERE po.game_id = g.id AND po.role = 'opponent'
                   ) AS opponent_name,
                   (
-                    SELECT GROUP_CONCAT(CASE WHEN c.color_identity IS NOT NULL THEN c.color_identity || 'C' END, '')
-                    FROM game_card_summary s
-                    JOIN participants po ON po.id = s.participant_id AND po.role = 'opponent'
-                    JOIN cards c ON c.id = s.card_id
-                    WHERE s.game_id = g.id AND po.game_id = g.id
-                  ) AS opp_color_letters,
-                  (
                     SELECT GROUP_CONCAT(pc.card_name, ' & ')
                     FROM participant_commanders pc
                     WHERE pc.participant_id = p.id
@@ -4169,10 +4250,15 @@ def dashboard_snapshot(
         deck_visuals_read = reads.call(
             _deck_visuals, {row["deck_name"] for row in deck_rows}, first=True
         )
-        trend_rows = _trend_rows(conn, trend_where, trend_params, trend_limit)
+        if trend_days is not None or trend_games is not None:
+            trend_rows = _overview_trend(
+                conn, db_path, deck, fmt, trend_days, trend_games, chart_context
+            )
+        else:
+            trend_rows = _trend_rows(conn, where, params, "LIMIT 200")
         rank_progress_rows = _dict_rows(
             conn.execute(
-                """
+                f"""
                 SELECT
                   r.id,
                   r.captured_at,
@@ -4189,7 +4275,7 @@ def dashboard_snapshot(
                   r.game_id,
                   g.outcome,
                   m.best_of,
-                  p.deck_name
+                  p.deck_name{_match_result_column(conn) if chart_context else ""}
                 FROM rank_snapshots r
                 LEFT JOIN games g ON g.id = r.game_id
                 LEFT JOIN matches m ON m.id = r.match_id
@@ -4323,11 +4409,7 @@ def dashboard_snapshot(
         # that at once wait on each other for the interpreter at every row
         # (as two chains the page took 1.5 s where this takes 0.85), so they
         # stay on this thread, one after another, while the sums run.
-        mana_readiness_rows = _mana_readiness_rows(conn, where, params)
-        # Overall flood/screw/normal profile for the homepage's Land
-        # Statistics section — same computation the deck page uses, across
-        # every game the current filters cover.
-        land_profile = _deck_land_profile(conn, where, params)
+        mana_readiness_rows, land_profile = _land_statistics(conn, where, params)
         streaks = _streak_summary(conn, where, params)
         # (Opponent colours are a sum too once every game has its stored
         # row, but take a row per game for the games that have none.) One
@@ -4388,6 +4470,7 @@ def dashboard_snapshot(
         recent_deck_colors = _participant_deck_color_map(
             conn, (row.get("player_participant_id") for row in recent_rows)
         )
+        recent_letters = _opponent_letters(conn, (row["game_id"] for row in recent_rows))
         _attach_replay_availability(conn, recent_rows)
         for row in recent_rows:
             participant_id = row.pop("player_participant_id", None)
@@ -4421,7 +4504,7 @@ def dashboard_snapshot(
         )
         row["opp_colors"] = _display_opponent_colors(
             row.get("raw_format"),
-            row.pop("opp_color_letters", ""),
+            recent_letters.get(row["game_id"], ("", ""))[0],
             row.get("opponent_commander_colors"),
         )
         if "player_commander_colors" in row:
@@ -4726,7 +4809,6 @@ def deck_detail(
         composition_rows, version_rows, sideboard_summary = _deck_decklist_analysis(
             conn, where, params
         )
-        mana_readiness_rows = _mana_readiness_rows(conn, where, params)
         format_rows, midweek_rows = _grouped_format_rows(conn, where, params)
         matchup_rows = _matchup_rows(conn, where, params)
         matchup_decks = _matchup_deck_info(conn, where, params)
@@ -4951,13 +5033,6 @@ def deck_detail(
                   p.deck_size,
                   CASE p.went_first WHEN 1 THEN 'On the play' WHEN 0 THEN 'On the draw' ELSE NULL END AS play_draw,
                   (
-                    SELECT GROUP_CONCAT(CASE WHEN c.color_identity IS NOT NULL THEN c.color_identity || 'C' END, '')
-                    FROM game_card_summary s
-                    JOIN participants po ON po.id = s.participant_id AND po.role = 'opponent'
-                    JOIN cards c ON c.id = s.card_id
-                    WHERE s.game_id = g.id AND po.game_id = g.id
-                  ) AS opp_color_letters,
-                  (
                     SELECT GROUP_CONCAT(pc.card_name, ' & ')
                     FROM participant_commanders pc
                     WHERE pc.participant_id = p.id
@@ -5048,7 +5123,7 @@ def deck_detail(
             pass
         if deck_commanders and deck_export.get("available"):
             deck_export["text"] = _with_commander_block(deck_export.get("text"), deck_commanders)
-        land_profile = _deck_land_profile(conn, where, params)
+        mana_readiness_rows, land_profile = _land_statistics(conn, where, params)
         account_rows = _dict_rows(
             conn.execute(
                 f"""
@@ -5073,6 +5148,7 @@ def deck_detail(
             row["is_flood"] = quality["is_flood"]
             row["is_screw"] = quality["is_screw"]
             row["is_land_streak"] = quality["is_land_streak"]
+        recent_letters = _opponent_letters(conn, (row["game_id"] for row in recent_rows))
         _attach_replay_availability(conn, recent_rows)
 
     for row in recent_rows:
@@ -5081,7 +5157,7 @@ def deck_detail(
         )
         row["opp_colors"] = _display_opponent_colors(
             row.get("raw_format"),
-            row.pop("opp_color_letters", ""),
+            recent_letters.get(row["game_id"], ("", ""))[0],
             row.get("opponent_commander_colors"),
         )
         if "player_commander_colors" in row:
@@ -5307,7 +5383,20 @@ def _latest_inventory(conn: sqlite3.Connection) -> Optional[Dict[str, Any]]:
     }
 
 
-def _deck_land_profile(conn: sqlite3.Connection, where: str, params: List[Any]) -> Dict[str, Any]:
+def _land_statistics(
+    conn: sqlite3.Connection, where: str, params: List[Any]
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    rows, participants = _mana_readiness_rows(conn, where, params)
+    return rows, _deck_land_profile(conn, where, params, turn_participants=participants)
+
+
+def _deck_land_profile(
+    conn: sqlite3.Connection,
+    where: str,
+    params: List[Any],
+    *,
+    turn_participants: Optional[Set[str]] = None,
+) -> Dict[str, Any]:
     """Flood / screw / normal split across a deck's games, plus land count.
 
     Lands and deck size come from the newest registered decklist (see
@@ -5340,7 +5429,10 @@ def _deck_land_profile(conn: sqlite3.Connection, where: str, params: List[Any]) 
     ).fetchall()
     deck_size: Optional[int] = None
     lands: Optional[int] = None
-    flood = screw = normal = 0
+    counts = {"normal_games": 0, "flood_games": 0, "screw_games": 0}
+    # Keep the full draw-quality averages and report counts independent of
+    # Land Availability. Count its subset in this same pass over the summaries.
+    with_turns = counts.copy()
     sum_cards_seen = sum_lands_seen = sum_draws = sum_land_draws = 0
     expected_land_pct: Optional[float] = None
     summaries, computed = _draw_summary_batch(
@@ -5393,12 +5485,10 @@ def _deck_land_profile(conn: sqlite3.Connection, where: str, params: List[Any]) 
         sum_land_draws += int(land_draws or 0)
         if newest_classified is None:
             newest_classified = (participant_id, row_deck_size)
-        if is_flood:
-            flood += 1
-        elif is_screw:
-            screw += 1
-        else:
-            normal += 1
+        key = "flood_games" if is_flood else "screw_games" if is_screw else "normal_games"
+        counts[key] += 1
+        if turn_participants is not None and participant_id in turn_participants:
+            with_turns[key] += 1
     if newest_listed is None:
         newest_listed = newest_any_listed
     wanted = [entry for entry in (newest_listed, newest_classified) if entry is not None]
@@ -5412,7 +5502,7 @@ def _deck_land_profile(conn: sqlite3.Connection, where: str, params: List[Any]) 
         lands = listed.get("deck_lands")
     if newest_classified is not None and newest_classified[0] in details:
         expected_land_pct = details[newest_classified[0]].get("expected_land_rate")
-    classified = flood + screw + normal
+    classified = sum(counts.values())
     # The deck's land ratio comes from its newest registered decklist (the same
     # numbers shown in Land Statistics); only decks with no decklist at all
     # fall back to the per-game estimate.
@@ -5422,10 +5512,9 @@ def _deck_land_profile(conn: sqlite3.Connection, where: str, params: List[Any]) 
     return {
         "deck_size": deck_size,
         "lands": lands,
-        "flood_games": flood,
-        "screw_games": screw,
-        "normal_games": normal,
+        **counts,
         "classified_games": classified,
+        **({"with_turns": with_turns} if turn_participants is not None else {}),
         # Deck-level draw-quality averages across the classified games.
         "avg_cards_seen": avg_cards_seen,
         "avg_lands_seen": round(sum_lands_seen / classified, 1) if classified else None,
@@ -5694,6 +5783,10 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
 
         if player is not None:
             player["commanders"] = _participant_commanders(player_participant_id)
+            # Use the submitted list for this game, including any sideboard changes.
+            player["colors"] = _participant_deck_color_map(conn, [player_participant_id]).get(
+                str(player_participant_id), ""
+            )
         if opponent is not None:
             opponent["commanders"] = _participant_commanders(opponent_participant_id)
 
@@ -5917,16 +6010,7 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
             )
             seen = [turn for alias in aliases for turn in opponent_seen_turns.get(alias, [])]
             row["first_seen_turn"] = min(seen) if seen else None
-        linkable_cards: Dict[str, Optional[str]] = {}
-        for display_name, type_category in conn.execute(
-            """
-            SELECT DISTINCT display_name, type_category
-            FROM game_card_summary
-            """
-        ):
-            clean_name = _clean_card_name(display_name)
-            if clean_name and (clean_name not in linkable_cards or not linkable_cards[clean_name]):
-                linkable_cards[clean_name] = type_category
+        linkable_cards = _timeline_cards(conn, timeline)
         for row in timeline:
             row["text_segments"] = _timeline_text_segments(
                 str(row.get("text") or ""), linkable_cards
@@ -6140,14 +6224,18 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
 
     annotation = game_annotation(db_path, game_id)
     opponent_payload = dict(opponent or {})
-    opponent_payload["colors"] = opponent_colors
-    opponent_payload["color_label"] = color_combo_label(opponent_colors)
     stored = (
         opponent_payload.get("deck_match"),
         opponent_payload.get("deck_match_source"),
         opponent_payload.get("deck_archetype"),
     )
     shown, shown_source = deck_names_games.shown_name(*stored, name_rules)
+    # The pips and the pencil must reopen on the player's choice. A generic
+    # "4c" name doesn't identify the four colours, so keep the observed set.
+    if shown_source in (deck_names_games.USER_SOURCE, deck_names_games.RENAMED_SOURCE):
+        opponent_colors = colors_from_label(shown) or opponent_colors
+    opponent_payload["colors"] = opponent_colors
+    opponent_payload["color_label"] = color_combo_label(opponent_colors)
     # The name Opponent Deck Type shows, and where it came from ("colors":
     # the colour label, None when no colour is known; "user": the player's;
     # "renamed": a rename rule's, with the automatic name it replaces).
@@ -6354,10 +6442,8 @@ def opponent_detail(
     }
 
 
-#: The focus view's card list: at most this many cards, and only for an
-#: opponent deck faced at least this often.
+#: Show observed cards from the first game, ranked by games played.
 _MATCHUP_CARDS_MAX = 12
-_MATCHUP_CARDS_MIN_GAMES = 3
 #: Its latest games, as many as the Overview's Recent Games picks (``_NEWEST_GAMES_CTE``).
 _MATCHUP_RECENT_GAMES = 30
 #: Its wins and losses on the play and on the draw.
@@ -6507,6 +6593,8 @@ def matchup_detail(
                       SUM(g.outcome = 'loss' AND pp.went_first = 1),
                       SUM(g.outcome = 'win' AND pp.went_first = 0),
                       SUM(g.outcome = 'loss' AND pp.went_first = 0),
+                      SUM(g.total_turns), COUNT(g.total_turns),
+                      SUM(pp.mulligans > 0), COUNT(pp.mulligans),
                       MAX(g.started_at)
                     FROM games g
                     CROSS JOIN matches m ON m.id = g.match_id
@@ -6526,7 +6614,8 @@ def matchup_detail(
         totals = dict.fromkeys(_MATCHUP_TOTALS + _MATCHUP_PLAY_DRAW, 0)
         splits = {split: dict.fromkeys(_MATCHUP_TOTALS, 0) for split in _MATCHUP_DETAIL_SPLITS}
         ranked_formats: Dict[Any, bool] = {}
-        per_name: Dict[str, int] = {}
+        turns = turn_games = mulliganed = mulligan_games = 0
+        per_name: Dict[str, Dict[str, int]] = {}
         per_deck: Dict[str, Dict[str, int]] = {}
         last_faced: Optional[str] = None
         for shown, own_deck, raw_format, best_of, *counts, newest in rows:
@@ -6538,6 +6627,10 @@ def matchup_detail(
                 for index in range(len(_MATCHUP_GAME_NUMBERS))
             ]
             play_draw = [int(count or 0) for count in counts[12:16]]
+            turns += int(counts[16] or 0)
+            turn_games += counts[17]
+            mulliganed += int(counts[18] or 0)
+            mulligan_games += counts[19]
             for key, count in zip(_MATCHUP_TOTALS + _MATCHUP_PLAY_DRAW, game_counts + play_draw):
                 totals[key] += count
             bo3 = normalize_match_format(raw_format, default_best_of=int(best_of)).best_of == 3
@@ -6556,10 +6649,11 @@ def matchup_detail(
                 for number, number_counts in zip(_MATCHUP_GAME_NUMBERS, by_number):
                     for key, count in zip(_MATCHUP_TOTALS, number_counts):
                         splits[f"game{number}"][key] += count
-            per_name[shown] = per_name.get(shown, 0) + game_counts[0]
+            variant = per_name.setdefault(shown, dict.fromkeys(_MATCHUP_TOTALS, 0))
             own = per_deck.setdefault(own_deck, dict.fromkeys(_MATCHUP_TOTALS, 0))
             for key, count in zip(_MATCHUP_TOTALS, game_counts):
                 own[key] += count
+                variant[key] += count
             if newest is not None and (last_faced is None or str(newest) > last_faced):
                 last_faced = str(newest)
         if not totals["games"]:
@@ -6569,11 +6663,7 @@ def matchup_detail(
             for named_where, params in scopes
             for entry in _matchup_deck_info(conn, named_where, params)
         ]
-        cards = (
-            _matchup_cards(conn, scopes, constructed)
-            if totals["games"] >= _MATCHUP_CARDS_MIN_GAMES
-            else []
-        )
+        cards = _matchup_cards(conn, scopes, constructed)
         recent = _matchup_recent(conn, scopes, constructed, shown_sql)
         art = _matchup_art(conn, cards[0]["display_name"]) if cards else None
         bo3_matches = _matchup_bo3_matches(conn, scopes, constructed)
@@ -6584,13 +6674,14 @@ def matchup_detail(
     names = [
         {
             "name": found,
-            "games": games,
+            # Only a group shows the breakdown. Keep single-name answers unchanged.
+            **(record if len(per_name) > 1 else {"games": record["games"]}),
             **{key: by_name.get(found, {}).get(key) for key in ("colors", "source", "type")},
         }
-        for found, games in sorted(
-            per_name.items(), key=lambda item: (-item[1], order.get(item[0], len(order)))
+        for found, record in sorted(
+            per_name.items(), key=lambda item: (-item[1]["games"], order.get(item[0], len(order)))
         )
-        if games
+        if record["games"]
     ]
     decks = [
         {
@@ -6626,6 +6717,13 @@ def matchup_detail(
         "recent": recent,
         "names": names,
         "decks": decks,
+        "plan_group": group_text or (top["group"] if top else _deck_group(name, None)),
+        "insights": {
+            "avg_turns": round(turns / turn_games, 1) if turn_games else None,
+            "turn_games": turn_games,
+            "mulliganed": mulliganed,
+            "mulligan_games": mulligan_games,
+        },
     }
 
 
@@ -8465,8 +8563,9 @@ _FINGERPRINT_OWN_NAMES_SQL = """,
 #: only a digest of that text, not the text.
 _FINGERPRINT_DECK_MATCH_SQL = """,
   (SELECT COUNT(deck_match_source) || char(29) || COALESCE(GROUP_CONCAT(
-     CASE WHEN deck_match_source IS NOT NULL
-       THEN deck_match_source || char(30) || COALESCE(deck_match, '') END,
+     CASE WHEN deck_match_source IS NOT NULL OR deck_archetype IS NOT NULL
+       THEN COALESCE(deck_match_source, '') || char(30) || COALESCE(deck_match, '')
+            || char(30) || COALESCE(deck_archetype, '') END,
      char(31)), '')
    FROM participants)"""
 
@@ -8495,6 +8594,20 @@ SELECT
    FROM (SELECT * FROM review_builtin_reasons ORDER BY builtin)),
   (SELECT GROUP_CONCAT(from_key || char(30) || COALESCE(to_label, char(29)), char(31))
    FROM (SELECT from_key, to_label FROM review_reason_renames ORDER BY from_key))
+"""
+
+
+# Migration 54 keys every edit by outcome. The own rows already include side
+# and hidden in _FINGERPRINT_REVIEW_SIDES_SQL.
+_FINGERPRINT_INDEPENDENT_REASONS_SQL = """
+SELECT
+  (SELECT GROUP_CONCAT(COALESCE(origin, ''), char(31))
+   FROM (SELECT origin FROM review_reasons ORDER BY id)),
+  (SELECT GROUP_CONCAT(side || char(30) || builtin || char(30) || label || char(30)
+                       || hidden || char(30) || deleted, char(31))
+   FROM (SELECT * FROM review_builtin_reasons ORDER BY side, builtin)),
+  (SELECT GROUP_CONCAT(side || char(30) || from_key || char(30) || COALESCE(to_label, char(29)), char(31))
+   FROM (SELECT * FROM review_reason_renames ORDER BY side, from_key))
 """
 
 
@@ -8543,10 +8656,14 @@ def _analytics_fingerprint(db_path: Path, *, event_log: bool = True) -> Optional
             )
             if review is not None and review_store.edits_ready(conn):
                 review = tuple(review) + tuple(
-                    conn.execute(_FINGERPRINT_REVIEW_EDITS_SQL).fetchone()
+                    conn.execute(
+                        _FINGERPRINT_INDEPENDENT_REASONS_SQL
+                        if review_store.independent(conn)
+                        else _FINGERPRINT_REVIEW_EDITS_SQL
+                    ).fetchone()
                 )
             bookmarks = (
-                conn.execute(replay_bookmarks.FINGERPRINT_SQL).fetchone()
+                conn.execute(replay_bookmarks.fingerprint_sql(conn)).fetchone()
                 if replay_bookmarks.table_ready(conn)
                 else None
             )
@@ -8842,6 +8959,7 @@ def snapshot_body(
     until: Optional[str] = None,
     trend_days: Optional[int] = None,
     trend_games: Optional[int] = None,
+    chart_context: bool = False,
 ) -> bytes:
     """The ``/api/snapshot`` body, through the response cache.
 
@@ -8856,6 +8974,7 @@ def snapshot_body(
         ("format", fmt),
         ("days", days),
         ("season", season),
+        ("chart_context", 1 if chart_context else None),
         ("since", since),
         ("until", until),
     )
@@ -8866,7 +8985,14 @@ def snapshot_body(
         query,
         lambda: render_snapshot_json(
             dashboard_snapshot(
-                db_path, deck=deck, fmt=fmt, days=days, season=season, since=since, until=until
+                db_path,
+                deck=deck,
+                fmt=fmt,
+                days=days,
+                season=season,
+                since=since,
+                until=until,
+                chart_context=chart_context,
             )
         ),
     )
@@ -8880,6 +9006,7 @@ def snapshot_body(
                 ("format", fmt),
                 ("trend_days", trend_days),
                 ("trend_games", trend_games),
+                ("chart_context", 1 if chart_context else None),
             )
             if value is not None
         ]
@@ -8888,7 +9015,9 @@ def snapshot_body(
         db_path,
         _TREND_CACHE_PATH,
         trend_query,
-        lambda: render_snapshot_json(snapshot_trend(db_path, deck, fmt, trend_days, trend_games)),
+        lambda: render_snapshot_json(
+            snapshot_trend(db_path, deck, fmt, trend_days, trend_games, chart_context)
+        ),
     )
     key = (str(db_path), query, trend_query)
     with _response_cache_lock:
@@ -8937,7 +9066,7 @@ def warm_overview(db_path: Path) -> Optional[threading.Thread]:
             finally:
                 conn.close()
             if int(games or 0) >= _SIDE_BY_SIDE_MIN_GAMES:
-                snapshot_body(db_path, trend_days=30)
+                snapshot_body(db_path, trend_days=30, chart_context=True)
         except Exception:
             # Whoever opens the page builds it and sees what went wrong.
             pass
@@ -9079,6 +9208,34 @@ class DashboardHandler(BaseHTTPRequestHandler):
     #: Idle keep-alive connections release their thread after this long.
     timeout = 60
 
+    def _review_opener(self):
+        return getattr(getattr(self, "tracker_control", None), "reopen_review_callback", None)
+
+    def _reopen_game_review(self, payload):
+        from . import live_api
+
+        game_id = payload.get("game_id") if isinstance(payload, dict) else None
+        if not isinstance(game_id, str) or not game_id:
+            return 400, {"error": "A game is required."}
+        reopen = self._review_opener()
+        if not reopen:
+            return 409, {"error": "Open Tapps Tracker to review this game."}
+        live = live_api.build_live_payload(self.db_path, include_events=False)
+        if game_id != live_api.reviewable_game(live):
+            return 409, {"error": "This game is no longer on the scoreboard."}
+        reopen(game_id)
+        return 202, {"ok": True}
+
+    def _conditional_json(self, body: bytes, etag: str, headers: Dict[str, str]) -> None:
+        headers = {**headers, "ETag": etag}
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            for name, value in headers.items():
+                self.send_header(name, value)
+            self.end_headers()
+            return
+        _send_bytes(self, 200, body, "application/json; charset=utf-8", headers)
+
     def handle(self) -> None:
         """Treat a client dropping its connection as a normal close.
 
@@ -9121,7 +9278,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # Any write invalidates every memoized read body, whatever the fingerprint
         # sees. Sideboard plans are the exception: no cached body reads them.
         if (
-            parsed.path not in ("/api/sideboard-plans", "/api/sideboard-plans/remove")
+            parsed.path
+            not in ("/api/sideboard-plans", "/api/sideboard-plans/remove", "/api/live/review")
             # A delete's preview reads only.
             and parsed.path not in game_delete.PREVIEW_PATHS
             and not (
@@ -9218,7 +9376,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
                 payload = {}
             handled = deckfinder_api.handle_post(
-                parsed.path, payload if isinstance(payload, dict) else {}, self.db_path
+                parsed.path, payload if isinstance(payload, dict) else {}
             )
             if handled is not None:
                 status, body = handled
@@ -9278,25 +9436,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
             if parsed.path in (
                 "/api/settings/restore-defaults",
+                "/api/settings/post-game-review",
                 "/api/settings/ai",
                 "/api/settings/ai/prices",
             ):
-                # Changes many settings at once (the login item, the overlay),
-                # or Settings → AI's consent switch: only the local dashboard
-                # may ask, like updates.
+                # Restrict these settings changes to the local dashboard.
                 origin = urlparse(self.headers.get("Origin") or "")
                 content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip()
                 if (
                     origin.hostname and origin.hostname not in {"localhost", "127.0.0.1", "::1"}
                 ) or content_type != "application/json":
+                    action = {
+                        "/api/settings/restore-defaults": "restore defaults",
+                        "/api/settings/post-game-review": "change review settings",
+                    }.get(parsed.path, "change AI settings")
                     _send_bytes(
                         self,
                         403,
-                        (
-                            b'{"error":"Use the local dashboard to restore defaults."}'
-                            if parsed.path.endswith("restore-defaults")
-                            else b'{"error":"Use the local dashboard to change AI settings."}'
-                        ),
+                        json.dumps({"error": f"Use the local dashboard to {action}."}).encode(),
                         "application/json",
                         {"Cache-Control": "no-store"},
                     )
@@ -9565,7 +9722,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 {"Cache-Control": "no-store"},
             )
             return
-        if parsed.path in review_store.POST_PATHS:
+        if parsed.path in review_store.POST_PATHS or parsed.path == "/api/live/review":
             # The Review page's reasons and flags. Same guard as the other
             # writes: only the local dashboard, JSON only, at most 64 KB.
             origin = urlparse(self.headers.get("Origin") or "")
@@ -9596,13 +9753,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 )
                 return
             try:
-                handled = review_store.handle_post(parsed.path, payload, self.db_path)
+                if parsed.path == "/api/live/review":
+                    handled = self._reopen_game_review(payload)
+                else:
+                    handled = review_store.handle_post(parsed.path, payload, self.db_path)
             except Exception as exc:  # noqa: BLE001
                 traceback.print_exc()
                 handled = (500, {"error": f"{type(exc).__name__}: {exc}"})
             status, body = handled or (404, {"error": "Unknown review action."})
-            # The write is committed: drop what was built before it.
-            clear_response_cache()
+            if parsed.path in review_store.POST_PATHS:
+                clear_response_cache()
             _send_bytes(
                 self,
                 status,
@@ -9969,7 +10129,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if request_path.startswith("/api/deckfinder/"):
             from . import deckfinder_api
 
-            handled = deckfinder_api.handle_get(request_path, parse_qs(parsed.query))
+            handled = deckfinder_api.handle_get(request_path, parse_qs(parsed.query), self.db_path)
             if handled is not None:
                 status, body = handled
                 _send_bytes(
@@ -9994,21 +10154,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 body = json.dumps({"error": f"{type(exc).__name__}: {exc}"}).encode("utf-8")
                 _send_bytes(self, status, body, "application/json; charset=utf-8", headers)
                 return
-            headers["ETag"] = etag
-            if self.headers.get("If-None-Match") == etag:
-                self.send_response(304)
-                for name, value in headers.items():
-                    self.send_header(name, value)
-                self.end_headers()
-                return
-            _send_bytes(self, 200, payload, "application/json; charset=utf-8", headers)
+            self._conditional_json(payload, etag, headers)
             return
         if request_path == "/api/live":
             from . import live_api
 
-            handled = live_api.handle_get(request_path, parse_qs(parsed.query), self.db_path)
+            query = parse_qs(parsed.query)
+            handled = live_api.handle_get(request_path, query, self.db_path)
             if handled is not None:
                 status, body = handled
+                if status == 200 and self._review_opener() and query.get("events", ["1"])[0] != "0":
+                    game_id = live_api.reviewable_game(body)
+                    if game_id:
+                        body["review_game_id"] = game_id
                 payload = json.dumps(body, separators=(",", ":")).encode("utf-8")
                 _send_bytes(
                     self,
@@ -10088,11 +10246,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return
         if request_path == "/api/version":
             from . import __version__ as tracker_version
+            from .paths import current_platform_key
 
             _send_bytes(
                 self,
                 200,
-                render_snapshot_json({"version": tracker_version}),
+                render_snapshot_json(
+                    {"version": tracker_version, "platform": current_platform_key()}
+                ),
                 "application/json; charset=utf-8",
                 {"Cache-Control": "no-store"},
             )
@@ -10130,6 +10291,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     until=common["until"],
                     trend_days=trend_days,
                     trend_games=trend_games,
+                    chart_context=query.get("chart_context") == ["1"],
                 )
             except FileNotFoundError as exc:
                 _send_bytes(
@@ -10149,9 +10311,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     {"Cache-Control": "no-store"},
                 )
                 return
-            _send_bytes(
-                self, 200, body, "application/json; charset=utf-8", {"Cache-Control": "no-store"}
-            )
+            # Hash the joined response so a change in either the Overview
+            # or its independently cached trend invalidates the browser's copy.
+            etag = '"' + hashlib.sha256(body).hexdigest() + '"'
+            self._conditional_json(body, etag, {"Cache-Control": "no-store"})
             # The page is on its way; have search ready before anyone types.
             warm_card_search(self.db_path)
             return
@@ -10254,6 +10417,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         if request_path == "/api/deck/share":
             self._send_deck_share(parsed)
+            return
+        if request_path == "/api/replay/warm":
+            # On the list's background request, outside any game read or tracker thread.
+            from .replay_builder import load_card_facts
+
+            load_card_facts()
+            _send_bytes(
+                self, 200, b"{}", "application/json; charset=utf-8", {"Cache-Control": "no-store"}
+            )
             return
         if request_path == "/api/replay":
             self._send_replay(parsed)
@@ -10477,12 +10649,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 {"Cache-Control": "no-store"},
             )
             return
-        if request_path == "/api/review":
-            # The Review page's data (review.py), cached like the pages.
-            from . import review
+        if request_path in (
+            "/api/review", "/api/personal-meta", "/api/personal-meta/unnamed",
+            "/api/matchup/overview", "/api/habits",
+        ):
+            from . import habits, matchup_overview, personal_meta, review
 
+            reader = {
+                "/api/review": review,
+                "/api/habits": habits,
+                "/api/matchup/overview": matchup_overview,
+            }.get(request_path, personal_meta)
             try:
-                status, body = review.handle_get(
+                status, body = reader.handle_get(
                     request_path, parse_qs(parsed.query), self.db_path
                 ) or (404, b'{"error": "Not found"}')
             except Exception as exc:  # noqa: BLE001
@@ -10557,11 +10736,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
             query = parse_qs(parsed.query)
             raw_format = query.get("format", [None])[0]
             pool = deck_pool(raw_format) if raw_format else None
-            types = _deck_types(deck_names_file.current(), pool) if pool is not None else []
+            deck_file = deck_names_file.current() if pool else None
+            options = {"types": _deck_types(deck_file, pool) if pool else []}
+            if query.get("by_color") == ["1"]:
+                options["by_color"] = deck_types_by_color(deck_file, pool)
             _send_bytes(
                 self,
                 200,
-                json.dumps({"types": types}).encode("utf-8"),
+                json.dumps(options).encode("utf-8"),
                 "application/json; charset=utf-8",
                 {"Cache-Control": "no-store"},
             )

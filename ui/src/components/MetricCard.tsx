@@ -8,7 +8,7 @@ export interface MetricCardProps {
   /** Small muted line(s) under the value. */
   detail?: ReactNode;
   href?: string;
-  tone?: 'default' | 'danger' | 'info' | 'warning' | 'win' | 'loss';
+  tone?: 'default' | 'danger' | 'info' | 'screw' | 'win' | 'loss';
   /** Small icon rendered top-right; inherits the card's text color. */
   icon?: ReactNode;
   /** Card art faded in along the right edge (Best Deck style). */
@@ -18,7 +18,7 @@ export interface MetricCardProps {
 const toneClass: Record<string, string> = {
   danger: 'metric-card metric-card-danger',
   info: 'metric-card metric-card-info',
-  warning: 'metric-card metric-card-warning',
+  screw: 'metric-card metric-card-screw',
   win: 'metric-card metric-card-win',
   loss: 'metric-card metric-card-loss',
 };

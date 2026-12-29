@@ -118,7 +118,7 @@ Actions artifacts and runs
 - signs the exact bytes of `latest.json` with Ed25519 (`openssl pkeyutl
   -sign -rawin`) into `latest.json.sig`, one line of base64;
 - re-verifies that signature against the public key embedded in the app
-  (`src/mtga_tracker/updater.py`), so a wrong secret fails the release
+  (`src/mtga_tracker/updater_manifest.py`), so a wrong secret fails the release
   instead of shipping a manifest no client accepts;
 - attaches `latest.json`, `latest.json.sig` and `SHA256SUMS` to the same
   draft and uploads them as the `update-manifest` artifact.
@@ -152,12 +152,12 @@ the `--verify-public-key` value in `release.yml` must match it.
 Losing the signing key means installed apps can never verify another
 update, so rotate before that can happen:
 
-1. Generate the new key and add its public key to `updater.py` **next to**
+1. Generate the new key and add its public key to `updater_manifest.py` **next to**
    the current one (the app accepts a manifest signed by any listed key).
    Ship that release, still signed with the old key.
 2. Once users have updated to it, switch `UPDATE_SIGNING_KEY` and the
    `--verify-public-key` value in `release.yml` to the new key.
-3. Remove the old public key from `updater.py` only in a later release.
+3. Remove the old public key from `updater_manifest.py` only in a later release.
 
 If the private key leaks, do the same immediately and treat every release
 signed after the leak as suspect.
@@ -180,15 +180,20 @@ or by copying the published file, so source runs stay close).
 
 ## Checks before publishing
 
-From the repository root on macOS; on Windows use `venv\Scripts\python`
-instead of `venv/bin/python`:
+Run these checks from one session on the integrated release snapshot. On
+macOS the full Python suite takes the shared slot automatically. Keep the
+other checks in that slot with the wrapper below. If the slot is busy, the
+check did not run. On Windows use `venv\Scripts\python` and run the npm,
+Cargo and Node commands directly in their respective directories.
 
 ```bash
 venv/bin/python -m pytest tests -q --ignore=tests/test_menu_app.py \
   --deselect "tests/test_log_parser.py::test_find_log_path_error_handling"
-(cd ui && npm ci && npx vitest run && npx tsc -b && npm run lint && npm run build)
-(cd overlay && npm ci && npm test && npm run build && cargo test --manifest-path src-tauri/Cargo.toml)
-(cd overlay && node scripts/screenshots.mjs)
+python3 scripts/heavy.py -- sh -c 'cd ui && npm ci && npx vitest run && npx tsc -b && npm run lint && npm run build'
+python3 scripts/heavy.py -- sh -c 'cd overlay && npm ci && npm test && npm run build'
+python3 scripts/heavy.py -- cargo test -j 2 --manifest-path overlay/src-tauri/Cargo.toml -- --test-threads=2
+# The fixture renderer needs Playwright after npm ci clears optional local tools.
+python3 scripts/heavy.py --loopback -- sh -c 'cd overlay && npm install --no-save playwright@1.65.1 && npx playwright install chromium && node scripts/screenshots.mjs'
 ```
 
 - Verify both platform artifacts on their actual operating systems using a

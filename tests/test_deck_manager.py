@@ -103,7 +103,7 @@ def test_a_deck_with_a_transfer_under_way_waits_for_its_repair(conn):
     saved = _saved_before_the_fix(conn)
     conn.execute(
         "INSERT INTO managed_deck_transfers VALUES "
-        "('t1', 'account', ?, ?, 'arena-1', 'store', 'intent', '[]', NULL, 'now', 'now')",
+        "('t1', 'account', ?, ?, 'arena-1', 'store', 'intent', '[]', NULL, 'now', 'now', NULL)",
         (saved["id"], saved["revision_id"]),
     )
     conn.commit()
@@ -235,7 +235,7 @@ def test_arena_saving_a_deck_manager_transfer_keeps_one_entry(conn):
     saved = dm.save_deck(conn, native_copy())
     # Arena logs its save while the transfer is in flight, before the deck is bound.
     conn.execute(
-        "INSERT INTO managed_deck_transfers VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO managed_deck_transfers VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL)",
         (
             "t",
             "account",
@@ -509,6 +509,8 @@ def test_read_only_library_and_selected_database(tmp_path, monkeypatch):
     assert status == 200
     library = api.handle_get("/api/deck-manager", {}, selected)[1]
     assert library["decks"][0]["id"] == imported["id"]
+    assert library["decks"][0]["commanders"] == ["Atraxa, Praetors' Voice"]
+    assert library["decks"][0]["art_card"] == "Atraxa, Praetors' Voice"
     assert library["capabilities"]["arena_transfers"] is True
     assert library["capabilities"]["native_section"] is False
     status, export = api.handle_get(
@@ -583,7 +585,7 @@ def test_http_import_rejects_external_origin_and_invalid_bodies_before_writes(tm
 
     db = tmp_path / "selected.db"
     server = create_dashboard_server("127.0.0.1", 0, db_path=db)
-    worker = Thread(target=server.serve_forever, daemon=True)
+    worker = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     worker.start()
 
     def request(body, headers):

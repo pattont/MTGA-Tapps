@@ -51,7 +51,7 @@ export function ReviewReasonsHelp() {
       <dl className="reasons-help-rows">
         <div>
           <dt>Losses | Wins</dt>
-          <dd>Losses and wins each have their own list. The switch picks the one you are editing.</dd>
+          <dd>Edits affect only the selected list. You can use the same name on both lists.</dd>
         </div>
         <div>
           <dt>Built-in and Yours</dt>
@@ -68,7 +68,7 @@ export function ReviewReasonsHelp() {
             <Pencil aria-hidden="true" /> Rename
           </dt>
           <dd>
-            Changes the name on every game that has it. If that name is taken, the two merge once you confirm.
+            Renames it on this list and its games. If the name is taken, you can confirm a merge.
           </dd>
         </div>
         <div>
@@ -83,11 +83,11 @@ export function ReviewReasonsHelp() {
           <dt>
             <Trash2 aria-hidden="true" /> Delete
           </dt>
-          <dd>Takes the reason off the list and off every game that has it. Undo is there for ten seconds.</dd>
+          <dd>Removes it from this list and its games. Undo is available for ten seconds.</dd>
         </div>
         <div>
           <dt>Add a reason</dt>
-          <dd>Adds one in your own words (up to 30 characters) for the side shown.</dd>
+          <dd>Add up to 50 of your own reasons per list, each up to 30 characters.</dd>
         </div>
       </dl>
 

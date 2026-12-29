@@ -336,6 +336,7 @@ def test_restore_defaults_resets_preferences_and_keeps_the_users_own(monkeypatch
                 "startup": {"start_at_login": True, "open_dashboard_on_launch": False},
                 "updates": {"check": False, "auto_download": False, "auto_install": True},
                 "sessions": {"break_hours": 8},
+                "review": {"post_game": False, "minimize_sideboarding": True},
                 "tracking": {"direct_challenge": False, "jump_in": True},
                 "deck_ai": {
                     "DECK_LLM_ENABLED": True,
@@ -414,6 +415,8 @@ def test_restore_defaults_resets_preferences_and_keeps_the_users_own(monkeypatch
     assert document["updates"]["auto_install"] is False
     # An old session break is left as it was: nothing reads it any more.
     assert document["sessions"] == {"break_hours": 8}
+    assert document["review"]["post_game"] is True
+    assert document["review"]["minimize_sideboarding"] is True  # Obsolete preference ignored.
     assert settings.tracked_modes(path) == settings.TRACKED_MODE_DEFAULTS
     assert document["deck_ai"] == {
         "DECK_LLM_ENABLED": False,

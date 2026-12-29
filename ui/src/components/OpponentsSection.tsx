@@ -1,16 +1,25 @@
-import type { ReactNode } from 'react';
-import { useMemo, useState } from 'react';
-import type { MatchupDeckInfo, MatchupRow, OpponentColorDeckRow, OpponentColorRow, SnapshotFilters } from '../api';
-import { LOW_SAMPLE, rateOf } from '../matchups';
 import {
-  buildColorGrid,
+  autoUpdate, flip, FloatingFocusManager, FloatingPortal, offset, shift,
+  useClick, useDismiss, useFloating, useInteractions, useRole,
+} from '@floating-ui/react';
+import { Info, X } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import type { MatchupDeckInfo, MatchupRow, OpponentColorDeckRow, OpponentColorRow, SnapshotFilters } from '../api';
+import { LOW_SAMPLE, usableMatchupRows } from '../matchups';
+import { GRID_CHOICES_KEY, MatchupRegion, readChoices, useMatchupOverview } from '../useMatchupOverview';
+import { MatchupGridTools } from './MatchupGridTools';
+import './matchupGrid.css';
+import {
   buildDeckGrid,
   buildSingleDeckGrid,
-  cellRate,
+  deckColumns,
   gridRowHref,
+  opponentDeckHref,
   hasGroups,
   matchesSearch,
   DECK_HIGHLIGHT_MIN_GAMES,
+  HIGHLIGHT_MIN_GAMES,
   matchupHighlights,
   readGrouping,
   storeGrouping,
@@ -18,10 +27,18 @@ import {
   type OpponentGrouping,
 } from '../opponentGrid';
 import { markReturnOnMatchupClick } from '../returnSection';
-import { gamesRouteHash } from '../routes';
-import { ColorPips } from './ColorPips';
+import { HighlightTile } from './HighlightTile';
+import { ColorMatchups } from './ColorMatchups';
 import { GroupingSwitch, OpponentGrid } from './OpponentGrid';
+import { metaScope } from '../personalMeta';
+import { PersonalMeta } from './PersonalMeta';
+import { importOrReload } from '../staleBuild';
 import { Section } from './Section';
+
+// Keep the editor and the card-type font off the initial Overview.
+const UnnamedGames = lazy(() =>
+  importOrReload(() => import('./UnnamedGames')).then((m) => ({ default: m.UnnamedGames })),
+);
 
 export interface OpponentsSectionProps {
   matchups: MatchupRow[] | undefined;
@@ -32,6 +49,7 @@ export interface OpponentsSectionProps {
   people?: ReactNode;
   /** The page's filters, carried in each opponent deck's address. */
   filters: SnapshotFilters;
+  onNameChanged?: () => void;
   /**
    * One deck's section (the deck page): its rows only, a Record column and
    * the Bo3 halves in place of your decks, this deck in every link, a view
@@ -40,11 +58,9 @@ export interface OpponentsSectionProps {
   deck?: string;
   /** Deck mode: the Commanders view (Brawl), shown only when given. */
   commanders?: ReactNode;
-  /** Deck mode: above the Colors grid (Best / Worst Against). */
-  colorsSummary?: ReactNode;
 }
 
-type OpponentsView = 'decks' | 'colors' | 'people' | 'commanders';
+type OpponentsView = 'decks' | 'colors' | 'people' | 'commanders' | 'meta';
 
 const VIEW_STORAGE_KEY = 'tapps.overview.opponentsView';
 /** The deck page's view, one choice for every deck, apart from the Overview's. */
@@ -55,19 +71,85 @@ const VIEWS: { id: OpponentsView; label: string }[] = [
   { id: 'decks', label: 'Decks' },
   { id: 'colors', label: 'Colors' },
   { id: 'people', label: 'People' },
+  { id: 'meta', label: 'Personal Meta' },
 ];
 const DECK_VIEWS: { id: OpponentsView; label: string }[] = [
   { id: 'decks', label: 'Decks' },
   { id: 'colors', label: 'Colors' },
   { id: 'commanders', label: 'Commanders' },
+  { id: 'meta', label: 'Personal Meta' },
 ];
 /** The deck page's section id; the old sections' ids still land on it. */
 const DECK_OPPONENTS_ID = 'deck-opponents';
 const DECK_OLD_IDS = ['deck-matchups', 'deck-opponent-colors'];
 const DECK_ROW_NOUN = { one: 'opponent deck', many: 'opponent decks' };
-const COLOR_ROW_NOUN = { one: 'opponent color', many: 'opponent colors' };
-const COLORS_NOTE =
-  'Inferred from the cards each opponent revealed. Games where they showed only colorless cards count as Colorless; games where they showed none are left out.';
+
+function MatchupHelp({ view, single }: { view: OpponentsView; single: boolean }) {
+  const [open, setOpen] = useState(false);
+  const { context, floatingStyles, refs: { setReference, setFloating } } = useFloating({
+    open,
+    onOpenChange: setOpen,
+    placement: 'bottom-start',
+    middleware: [offset(6), flip({ padding: 12 }), shift({ padding: 12 })],
+    whileElementsMounted: autoUpdate,
+  });
+  const { getReferenceProps, getFloatingProps } = useInteractions([
+    useClick(context), useDismiss(context), useRole(context),
+  ]);
+  const minimum = single ? DECK_HIGHLIGHT_MIN_GAMES : HIGHLIGHT_MIN_GAMES;
+  const tips = {
+    decks: {
+      title: 'How matchups are ranked',
+      text: `Best and Toughest compare your win rates against decks with at least ${minimum} decided games. Most faced includes draws and has no minimum.`,
+      detail: 'These highlights cover constructed games outside Brawl. Searching the table doesn’t change them.',
+    },
+    colors: {
+      title: 'How colors are counted',
+      text: 'Colors come from cards your opponent revealed. Showing only colorless cards counts as Colorless. Games with no cards revealed are left out.',
+      detail: 'Select a color combination to see the games behind its record.',
+    },
+    people: {
+      title: 'Results by opponent',
+      text: `Each Best-of-3 match counts once. Parentheses mark win rates based on fewer than ${LOW_SAMPLE} decided matches.`,
+      detail: 'Select an opponent’s name to see your history together, even if they played different decks.',
+    },
+    commanders: {
+      title: 'Brawl matchups',
+      text: 'Each row combines your games against the same opposing commander, even when different players used it.',
+      detail: 'Your record here covers only the deck you’re viewing.',
+    },
+    meta: {
+      title: 'Your Personal Meta',
+      text: 'Field share tells you how often you faced each archetype in constructed games outside Brawl. Compare it with the previous period of the same length, or compare ranked matches with a ladder sample.',
+      detail: 'A change from 10% to 15% is a rise of 5 percentage points. Expand a row to compare results by queue.',
+    },
+  }[view];
+
+  return (
+    <>
+      <button type="button" ref={setReference} className="matchup-help" aria-label="About matchups" {...getReferenceProps()}>
+        <Info size={16} aria-hidden="true" />
+      </button>
+      {open && (
+        <FloatingPortal>
+          <FloatingFocusManager context={context} modal={false}>
+            <div ref={setFloating} style={floatingStyles} className="matchup-help-popover"
+              aria-label={tips.title} {...getFloatingProps()}>
+              <div>
+                <strong>{tips.title}</strong>
+                <button type="button" className="matchup-help" aria-label="Close matchup help" onClick={() => setOpen(false)}>
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </div>
+              <p>{tips.text}</p>
+              <p>{tips.detail}</p>
+            </div>
+          </FloatingFocusManager>
+        </FloatingPortal>
+      )}
+    </>
+  );
+}
 
 function readView(key: string, views: { id: OpponentsView }[]): OpponentsView {
   try {
@@ -111,73 +193,6 @@ function deckPhrase(deck: string) {
   return (column: string, total: boolean) => (total ? ` vs ${deck}` : `, ${column}`);
 }
 
-function gamesText(games: number): string {
-  return `${games} ${games === 1 ? 'game' : 'games'}`;
-}
-
-/** Green above 50%, red below; none at 50% or over too few games. */
-function rateTone(row: GridRow): 'win' | 'loss' | null {
-  const { rate } = rateOf(row.total.wins, row.total.losses);
-  if (rate === null || rate === 50 || row.total.wins + row.total.losses < LOW_SAMPLE) {
-    return null;
-  }
-  return rate > 50 ? 'win' : 'loss';
-}
-
-function HighlightTile({
-  label,
-  row,
-  toned,
-  href,
-}: {
-  label: string;
-  row: GridRow;
-  /** Best and Toughest tint the whole tile; Most faced only its rate. */
-  toned: boolean;
-  href: string | undefined;
-}) {
-  const rate = cellRate(row.total);
-  const tone = rateTone(row);
-  const { wins, losses, games } = row.total;
-  const decided = wins + losses;
-  const record = `${wins}–${losses} in ${gamesText(games)}`;
-  const classes = ['opponents-section-tile'];
-  if (toned && tone) {
-    classes.push(`opponents-section-tile-${tone}`);
-  }
-  const rateClasses = ['opponents-section-tile-rate'];
-  if (tone) {
-    rateClasses.push(`opponents-section-tile-rate-${tone}`);
-  }
-  if (rate?.low) {
-    rateClasses.push('low-sample');
-  }
-  return (
-    <a
-      className={classes.join(' ')}
-      href={href}
-      aria-label={`${label}: ${row.label}, ${
-        rate ? `${rate.text.replace(/[()]/g, '')} win rate, ${rate.low ? 'small sample, ' : ''}` : ''
-      }${record}`}
-    >
-      <span className="opponents-section-tile-label">{label}</span>
-      <span className="opponents-section-tile-name">
-        {row.colors ? <ColorPips colors={row.colors} size={16} /> : null}
-        <span className="opponents-section-tile-deck">{row.label}</span>
-      </span>
-      <span className="opponents-section-tile-stats">
-        <span className={rateClasses.join(' ')}>{rate ? rate.text : '—'}</span>
-        {decided > 0 ? (
-          <span className="win-rate-track" aria-hidden="true">
-            <span className="win-rate-fill" style={{ width: `${(100 * wins) / decided}%` }} />
-          </span>
-        ) : null}
-        <span className="opponents-section-tile-record">{record}</span>
-      </span>
-    </a>
-  );
-}
-
 /**
  * The Matchups section: Most faced / Best / Toughest tiles, then the
  * opponent decks grid, the colors grid, and the people table (the Overview)
@@ -198,9 +213,9 @@ export function OpponentsSection({
   opponentColorDecks,
   people,
   filters,
+  onNameChanged,
   deck,
   commanders,
-  colorsSummary,
 }: OpponentsSectionProps) {
   const single = deck !== undefined;
   const viewKey = single ? DECK_VIEW_STORAGE_KEY : VIEW_STORAGE_KEY;
@@ -208,22 +223,22 @@ export function OpponentsSection({
   const searchKey = single ? `tapps.deck.opponentsSearch:${deck}` : SEARCH_STORAGE_KEY;
   const memoryPrefix = single ? `deck:${deck}` : 'overview';
   const sectionId = single ? DECK_OPPONENTS_ID : 'opponents';
+  const [unnamed, setUnnamed] = useState<{ query: string; opener: HTMLButtonElement } | null>(null);
   const [chosenView, setView] = useState<OpponentsView>(() => readView(viewKey, views));
   const [grouping, setGrouping] = useState<OpponentGrouping>(readGrouping);
   const [search, setSearch] = useState(() => readSearch(searchKey));
+  const choicesKey = single ? `tapps.deck.matchupGrid:${deck}` : GRID_CHOICES_KEY;
+  const [choices, setChoices] = useState(() => readChoices(choicesKey));
+  const available = useMemo(() => single ? [] : deckColumns(usableMatchupRows(matchups)), [single, matchups]);
 
   const deckModel = useMemo(
     () =>
       single
         ? buildSingleDeckGrid(matchups, matchupDecks, { grouping })
-        : buildDeckGrid(matchups, matchupDecks, { grouping }),
-    [single, matchups, matchupDecks, grouping],
+        : buildDeckGrid(matchups, matchupDecks, { grouping, selected: choices.selected }),
+    [single, matchups, matchupDecks, grouping, choices.selected],
   );
   const grouped = useMemo(() => hasGroups(matchupDecks), [matchupDecks]);
-  const colorModel = useMemo(
-    () => (single ? buildColorGrid(opponentColors, undefined, 0) : buildColorGrid(opponentColors, opponentColorDecks)),
-    [single, opponentColors, opponentColorDecks],
-  );
   const highlights = useMemo(
     () => matchupHighlights(deckModel, single ? DECK_HIGHLIGHT_MIN_GAMES : undefined),
     [deckModel, single],
@@ -231,24 +246,42 @@ export function OpponentsSection({
   const query = search.trim().toLocaleLowerCase();
   // A row matches by its label or any name in it; "Not named" is not a deck name.
   const deckRows = useMemo(
-    () => (query ? deckModel.rows.filter((row) => matchesSearch(row, query)) : deckModel.rows),
-    [deckModel, query],
+    () => deckModel.rows.filter((row) => matchesSearch(row, query) &&
+      row.games >= choices.minimum && (!choices.hideSmall || row.total.wins + row.total.losses >= LOW_SAMPLE)),
+    [deckModel, query, choices],
   );
   const linkFilters = useMemo(() => (single ? { ...filters, deck } : filters), [single, filters, deck]);
   const rowHref = (row: GridRow) => gridRowHref(row, linkFilters);
-  const colorHref = (row: GridRow): string | undefined =>
-    row.colors ? gamesRouteHash(single ? { deck, colors: row.colors } : { colors: row.colors }) : undefined;
-
   // A deck whose remembered view is empty (a Brawl deck has no constructed
   // matchups) opens on the first view with rows; the stored choice stays.
   const hasRows: Record<OpponentsView, boolean> = {
     decks: deckModel.rows.length > 0,
-    colors: colorModel.rows.length > 0,
+    colors: Boolean(opponentColors?.length),
     people: true,
+    meta: deckModel.rows.length > 0,
     commanders: Boolean(commanders),
   };
   const view =
     single && !hasRows[chosenView] ? (views.find((item) => hasRows[item.id])?.id ?? chosenView) : chosenView;
+  const gridRef = useRef<HTMLDivElement>(null);
+  const overview = useMatchupOverview(gridRef, view === 'decks' && hasRows.decks, linkFilters,
+    grouped ? grouping : 'exact', matchups);
+  // On a deck page the two extra columns are BO3 game splits. The plan belongs
+  // to the Record column, once for the whole pairing.
+  function recordPlan(row: GridRow) {
+    if (!single || !row.opensFocus) return;
+    const plans = overview?.get(row.names[0])?.plans;
+    if (!plans || !Object.hasOwn(plans, deck)) return;
+    return { state: plans[deck], href: opponentDeckHref(row.label, row.names, linkFilters, 'sideboard') };
+  }
+  const showPlans = single ? deckRows.some(recordPlan) : deckRows.some((row) => {
+    const plans = overview?.get(row.names[0])?.plans;
+    return plans && deckModel.columns.some((name) => Object.hasOwn(plans, name));
+  });
+
+  function showUnnamed(opener: HTMLButtonElement, query = metaScope(linkFilters).toString()) {
+    setUnnamed({ query, opener });
+  }
 
   function changeView(next: OpponentsView) {
     setView(next);
@@ -275,35 +308,25 @@ export function OpponentsSection({
     <Section
       id={sectionId}
       title="Matchups"
-      description={
-        single
-          ? 'What this deck plays against and how it does: by opponent deck, by color and, in Brawl, by commander. Constructed games only for decks; click a deck to open it.'
-          : 'What you play against and how you do against it: by deck, by color and by player. Constructed games only for decks; click a deck to open it.'
-      }
+      badge={<MatchupHelp view={view} single={single} />}
     >
       {/* The deck page's old sections' ids, so their saved anchors still land here. */}
       {single ? DECK_OLD_IDS.map((id) => <span key={id} id={id} className="section-anchor" aria-hidden="true" />) : null}
       {/* A plain click on a deck's link marks this entry: Back lands on this section. */}
       <div
+        ref={gridRef}
         className={single ? 'opponents-section-views opponents-section-single' : 'opponents-section-views'}
         onClick={(event) => markReturnOnMatchupClick(event, sectionId)}
       >
-        {tiles.length > 0 ? (
-          <div className="opponents-section-tiles">
-            {tiles.map((tile) => (
-              <HighlightTile key={tile.label} label={tile.label} row={tile.row} toned={tile.toned} href={rowHref(tile.row)} />
-            ))}
-          </div>
-        ) : null}
         <div className="opponents-section-toolbar">
           <div className="opponents-section-switch" role="group" aria-label="Matchups view">
-            {views.map((item) => (
+            {views.filter((item) => item.id !== 'meta' || !single || hasRows.meta).map((item) => (
               <button key={item.id} type="button" aria-pressed={view === item.id} onClick={() => changeView(item.id)}>
                 {item.label}
               </button>
             ))}
           </div>
-          {view === 'decks' && deckModel.rows.length > 0 ? (
+          {view === 'meta' || (view === 'decks' && deckModel.rows.length > 0) ? (
             <input
               type="search"
               aria-label="Search opponent decks"
@@ -316,43 +339,57 @@ export function OpponentsSection({
             <GroupingSwitch value={grouping} onChange={changeGrouping} />
           ) : null}
         </div>
-        {view === 'colors' ? <p className="opponents-section-note">{COLORS_NOTE}</p> : null}
-        {view === 'colors' && single ? colorsSummary : null}
-        {view === 'decks' ? (
-          <OpponentGrid
-            key="decks"
-            caption="Record against opponent decks"
-            rowHeader="Opponent deck"
-            model={deckModel}
-            rows={deckRows}
-            paginationKey={`${grouping}\u0000${query}`}
-            rowHref={rowHref}
-            memoryKey={`${memoryPrefix}.decks`}
-            emptyText={deckModel.rows.length === 0 ? 'No constructed games in view.' : 'No opponent decks match.'}
-            rowNoun={DECK_ROW_NOUN}
-            totalHeader={single ? 'Record' : undefined}
-            cellPhrase={single ? deckPhrase(deck) : undefined}
-            single={single}
-          />
+        {view === 'decks' && tiles.length > 0 ? (
+          <div className="opponents-section-tiles">
+            {tiles.map((tile) => (
+              <HighlightTile key={tile.label} label={tile.label} row={tile.row} toned={tile.toned} href={rowHref(tile.row)}
+                total={deckModel.totalGames} opponent={overview?.get(tile.row.names[0])} />
+            ))}
+          </div>
         ) : null}
-        {view === 'colors' ? (
-          <OpponentGrid
-            key="colors"
-            caption="Record by opponent color combination"
-            rowHeader="Opponent colors"
-            model={colorModel}
-            labelHref={colorHref}
-            memoryKey={`${memoryPrefix}.colors`}
-            emptyText="No opponent colors in view."
-            rowNoun={COLOR_ROW_NOUN}
-            totalHeader={single ? 'Record' : undefined}
-            cellPhrase={single ? deckPhrase(deck) : undefined}
-            single={single}
-          />
-        ) : null}
-        {view === 'people' ? <div className="opponents-section-people">{people}</div> : null}
+        <MatchupRegion.Provider value={gridRef}>
+          {view === 'meta' ? (
+            <PersonalMeta key={metaScope(linkFilters).toString()} filters={linkFilters} refresh={matchups} search={query} onUnnamed={showUnnamed} />
+          ) : null}
+          {view === 'decks' && hasRows.decks && (
+            <MatchupGridTools choices={choices} onChange={setChoices} available={available}
+              columns={deckModel.columns} showPlans={showPlans} storageKey={choicesKey} />
+          )}
+          {view === 'decks' ? (
+            <OpponentGrid
+              key="decks"
+              caption="Record against opponent decks"
+              rowHeader="Opponent deck"
+              model={deckModel}
+              rows={deckRows}
+              paginationKey={JSON.stringify([grouping, query, choices])}
+              rowHref={rowHref}
+              overview={overview}
+              recordPlan={single ? recordPlan : undefined}
+              deckHref={single ? undefined : (row, name, tab) =>
+                opponentDeckHref(row.label, row.names, { ...filters, deck: name }, tab)}
+              onUnnamed={showUnnamed}
+              memoryKey={`${memoryPrefix}.decks`}
+              emptyText={deckModel.rows.length === 0 ? 'No constructed games in view.' : 'No opponent decks match.'}
+              rowNoun={DECK_ROW_NOUN}
+              totalHeader={single ? 'Record' : undefined}
+              cellPhrase={single ? deckPhrase(deck) : undefined}
+              single={single}
+            />
+          ) : null}
+          {view === 'colors' && (
+            <ColorMatchups totals={opponentColors} byDeck={opponentColorDecks} filters={linkFilters} single={single} />
+          )}
+          {view === 'people' ? <div className="opponents-section-people">{people}</div> : null}
+        </MatchupRegion.Provider>
         {view === 'commanders' ? <div className="opponents-section-people">{commanders}</div> : null}
       </div>
+      {unnamed && (
+        <Suspense fallback={<p role="status">Opening unnamed opponent decks…</p>}>
+          <UnnamedGames query={unnamed.query} matchupDecks={matchupDecks} returnFocus={unnamed.opener}
+            onClose={() => setUnnamed(null)} onChanged={() => onNameChanged?.()} />
+        </Suspense>
+      )}
     </Section>
   );
 }

@@ -100,7 +100,7 @@ class Arena:
     def create_prepared(self, identity):
         saved, prepared_id = self.prepared
         assert prepared_id == identity
-        return self.create(saved, identity)
+        return self.create(saved, identity), self.roster()
 
     def create(self, saved, identity):
         self.calls.append("create")
@@ -509,8 +509,29 @@ def test_store_saves_into_the_chosen_collection_including_an_earlier_backup(conn
     assert saved(conn)["collection_id"] == target
 
 
+@pytest.mark.parametrize("action", ["backup", "store"])
+def test_explicit_arena_backup_returns_trashed_copy_to_saved_locally(conn, action):
+    arena = Arena()
+    snapshot = archive(arena.source)
+    first = dt.persist_archive(conn, snapshot, arena.account_key, lambda _: "Forest")
+    dm.update_metadata(conn, first["id"], {"trashed": True, "notes": "Keep this build"})
+
+    if action == "store":
+        store(conn, arena)
+        assert not arena.decks
+    else:
+        dt.persist_archive(conn, snapshot, arena.account_key, lambda _: "Forest")
+    assert len(dm.list_decks(conn)) == 1
+    current = saved(conn)
+    assert current["trashed_at"] is None
+    assert current["revision_id"] == first["revision_id"]
+    assert current["notes"] == "Keep this build"
+
+
 def test_store_to_trash_trashes_the_backup_only_after_arena_confirms_removal(conn):
     arena = Arena()
+    first = dt.persist_archive(conn, archive(arena.source), arena.account_key, lambda _: "Forest")
+    dm.update_metadata(conn, first["id"], {"trashed": True})
     remove = arena.remove
 
     def checked(snapshot):
@@ -790,6 +811,17 @@ def test_native_text_import_rejects_full_slots_before_parser_call(conn):
             arena.roster(),
             lambda _: "Forest",
         )
+    assert arena.calls == []
+
+
+def test_command_zone_takes_priority_over_arena_tile(monkeypatch):
+    arena = Arena()
+    arena.source["summary"]["DeckTileId"] = 123
+    arena.source["piles"][2]["entries"] = [{"id": i, "quantity": 1} for i in (99, 88)]
+    monkeypatch.setattr(api, "_art_lookup", lambda: ({}, {99: "A", 88: "B"}.get))
+    row = api._public_roster(arena.roster())["decks"][0]
+    assert row["commanders"] == ["A", "B"]
+    assert (row["art_card_id"], row["art_card"]) == (99, "A")
     assert arena.calls == []
 
 
@@ -1237,7 +1269,9 @@ def test_job_failures_show_the_adapters_reason_and_fit_the_action():
 def test_arena_text_export_adds_printings_from_card_ids(monkeypatch):
     from mtga_tracker import deck_manager_api
 
-    monkeypatch.setattr(deck_manager_api, "_PRINTINGS", {123: ("Forest", "DMU", "281")})
+    from mtga_tracker import card_art
+
+    monkeypatch.setattr(card_art, "_printings", lambda: ({123: ("Forest", "DMU", "281")}, {}))
     deck = {
         "name": "Native",
         "import_text": None,
@@ -1281,3 +1315,474 @@ def test_only_a_plain_load_accepts_arenas_own_unrefreshed_roster():
     assert dt.roster_ids(report, fresh=False) == [arena.source["arena_id"]]
     with pytest.raises(dm.DeckManagerError, match="fresh Arena roster"):
         dt.roster_ids(report)
+
+
+def test_cleanup_uses_latest_play_and_edit_and_skips_favorites(conn):
+    from datetime import date, timedelta
+    from mtga_tracker import deck_cleanup
+
+    def candidate(days, edited=400, starred=False):
+        item = deck()
+        item["summary"]["Attributes"] += [
+            {
+                "key": "LastPlayed",
+                "value": (date.today() - timedelta(days=days)).isoformat() + "T12:00:00Z",
+            },
+            {
+                "key": "LastUpdated",
+                "value": (date.today() - timedelta(days=edited)).isoformat() + "T12:00:00Z",
+            },
+            {"key": "IsFavorite", "value": json.dumps(str(starred))},
+        ]
+        return item
+
+    older = candidate(700, 650)
+    newer = candidate(410, 140)
+    played = candidate(400)
+    conn.execute("PRAGMA foreign_keys=OFF")
+    for n, item in enumerate([played, older]):
+        conn.execute(
+            "INSERT INTO games (id,session_id,match_id,started_at) VALUES (?,1,1,?)",
+            (n, (date.today() - timedelta(days=500 * n)).isoformat()),
+        )
+        conn.execute(
+            "INSERT INTO participants (game_id,seat_id,role,deck_id) VALUES (?,1,'player',?)",
+            (n, item["arena_id"]),
+        )
+    roster = [deck(), newer, older, played, candidate(300, 1), candidate(500, starred=True)]
+    rows = deck_cleanup.preview(conn, "arena", roster)
+    assert [d["id"] for d in rows] == [older["arena_id"], newer["arena_id"]]
+    assert rows[0]["idle_days"] == 500 and rows[0]["source"] == "Tracked game"
+    assert 139 <= rows[1]["idle_days"] <= 141 and rows[1]["source"] == "Arena"
+
+
+def test_cleanup_rechecks_all_then_moves_only_reviewed_decks(tmp_path, monkeypatch):
+    from mtga_tracker import deck_manager_api as library_api
+
+    arena = Arena()
+    arena.full = True
+    other = deck()
+    arena.decks[other["arena_id"]] = other
+    for item in arena.decks.values():
+        item["summary"]["Attributes"].append({"key": "LastPlayed", "value": "2021-01-02"})
+
+    @contextmanager
+    def attach():
+        yield arena
+
+    monkeypatch.setattr(api.nb, "attach", attach)
+    monkeypatch.setattr(api, "_art_lookup", lambda: ({}, None))
+    monkeypatch.setattr(api, "_resolve_names", lambda: lambda _: "Forest")
+    db = tmp_path / "library.db"
+    monkeypatch.setitem(api._STATUS, api._key(db), {})
+    api.execute(db, "connect", [], str(uuid.uuid4()), lambda _: None)
+    status, body = library_api.handle_get("/api/deck-manager/cleanup", {"scope": ["arena"]}, db)
+    assert status == 200 and arena.roster_refreshes == [False]
+    assert "_roster" not in api.status(db)
+    choices = [{"id": row["id"], "cleanup_key": row["cleanup_key"]} for row in body["decks"]]
+    keep = arena.decks[choices[1]["id"]]
+    keep["summary"]["Attributes"].append({"key": "IsFavorite", "value": "true"})
+    with pytest.raises(dm.DeckManagerError, match="selected deck changed"):
+        api.execute(db, "store", choices, str(uuid.uuid4()), lambda _: None)
+    assert arena.calls == []
+    api.execute(db, "store", choices[:1], str(uuid.uuid4()), lambda _: None)
+    assert list(arena.decks) == [keep["arena_id"]]
+    with dm.library_connection(db) as conn:
+        assert not saved(conn)["trashed_at"]
+        assert (
+            na.revision_archive(saved(conn)["deck"])["source_snapshot"]["arena_id"]
+            == choices[0]["id"]
+        )
+
+
+def test_cleanup_rejects_edit_during_transfer(conn):
+    arena = Arena()
+    reviewed = copy.deepcopy(arena.source)
+    arena.source["piles"][0]["entries"][0]["quantity"] = 61
+    with pytest.raises(dm.DeckManagerError, match="changed during cleanup"):
+        dt.transfer(
+            conn,
+            arena,
+            "store",
+            {"id": reviewed["arena_id"]},
+            str(uuid.uuid4()),
+            arena.roster(),
+            reviewed_snapshot=reviewed,
+        )
+    assert arena.calls == ["archive"]
+    assert not dm.list_decks(conn) and not dt.pending(conn)
+
+
+def test_local_cleanup_rechecks_revisions_and_leaves_arena_alone(conn, tmp_path):
+    from mtga_tracker import deck_manager_api as library_api
+
+    db = tmp_path / "tracker.db"
+    arena = Arena()
+    arena.source["summary"]["Attributes"].append({"key": "LastPlayed", "value": "2020-04-02"})
+    dt.persist_archive(conn, archive(arena.source), arena.account_key, lambda _: "Forest")
+
+    def preview():
+        status, body = library_api.handle_get("/api/deck-manager/cleanup", {"scope": ["saved"]}, db)
+        assert status == 200
+        return body["decks"]
+
+    assert not preview()  # New backup.
+    with conn:
+        conn.execute("UPDATE managed_deck_revisions SET created_at='2020-06-01'")
+        conn.execute("UPDATE managed_decks SET updated_at='2020-06-01'")
+    (row,) = preview()
+    payload = {
+        "action": "trash",
+        "confirm": "TRASH",
+        "ids": [row["id"]],
+        "cleanup_keys": {row["id"]: row["cleanup_key"]},
+    }
+    with conn:
+        conn.execute("UPDATE managed_decks SET updated_at='2021-01-01'")
+    path = "/api/deck-manager/remove-selected"
+    assert library_api.handle_post(path, payload, db)[0] == 400
+    assert not saved(conn)["trashed_at"]
+    payload["cleanup_keys"][row["id"]] = preview()[0]["cleanup_key"]
+    assert library_api.handle_post(path, payload, db)[0] == 200
+    assert saved(conn)["trashed_at"] and not preview()
+    assert not arena.calls
+
+
+@pytest.mark.parametrize(
+    "confirmation,key", [(None, True), ("MOVE", True), ("DELETE_WITHOUT_BACKUP", False)]
+)
+def test_arena_delete_requires_its_own_confirmation_and_review(tmp_path, confirmation, key):
+    row = {"id": str(uuid.uuid4())}
+    if key:
+        row["cleanup_key"] = "review"
+    status, _ = api.handle_post(
+        "/api/deck-manager/native/run",
+        {
+            "action": "delete_arena",
+            "decks": [row],
+            "confirm": confirmation,
+            "request_id": str(uuid.uuid4()),
+        },
+        tmp_path / "db",
+    )
+    assert status == 400
+
+
+@pytest.mark.parametrize("previous", ["none", "saved", "trash"])
+def test_delete_without_backup_never_writes_library(conn, previous):
+    arena = Arena()
+    if previous != "none":
+        entry = dt.persist_archive(
+            conn, archive(arena.source), arena.account_key, lambda _: "Forest"
+        )
+        dm.update_metadata(conn, entry["id"], {"notes": "Remember", "trashed": previous == "trash"})
+        arena.source["piles"][0]["entries"][0]["quantity"] = 61
+    before = dm.list_decks(conn)
+    remove = arena.remove
+
+    def checked(snapshot):
+        (pending,) = dt.pending(conn)
+        assert pending["phase"] == "write_started"
+        assert json.loads(pending["recovery_archive_json"]) == archive(arena.source)
+        assert dm.list_decks(conn) == before
+        remove(snapshot)
+
+    arena.remove = checked
+    dt.transfer(
+        conn,
+        arena,
+        "delete_arena",
+        {"id": arena.source["arena_id"]},
+        str(uuid.uuid4()),
+        arena.roster(),
+        reviewed_snapshot=copy.deepcopy(arena.source),
+    )
+    assert not arena.decks
+    assert dm.list_decks(conn) == before
+    assert conn.execute("SELECT COUNT(*) FROM managed_deck_revisions").fetchone()[0] == len(before)
+    assert tuple(
+        conn.execute("SELECT phase,recovery_archive_json FROM managed_deck_transfers").fetchone()
+    ) == ("complete", None)
+
+
+@pytest.mark.parametrize("removed", [True, False])
+def test_interrupted_cleanup_reconciles_without_another_delete(conn, removed):
+    arena = Arena()
+
+    def interrupt(snapshot):
+        arena.calls.append("remove")
+        if removed:
+            del arena.decks[snapshot["arena_id"]]
+        raise TimeoutError("lost response")
+
+    arena.remove = interrupt
+    with pytest.raises(TimeoutError):
+        dt.transfer(
+            conn,
+            arena,
+            "delete_arena",
+            {"id": arena.source["arena_id"]},
+            str(uuid.uuid4()),
+            arena.roster(),
+            reviewed_snapshot=copy.deepcopy(arena.source),
+        )
+    assert dt.pending(conn)[0]["recovery_archive_json"]
+    dt.reconcile(conn, arena, arena.roster())
+    assert arena.calls.count("remove") == 1
+    assert not dm.list_decks(conn)
+    assert tuple(
+        conn.execute("SELECT phase,recovery_archive_json FROM managed_deck_transfers").fetchone()
+    ) == ("complete" if removed else "cancelled", None)
+
+
+def test_cleanup_fails_closed_if_journal_readback_differs(conn):
+    arena = Arena()
+    conn.execute(
+        """CREATE TRIGGER corrupt_recovery AFTER INSERT ON managed_deck_transfers
+                 BEGIN UPDATE managed_deck_transfers SET recovery_archive_json='{}'; END"""
+    )
+    with pytest.raises(dm.DeckManagerError, match="verify recovery"):
+        dt.transfer(
+            conn,
+            arena,
+            "delete_arena",
+            {"id": arena.source["arena_id"]},
+            str(uuid.uuid4()),
+            arena.roster(),
+            reviewed_snapshot=copy.deepcopy(arena.source),
+        )
+    assert arena.calls == ["archive"]
+    assert not dm.list_decks(conn) and not dt.pending(conn)
+
+
+def test_add_reuses_verified_roster_and_rejects_duplicate_before_changing_backup(conn):
+    arena = imported_arena()
+    selection = finder_selection()
+    dt.add_import(
+        conn,
+        arena,
+        selection,
+        str(uuid.uuid4()),
+        arena.roster(),
+        lambda _: "Forest",
+        load_aliases=lambda: pytest.fail("Matching names do not need aliases"),
+    )
+    assert arena.roster_refreshes == [True, True]
+    original = saved(conn)
+    selection["saved_deck_id"] = original["id"]
+    with pytest.raises(dm.DeckManagerError, match="already in Arena"):
+        dt.add_import(conn, arena, selection, str(uuid.uuid4()), arena.roster(), lambda _: "Forest")
+    assert saved(conn) == original
+    assert arena.calls.count("prepare_import") == arena.calls.count("create") == 1
+
+
+def test_add_stops_if_final_archive_changed_after_verification(conn):
+    arena = imported_arena()
+    original = arena.archive
+
+    def changed(ids):
+        arena.decks[ids[0]]["skins"] = []
+        return original(ids)
+
+    arena.archive = changed
+    with pytest.raises(dm.DeckManagerError, match="changed during the final backup"):
+        dt.add_import(
+            conn, arena, finder_selection(), str(uuid.uuid4()), arena.roster(), lambda _: "Forest"
+        )
+    assert dt.pending(conn)[0]["phase"] == "uncertain"
+    assert na.import_draft(saved(conn)["deck"])
+    dt.reconcile(conn, arena, arena.roster(), lambda _: "Forest")
+    assert not dt.pending(conn) and arena.calls.count("create") == 1
+
+
+def test_back_up_changes_skips_only_current_matching_copies(tmp_path, monkeypatch):
+    arena = Arena()
+    path = native_job(tmp_path, monkeypatch, arena)
+
+    def run():
+        return api.execute(path, "backup_changed", [], str(uuid.uuid4()), lambda _: None)["count"]
+
+    assert run() == 1
+    assert run() == 0
+    assert arena.calls == ["archive"]
+    arena.source["skins"] = []
+    assert run() == 1
+    with dm.library_connection(path) as library:
+        assert dt.changed_decks(library, "other-account", arena.roster()) == [
+            arena.source["arena_id"]
+        ]
+        dm.update_metadata(library, saved(library)["id"], {"trashed": True})
+    assert run() == 1
+    another = deck()
+    arena.decks[another["arena_id"]] = another
+    assert run() == 1
+    assert run() == 0
+    assert all(arena.roster_refreshes)
+    assert arena.calls == ["archive"] * 4
+
+
+def test_native_status_skips_unchanged_tiles_and_summary_never_includes_them(tmp_path, monkeypatch):
+    path = tmp_path / "test.db"
+    monkeypatch.setattr(api, "_STATUS", {api._key(path): api._public_roster(Arena().roster())})
+    full = api.status(path)
+    assert len(full["decks"]) == 1
+    for query in ({"since": [full["refreshed_at"]]}, {"summary": ["1"]}):
+        _, status = api.handle_get("/api/deck-manager/native", query, path)
+        assert status["roster_omitted"] and not status["decks"]
+        assert "_cards" not in status and "_roster" not in status
+    assert api.status(path, since="outdated")["decks"] == full["decks"]
+
+
+def test_bounded_wait_releases_lock_and_wakes_for_completion(tmp_path, monkeypatch):
+    import threading
+
+    path = tmp_path / "test.db"
+    job = {"db": api._key(path), "state": "running", "selections": ["private"]}
+    monkeypatch.setattr(api, "_JOBS", {"job": job})
+    monkeypatch.setattr(api, "_WAITERS", threading.BoundedSemaphore(1))
+    started = threading.Event()
+    wait = api._FINISHED.wait_for
+
+    def waiting(predicate, timeout):
+        started.set()
+        return wait(predicate, timeout)
+
+    monkeypatch.setattr(api._FINISHED, "wait_for", waiting)
+
+    def get():
+        return api.handle_get("/api/deck-manager/native/job", {"id": ["job"], "wait": ["1"]}, path)
+
+    result = []
+    thread = threading.Thread(target=lambda: result.append(get()))
+    thread.start()
+    assert started.wait(1)
+    assert get() == (200, {"state": "running"})
+    with api._FINISHED:
+        job.update(state="done")
+        api._FINISHED.notify_all()
+    thread.join(1)
+    assert result == [(200, {"state": "done", "waited": True})]
+    assert get() == (200, {"state": "done"})
+
+
+def test_native_card_metadata_replaced_on_file_change(tmp_path, monkeypatch):
+    from mtga_tracker import deck_native_cards as cards
+    from mtga_tracker.card_database import CardDatabase
+
+    path = tmp_path / "test.mtga"
+    path.write_bytes(b"first")
+    monkeypatch.setattr(cards, "_CARDS", None)
+    monkeypatch.setattr(cards, "_CARDS_KEY", None)
+    monkeypatch.setattr(CardDatabase, "_resolve_mtga_db_path", lambda _: path)
+    first = cards._cards()
+    assert first is cards._cards()
+    path.write_bytes(b"updated")
+    assert first is not cards._cards()
+
+
+def test_duplicates_match_sections_and_quantities_across_names_and_printings(conn):
+    from mtga_tracker import deck_duplicates
+
+    def save(name, text):
+        return dm.save_deck(conn, dm.parse_import("Deck\n" + text, name, "Standard"))
+
+    save("Original", "4 Forest (DMU) 281\n6 Plains")
+    save("Renamed", "2 Forest (STA) 1\n2 Forest (DMU) 281\n6 plains")
+    save("Side", "4 Forest\n6 Plains\n\nSideboard\n1 Shock")
+    save("Variant", "3 Forest\n7 Plains")
+    save("Original", "10 Swamp")
+    trash = save("Deleted", "4 Forest\n6 Plains")
+    dm.update_metadata(conn, trash["id"], {"trashed": True})
+    result = deck_duplicates.matches(conn, "saved", {})
+    assert result["checked"] == 5
+    pairs = result["pairs"]
+    assert [(p["kind"], p["percent"]) for p in pairs] == [
+        ("exact", 100),
+        ("similar", 100),
+        ("similar", 90),
+        ("name", 0),
+    ]
+    assert pairs[0]["left"]["name"] == "Original"
+    assert pairs[0]["right"]["name"] == "Renamed"
+
+
+def test_duplicates_read_cached_arena_lists_only(tmp_path, monkeypatch):
+    from mtga_tracker import card_art, deck_manager_api
+
+    path = tmp_path / "empty.db"
+    arena = Arena()
+    second = deck()
+    second["name"] = "Another name"
+    arena.decks[second["arena_id"]] = second
+    monkeypatch.setattr(api, "_STATUS", {api._key(path): api._public_roster(arena.roster())})
+    monkeypatch.setattr(card_art, "_printings", lambda: ({123: ("Forest", "DMU", "281")}, {}))
+    code, result = deck_manager_api.handle_get(
+        "/api/deck-manager/duplicates", {"scope": ["arena"]}, path
+    )
+    assert code == 200 and result["checked"] == 2
+    assert result["pairs"][0]["kind"] == "exact"
+    assert not path.exists()
+
+
+def test_duplicate_trash_checks_both_revisions_and_protects_keeper(conn, tmp_path):
+    from mtga_tracker import deck_duplicates, deck_manager_api
+
+    db = tmp_path / "tracker.db"
+    for name in ("Original", "Copy"):
+        dm.save_deck(conn, dm.parse_import("Deck\n60 Forest", name, "Standard"))
+    pair = deck_duplicates.matches(conn, "saved", {})["pairs"][0]
+    versions = {d["id"]: d["version"] for d in (pair["left"], pair["right"])}
+    remove, keep = versions
+
+    def trash(ids, reviewed):
+        payload = {"ids": ids, "duplicate_pair": reviewed, "action": "trash", "confirm": "TRASH"}
+        return deck_manager_api.handle_post("/api/deck-manager/remove-selected", payload, db)[0]
+
+    assert trash([remove, keep], versions) == 400
+    assert trash([remove], {**versions, keep: "stale"}) == 400
+    assert trash([remove], {**versions, remove: "stale"}) == 400
+    assert trash([remove], versions) == 200
+    assert trash([keep], versions) == 400  # A second tab still has the old comparison.
+    assert {r["id"] for r in dm.list_decks(conn) if not r["trashed_at"]} == {keep}
+
+
+def test_duplicate_arena_rechecks_both_decks_and_keeps_verified_backup(tmp_path, monkeypatch):
+    arena = Arena()
+    other = deck()
+    keep, remove = other["arena_id"], arena.source["arena_id"]
+    arena.decks[keep] = other
+    db = native_job(tmp_path, monkeypatch, arena)
+    monkeypatch.setitem(api._STATUS, api._key(db), {})
+
+    def run(action, selections):
+        return api.execute(db, action, selections, str(uuid.uuid4()), lambda _: None)
+
+    def choice():
+        version = api.roster_snapshot(db)["refreshed_at"]
+        return [{"id": remove, "duplicate_pair": {keep: version, remove: version}}]
+
+    run("connect", [])
+    stale = choice()
+    other["summary"]["Description"] = "Edited since comparison"
+    with pytest.raises(dm.DeckManagerError, match="compare again"):
+        run("store", stale)
+    with pytest.raises(dm.DeckManagerError, match="compare again"):
+        run("store", stale)
+    assert not arena.calls
+    selection = choice()
+    with pytest.raises(dm.DeckManagerError, match="verified local backup"):
+        api.start(
+            db,
+            dict(
+                action="store",
+                request_id=str(uuid.uuid4()),
+                decks=selection,
+                confirm="MOVE",
+                trash=True,
+            ),
+        )
+    run("store", selection)
+    assert list(arena.decks) == [keep]
+    with dm.library_connection(db) as library:
+        assert not saved(library)["trashed_at"]
+        assert na.revision_archive(saved(library)["deck"])["source_snapshot"]["arena_id"] == remove

@@ -155,7 +155,7 @@ def test_post_refuses_unknown_keys_and_bad_values(settings_file):
 @pytest.fixture
 def server(tmp_path, settings_file):
     instance = dashboard.create_dashboard_server("127.0.0.1", 0, db_path=tmp_path / "t.sqlite3")
-    thread = threading.Thread(target=instance.serve_forever, daemon=True)
+    thread = threading.Thread(target=instance.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     yield instance
     instance.shutdown()

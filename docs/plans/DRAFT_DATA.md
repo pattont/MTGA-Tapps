@@ -1,98 +1,48 @@
 # Draft data in and out (17Lands)
 
-Status: planned, nothing built, nothing agreed with 17Lands. This plan sits beside
-[Drafts](DRAFTS.md) and is the "card ratings from public data" follow-up that plan leaves
-out. It has two halves that do not depend on each other:
+Reviewed 2026-12-19. The maintainer has written to 17Lands and is awaiting a
+reply. See the [integration review](17lands.md) for the source checks, file
+samples, privacy concerns and draft overlay proposal. Nothing is implemented.
 
-- **In:** show how good each card is, from 17Lands' numbers, on the Drafts page.
-- **Out:** let a player who wants to send their limited games to 17Lands do it from Tapps
-  Tracker with one switch, in place of running a second program.
+- **In.** Show statistics computed from 17Lands public files on the
+  [Drafts](DRAFTS.md) page and eventually the overlay. They give context
+  for a pick. Deck fit, synergy and the available alternatives still matter.
+- **Out.** Prepare offline tests for voluntary contributions. The client
+  arrangement and what can be shared remain open.
 
-## Why
+## Sources and constraints
 
-A list of the cards you picked says what happened. A rating beside each card says whether
-the pick was a good one, which is the question a drafter opens the page with. 17Lands is
-where those numbers come from: every limited player already reads them, and nobody else
-has the games to compute them. Sending data back is how the numbers stay good, and it
-gives us something to offer 17Lands when the maintainer writes to them.
+The [review](17lands.md) links the policies, code, data samples and metric
+definitions checked on 2026-12-19. Recheck them before each dependent stage.
 
-## What was found (2026-12-10)
+- Public files default to CC BY 4.0 unless individually marked otherwise.
+  Record the license, source and revision for every input. The publication
+  targets are two weeks for draft data, three for games and six for replays.
+- Curated site data has separate guidelines on attribution, automated access
+  and embargoes. Respect the requested day 12 for normal releases and seven
+  days for short specialty releases. Ask before automating access.
+- The GPLv3 Python uploader (seventeenlands 0.1.44) handles account data,
+  both players' names and history, collection, inventory, rank, progress,
+  other game modes and error logs. The CLI checks the allowed version
+  separately from the follower. Do not assume the package is ready to
+  bundle unchanged.
 
-Read from 17Lands' own pages and their uploader's public source on this date. Their rules
-can change; read them again before each stage that depends on them.
+## Pending questions for 17Lands
 
-**Their rules for using their numbers** (`17lands.com/usage_guidelines`):
+1. Which integration would they support, a separate official client, a bundled
+   client or a dedicated Limited-only feed? Which client ID, version policy,
+   test environment and disable mechanism should we use?
+2. What is required for a useful contribution? Can we exclude older sessions,
+   other formats, account inventory and raw error logs? How are duplicates,
+   retries and concurrent clients handled?
+3. Is a periodic maintainer download and redistribution of curated ratings
+   allowed? Which formats, release delays, cache limits and credit apply?
+   Is there a recommended way to discover updates to public downloads?
+4. Which privacy terms, account authorization, withdrawal and attribution
+   language should appear? May we describe the integration publicly?
 
-- They want the numbers used. A tool built on them must say so where it starts, with a
-  link to the page the data comes from, "clearly visible at the top level, not hidden in a
-  footnote or mouse-over", and must not suggest they endorse the tool. The name is written
-  "17Lands".
-- **Embargo:** a tool that shows their site's data another way must not show a new set's
-  numbers until the 12th day after it reaches Arena (7 days for short sets such as a cube).
-- **Scraping:** reading their site's API by program is discouraged "unless you've gotten
-  explicit permission", it is rate limited, and it may change without notice.
-- They ask tools to use the **public data sets** instead. Those are outside the rules
-  above and are released under CC BY 4.0 (credit required): draft data two weeks into a
-  set, game data three weeks in, replay data six weeks in.
-- They may ask anyone to stop for any reason.
-
-**Their public data sets** (`17lands.com/public_datasets`): one gzip CSV per set and
-format (Premier Draft, Traditional Draft, Pick-Two, Sealed, Traditional Sealed), each row
-of the table with a Last Updated date. The files are large (not measured here; expect
-hundreds of megabytes each), so no player's computer should download one.
-
-**Their uploader** (`github.com/rconroy293/mtga-log-client`, on PyPI as `seventeenlands`,
-version 0.1.44, GPL v3):
-
-- One Python class, `Follower(token, host)`, that tails `Player.log`, reads
-  `Player-prev.log` once at start to catch up, and posts to `api.17lands.com` with the
-  player's 17Lands token. It needs `requests` and `python-dateutil`, both already in our
-  dependencies.
-- It asks the server whether its version is still accepted
-  (`api/client/client_version_validation`), so 17Lands decides which clients may upload.
-- **What it sends**, which decides what our switch must tell the player: events joined
-  and ended, every draft pack and pick, deck submissions, and for each game the opening
-  hand, mulligans, cards drawn, the opponent's cards seen, the full event history of the
-  game, **both players' screen names**, and rank; and also the player's **collection,
-  inventory and progress**. It reads every event, not only limited ones.
-- Our code is AGPL-3.0-or-later. GPL v3 code may be combined into an AGPL v3 program
-  (section 13 of both licences); the uploader's files stay GPL v3 and keep their notices.
-  Confirm this reading before shipping.
-
-**Their terms** (`17lands.com/terms_of_service`, 12 September 2024) cover use "via a web
-browser, any of the 17Lands MTGA tracker client applications, or any other means of
-access". Nothing forbids another program from uploading for a player, and nothing invites
-it. Ask first.
-
-**A second source for the Drafts plan's line shapes.** The uploader is maintained against
-live Arena logs, and it reads the same draft lines the Drafts plan lists as unverified. It
-confirms them and adds one the Drafts plan did not have (now in that plan's table):
-`LogBusinessEvents` with `PickGrpId`, a player-draft line that carries the pack and the
-pick together (`CardsInPack`, `PackNumber`, `PickNumber`, `DraftId`, `EventId`,
-`AutoPick`, `TimeRemainingOnPick`).
-
-## What only the maintainer can do
-
-Write to 17Lands before the Out half is built, and before any read of their site's API.
-Their guidelines name their Discord server for questions; their terms give
-`support@17lands.com`. What to ask:
-
-1. May Tapps Tracker include their uploader, off until the player turns it on and enters
-   their own 17Lands token? Do they want it to name itself differently from their own
-   client, so they can tell the uploads apart or turn ours off?
-2. If a player runs their client and ours at once, does the server drop the second copy?
-3. May one machine of ours (the maintainer's builder, never each player's app) read their
-   card ratings once a day, with their credit and their embargo kept? This is what covers a
-   set's first two to three weeks, before the public files exist.
-4. The exact credit line and link they want shown.
-5. Would they list Tapps Tracker as a way to upload, and may we say "works with 17Lands"?
-
-What we can offer: more players uploading (a signed Mac and Windows app with the switch
-built in), their name and link on the page every drafter opens, and their embargo kept
-without being asked.
-
-**Nothing in the Out half ships without a yes to question 1.** The In half from the
-public data sets needs no permission, only the credit.
+These are review questions, not a record of which questions were sent.
+Track the ratings and contribution replies independently.
 
 ## Decisions
 
@@ -106,28 +56,25 @@ public data sets needs no permission, only the credit.
    worked out from 17Lands public data", with the link. They are our arithmetic on their
    data, so a number may differ slightly from their site's; the page never claims to be
    their site.
-3. **A new set has no ratings for about two weeks** unless 17Lands says yes to question 3.
-   The page says "Ratings for this set arrive about two weeks after release" and shows the
-   draft without them. With their yes, the builder reads their ratings for a new set from
-   day 12 (their embargo) until the public files exist.
+3. **Show each metric when its data exists.** Draft statistics are targeted
+   around week two, game win rates around week three. These are estimates.
+   Distinguish pending, unavailable format and insufficient observations.
+   Never silently substitute another queue or fetch curated ratings to fill a gap.
 4. **Ratings are as of the file's date, not the day of the draft.** The page says the
    date. An old draft is judged by what is known now, and says so.
-5. **Out is their uploader, run by us, unchanged.** It runs as a child process of the
-   tracker (a `--seventeenlands` mode of the one executable, as Deck Finder and the
-   collection scan are modes), at a pinned version. Their format, their version check and
-   their catch-up from `Player-prev.log` come with it, and they keep control of what a
-   client may send. We do not write our own uploader from our tables: it would drift from
-   their format and they would have no reason to trust it.
-6. **Out is off until the player turns it on**, and the switch says plainly what leaves
-   the computer, because this is the first thing in the app that sends gameplay anywhere:
-   games, both players' screen names, collection and inventory, to 17Lands under their
-   privacy policy. No token, nothing runs. Restore defaults turns it off and keeps the
-   token.
-7. **The uploader can never cost a game.** It is a separate process reading the log on its
-   own; the tracker does not wait for it, and a crash or a refused version is one status
-   line in Settings.
-8. **In does not wait for Out, and Out does not wait for the Drafts page.** The uploader
-   needs none of our draft tables.
+5. **Choose the contribution method with 17Lands.** Prefer a supported
+   client or adapter. The stock uploader covers other formats and diagnostics.
+   Do not promise Limited-only uploads with it or recreate uploads from
+   incomplete tracker tables.
+6. **Two independent gates.** Omit live upload capability from releases
+   pending approval. After approval require separate, off-by-default informed
+   consent, account authorization and an explicit list of data and time range.
+   A ratings download grants no consent. Disabling stops the child and pending
+   work. Restore defaults disables sharing.
+7. **Protect tracking.** The tracker never waits for a contribution worker.
+   Report a crash or refused version in Settings.
+8. **Independent work.** The ratings builder and offline contribution tests
+   can proceed independently of each other and of the Drafts page.
 
 ## In: the ratings file
 
@@ -135,22 +82,32 @@ public data sets needs no permission, only the credit.
 `scripts/draft_ratings_builder.py`; run by the Studio's daily job after the deck-names
 build; never run by the app, a tracker or CI; never packaged):
 
-- Reads the public data sets table, and downloads a set and format's files only when its
-  Last Updated date is newer than the one the published file was built from. Streams each
-  gzip CSV row by row; never holds a file in memory.
-- Per set and format, per card (by Arena id and name): games with the card in the opening
-  hand or drawn and the win rate of those games (the number drafters call GIH WR), the
-  same for the opening hand alone, the average pick the card was last seen at, the average
-  pick it was taken at, and how many games stand behind each number. Per colour pair: games
-  and win rate. The exact column names come from the files' own header rows; write them
-  into the reference doc when first read.
-- A number with too few games behind it is left out, not guessed (the cut-off is picked
-  from the data and written down).
+- Start with explicit public download links and per-file license checks.
+  Keep a manifest of set, format, file kind, source URL and revision. Check
+  for changes before fetching another copy. Stream gzip CSV. The public
+  listing is dynamic, so agree on any automated API discovery first.
+- See [headers and formulas](17lands.md). Use the CSV header names, including
+  optional pick_2. Convert zero-based picks for display. Compute average
+  taken at, then copy-weighted opening-hand and games-in-hand win rates,
+  sample counts and records by main colors. Keep sets and queues separate.
+  Defer average last seen until repeated packs can be reconciled.
+- Minimum arithmetic fixture for one card in three games. A win has one
+  opening copy and two drawn. A loss has one drawn. A second loss has
+  only a tutored copy. Expect GIH WR 3/4 across two contributing games,
+  opening-hand WR 1/1 and no contribution from the third game. A card
+  with zero observations has no rate. Test before suppressing low samples.
+- Store integer numerators and denominators, distinct game counts and
+  per-input dates. Round only for display. Preserve the source convention
+  for main colors and keep splash colors separate. Treat a second pick
+  as a separate slot at the same position where verified. Flag unexpected
+  second slots separately and withhold affected pick metrics until resolved.
+  Keep small or ambiguous samples out of rankings. Document each metric's
+  minimum sample and validate it on both sets before publishing.
 - Checks before publishing, as the deck-names builder has: a set whose numbers fall
   outside sane bounds or lose most of their cards is held back and the last good copy
   kept; the app's own strict reader must accept the text.
 - Publishes to a public repository (the deck-names one or a sibling), with a `SOURCES.txt`
-  carrying the CC BY 4.0 credit and each file's Last Updated date.
+  carrying credit, source and license links, changes made and each file's date.
 
 **App** (`draft_ratings_file.py`, the shape of `deck_names_file.py`):
 
@@ -163,77 +120,76 @@ build; never run by the app, a tracker or CI; never packaged):
   hides the ratings.
 - `GET /api/draft` adds `ratings` (per card in the run: the numbers and their game counts),
   `ratings_as_of`, `ratings_source` and `ratings_missing` (why there are none: set too new,
-  set not covered, switched off). Without a file the payload is what it was.
+  set not covered, switched off). Include the file revision and setting in
+  the cache key. Missing files leave the history and overlay usable.
 
 **On the page** (a mock first, as every Drafts page stage):
 
-- Each card in a pack shows its win rate, and the pack can be ordered by it.
-- The pick strip marks the picks where the card taken was not among the pack's best by the
-  numbers, so the player can jump to the picks worth a second look. Gold stays "what you
-  picked"; the rating gets its own quiet mark, never a second gold.
-- The run's summary line: how many picks matched the top-rated card, and the pool's
-  average rating.
-- The wheel stage uses "last seen at" to say which cards were likely to come back.
-- The credit line sits at the top of the Picks tab, visible without hovering.
+- Keep Arena order initially. Offer sorting by win rate when available.
+  Show sample size and date. Gold marks the player's choice. Avoid grading
+  picks by raw win rate or predicting wheel probability from a mean.
+- Show linked credit at the top of the tab and on the overlay when used.
 
-## Out: the uploader
+## Out and the approval boundary
 
-- `seventeenlands` added as a pinned dependency and to the packaging spec; its licence
-  file ships with the app and the README's licence section names it.
-- `seventeenlands_upload.py`: starts and stops the child process (`CREATE_NO_WINDOW` on
-  Windows), passes the token through the environment, never the command line, reads the
-  child's last lines for a status (running, last upload, refused version, bad token), and
-  restarts it with a growing wait after a crash. Stopped before an update installs and
-  when the tracker quits.
-- It does not start while 17Lands' own client is running (one process check at start and
-  when the switch is turned on); the Settings card then says which one is uploading.
-- Settings → Features, a "17Lands" card: the switch (off), the token box with a link to
-  the player's 17Lands account page, the list of what is sent, a link to their privacy
-  policy, and the status line. `POST /api/settings/seventeenlands` (local origin, JSON).
-  The token is kept in `settings.json` beside the AI keys and is never in a backup, a
-  payload or a log line.
-- Nothing about it is shown on any other page. It adds no table.
+- **Before approval** build a development-only worker and a fake receiver
+  with synthetic credentials, fixtures and no external network access.
+  Exercise consent, cancellations, shutdown, stale versions, timeouts,
+  refused tokens, duplicate starts, retries and redaction. Check that
+  pre-consent logs, raw diagnostics and unrelated formats never leave.
+  No real credentials, backlog, production destination or settings switch
+  in a distributed build. Do not run the stock CLI against personal logs.
+- **After agreement** review the exact fields and diagnostics, distribution
+  license, notices, authentication and release procedures. Prefer system
+  credential storage and private IPC. Never put tokens in logs, command
+  arguments, status replies, backups or child output. Require a successful
+  version check before sending. Test overlapping clients and uncertain
+  acknowledgements against the agreed duplicate policy. Process detection
+  alone cannot prove a second uploader is absent.
+- Keep the tracker independent. A separate worker stops on disable, exit
+  and update. Use CREATE_NO_WINDOW on Windows. A settings card explains
+  scope, links the privacy policy, reports confirmed status and offers
+  disconnect. Restrict changes to local-origin JSON. If direct sharing is
+  unavailable, point players to the official client.
 
 ## Stages
 
 Each stage is one agent's work and ends green on its own checks.
 
-A. **Write to 17Lands.** The maintainer, with the five questions above. In can start
-   before an answer; Out cannot.
-B. **The builder.** On the Studio, against two real sets. Tests use small made-up CSV
-   slices; nothing in the test suite downloads. Check: for ten cards of one set, our
-   numbers against the site's by eye, and the differences explained.
-C. **Ratings in the app.** The file reader, the switch, the payload fields, the dump
+A. **Contact made.** Await separate decisions on contributions and curated
+   ratings. Public-file work and offline tests can proceed.
+B. **The builder.** On the Studio, against two real sets. Tests use small
+   made-up CSV slices and never download. Reproduce the [MSH counts](17lands.md#full-file-check)
+   and check a second set independently. Include duplicate copies, a
+   missing pick_2 column, quoted commas, split names, tutors, no games,
+   a losing game and unmapped printings. A manual site comparison is
+   useful only with matching populations, filters and dates.
+C. **Ratings in the app.** The file reader, switch, payload fields and dump
    entries for `scripts/dashboard_payloads.py`. Needs Drafts Stage 3.
 D. **Ratings on the page.** Mock, the maintainer's approval, then the page. Needs Drafts
    Stage 5. Firefox and an 800 px tall window, both themes.
-E. **The uploader.** Needs a yes from Stage A. Tests never contact 17Lands: the child is
-   pointed at a fake server on 127.0.0.1.
-F. **Live checks.** One real draft uploaded from macOS and one from Windows 11 with the
-   maintainer's own token, then read back on his 17Lands account; one run with their client
-   open to see the refusal.
+E. **Offline contribution tests** can start now. Production work depends on
+   the answer to Stage A and the privacy checks above.
+F. **Live checks** only with 17Lands' agreement and an explicitly consenting
+   tester. Validate macOS and Windows, including a duplicate-client scenario
+   in their approved environment.
 G. **Docs.** `docs/DRAFT_DATA.md` as the reference, the README (the privacy section must
    say what the switch sends), `CHANGELOG.md`, Restore defaults' lists, AGENTS.md.
 
-B can start today. C and D wait on the Drafts plan. E and F wait on 17Lands.
+B and offline E can start today. C and D depend on the Drafts plan.
 
 ## Invariants to add to AGENTS.md when built
 
 - No player's app contacts 17Lands for ratings; the app fetches one ratings file from our
   own public repository, and only once the database holds a limited run.
 - The credit line and link are on the page wherever a rating is shown, at the top level.
-- A new set's ratings from their site (not the public files) never appear before its 12th
-  day on Arena.
-- Nothing is uploaded unless the player turned the switch on and entered a token. The
-  uploader is their code at a pinned version, unchanged, in its own process.
-- The token never appears in a backup, a payload, a log or a command line.
+- Automated curated ratings require explicit permission and the agreed embargo.
+- Nothing is uploaded without provider approval and separate player consent.
+- Keep tokens out of backups, dashboard responses, logs and command lines.
 
-## Not checked
+## Still to verify
 
-- No public data file was downloaded: their sizes, their column names and how long a
-  build takes are unknown.
-- Whether 17Lands will agree to any of the five questions.
-- Whether their server drops duplicate uploads.
-- Whether the uploader runs cleanly as a child of a frozen (PyInstaller) build on either
-  system, and how it behaves when our tracker and it read the log at once (both only read).
-- The licence reading above.
+- Full builder runs, publication schedule, sample thresholds, ambiguous
+  names and metric comparisons beyond the [MSH check](17lands.md#full-file-check).
+- 17Lands' response, client support and duplicate handling.
+- Licensing, privacy and packaging checks for the agreed integration on both platforms.

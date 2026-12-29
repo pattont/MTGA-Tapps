@@ -3,7 +3,16 @@
  * cards by type. Pure rules here (groups, order, columns, words); the drawing
  * is `components/GameDeckStacks.tsx`.
  */
-import type { DeckChanges, GameDeckCardRow, MatchSwaps } from './api';
+import { colorComboLabel, colorsFromDeckName } from './colorCombos';
+import type {
+  DeckChanges,
+  GameDeckCardRow,
+  GameParticipant,
+  GameTimelineRow,
+  MatchSwaps,
+  OpponentVisibleCardRow,
+} from './api';
+import { frontFace } from './commanderNames';
 import { TYPE_GROUPS } from './deckCardGroups';
 import { handSizeText, handTypeCounts, primaryType, type HandTypeCount } from './openingHand';
 
@@ -177,4 +186,66 @@ export function sideboardRows<T>(cards: T[]): T[][] {
   return Array.from({ length: rows }, (_, row) => cards.slice(row * perRow, (row + 1) * perRow)).filter(
     (row) => row.length > 0,
   );
+}
+
+export function isLandCard(card: { display_name: string; type_category: string }): boolean {
+  return card.type_category.toLocaleLowerCase() === 'land' || card.display_name.trimEnd().endsWith('(Land)');
+}
+
+/** Arena import text for this game only. A card can be revealed, discarded
+ * and cast, so use the largest count from any one source, never their sum. */
+export function opponentDecklist(
+  cards: OpponentVisibleCardRow[],
+  commanders: GameParticipant['commanders'],
+  timeline: Pick<GameTimelineRow, 'text'>[],
+): string | null {
+  const known = (name: string) => name && name !== 'Unknown' && !name.startsWith('Card #');
+  const leaders = new Set((commanders ?? []).map((row) => row.card_name.trim()).filter(known));
+  const commandZone = new Set([...leaders].map(frontFace));
+  const deck = new Map<string, number>();
+  function observe(name: string, count: number) {
+    if (known(name) && !commandZone.has(frontFace(name)) && count > (deck.get(name) ?? 0)) {
+      deck.set(name, count);
+    }
+  }
+  for (const card of cards) {
+    const count = Math.max(
+      card.played_count,
+      card.drawn_count ?? 0,
+      card.discarded_count ?? 0,
+      card.milled_count ?? 0,
+      card.exiled_count ?? 0,
+    );
+    observe(card.display_name.trim(), count);
+  }
+  // Reveals without a zone change appear only in the public log. Match
+  // opponent_history._PUBLIC and count repeated names within one reveal.
+  for (const { text } of timeline) {
+    const reveal = /^(?:\[[0-9:]+\] )?Opponent: revealed (\[.+\])(?: from \w+)?$/u.exec(text.trim());
+    if (!reveal) continue;
+    const batch = new Map<string, number>();
+    for (const [, name] of reveal[1].matchAll(/\[([^\]]+)\]/gu)) {
+      batch.set(name, (batch.get(name) ?? 0) + 1);
+    }
+    for (const [name, count] of batch) observe(name, count);
+  }
+  if (!deck.size && !leaders.size) return null;
+  const lines = leaders.size ? ['Commander', ...[...leaders].map((name) => '1 ' + name), ''] : [];
+  lines.push('Deck');
+  for (const [name, count] of deck) lines.push(count + ' ' + name);
+  return lines.join('\n');
+}
+
+export function opponentDeckDisplay(opponent: GameParticipant) {
+  // A running tracker from before the fix can still return the observed
+  // colors alongside the corrected name. Use one value for display and edits.
+  const corrected = opponent.deck_label_source === 'user' || opponent.deck_label_source === 'renamed';
+  const namedColors = corrected ? colorsFromDeckName(opponent.deck_label) : undefined;
+  const colors = namedColors ?? opponent.colors;
+  const colorLabel = namedColors ? colorComboLabel(namedColors) : opponent.color_label;
+
+  // A blank Deck AI name is no name.
+  const archetype = opponent.deck_archetype?.trim() ? opponent.deck_archetype : null;
+  const label = opponent.deck_label !== undefined ? opponent.deck_label : (archetype ?? opponent.color_label);
+  return { colors, colorLabel, archetype, label };
 }

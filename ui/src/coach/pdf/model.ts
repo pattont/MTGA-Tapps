@@ -53,7 +53,7 @@ export interface CoachReportOptions {
 
 export interface CoachTile {
   label: string;
-  value: string;
+  value: string | { flood: number; screw: number };
   extra: string;
   tone?: 'play' | 'draw';
 }
@@ -315,7 +315,7 @@ function tilesOf(data: CoachReportData): CoachTile[] {
     ranked ? recordTile('Ranked', data.ranked) : recordTile('Casual', data.unranked),
     recordTile('On the play', data.play, 'play'),
     recordTile('On the draw', data.draw, 'draw'),
-    { label: 'Mana', value: `${data.flood_games} · ${data.screw_games}`, extra: 'Flood · screw games' },
+    { label: 'Mana', value: { flood: data.flood_games, screw: data.screw_games }, extra: 'Flood · screw games' },
     {
       label: 'Game length',
       value: data.avg_turns === null || data.avg_turns === undefined ? '–' : String(data.avg_turns),

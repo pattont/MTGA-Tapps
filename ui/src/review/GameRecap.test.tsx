@@ -245,7 +245,7 @@ describe('Game details', () => {
       const changes = { in: [{name:'Duress', quantity:2}], out: [{name:'Opt', quantity:2}] };
       detail.match_games = ['w1','a1','w3'].map((game_id,i) => ({
         game_id, game_number:i+1, outcome: i===1?'loss':'win', total_turns:9,
-        started_at:detail.game.started_at, duration_seconds:300,
+        started_at:detail.game.started_at, duration_seconds:300, went_first: i === 2 ? 0 : null,
         ...(i ? { changes: i === 2 ? { in: [], out: [] } : changes, from_first: changes } : {}),
       }));
       const selected = detail.match_games.find((game) => game.game_id === id);
@@ -258,12 +258,24 @@ describe('Game details', () => {
     await screen.findByText('Azorius Lifegain');
     await user.click(within(card('Azorius Lifegain')).getByRole('button',{name:'Game details'}));
     const dialog = within(screen.getByRole('dialog'));
-    expect(await dialog.findByText('Match won 2–1')).toBeInTheDocument();
+    expect(await dialog.findByText('Match Win · 2–1')).toBeVisible();
+    expect(dialog.getByText('Game 2 · Loss')).toBeVisible();
+    expect(screen.getByRole('dialog')).toHaveClass('review-gd-loss');
+    expect(dialog.getByRole('heading', { name: 'Loss to Azorius Lifegain' }).querySelector('.review-gd-result')).toHaveTextContent(/^Loss$/);
+    const tabs = within(dialog.getByRole('navigation', { name: 'Games in this match' }));
+    expect(tabs.getByRole('button', { name: /Game 2\s*Loss\s*Play/, pressed: true })).toBeVisible();
+    expect(tabs.getByRole('button', { name: /Game 1\s*Win/ })).not.toHaveTextContent(/Play|Draw/);
     expect(dialog.queryByRole('checkbox', { name: /Compare all/ })).toBeNull();
     expect(dialog.getByText('Game 1 → 2').parentElement).toHaveTextContent('Duress');
     expect(dialog.getByText('Game 2 → 3').parentElement).toHaveTextContent('No changes');
     expect(dialog.queryByText('Game 1 → 3')).toBeNull();
-    await user.click(dialog.getByRole('button',{name:/Game 3 · Won/}));
+    await user.click(dialog.getByRole('button', { name: 'Collapse Sideboard Decisions' }));
+    expect(dialog.getByText('Game 1 → 2')).not.toBeVisible();
+    await user.click(tabs.getByRole('button', { name: /Game 3\s*Win\s*Draw/ }));
+    expect(await dialog.findByText('Game 3 · Win')).toBeVisible();
+    expect(screen.getByRole('dialog')).toHaveClass('review-gd-win');
+    expect(dialog.getByRole('heading', { name: /^Win over / }).querySelector('.review-gd-result')).toHaveTextContent(/^Win$/);
+    expect(screen.getByRole('dialog').textContent).not.toContain(OPPONENT_NAME);
     const box = await dialog.findByRole('textbox',{name:'Game note'});
     await user.clear(box);
     await user.type(box, 'Good cuts');
@@ -271,6 +283,7 @@ describe('Game details', () => {
     expect(server.notes).toEqual([{ game_id:'w3', note:'Good cuts' }]);
     await user.click(dialog.getByRole('button',{name:'Return to Game 2 review'}));
     expect(await dialog.findByText('Your Game 2 note')).toBeVisible();
+    expect(screen.getByRole('dialog')).toHaveClass('review-gd-loss');
     await user.click(dialog.getByRole('button',{name:'Next loss'}));
     await screen.findByRole('dialog',{name:'Loss to Mono-Red Aggro'});
     expect(server.gameReads).toEqual(['a1','w3','a2']);
@@ -327,6 +340,41 @@ describe('Game details', () => {
     expect(dialog.textContent).not.toContain(OPPONENT_NAME);
     // The page behind keeps its list.
     expect(card('Mono-Red Aggro')).toBeInTheDocument();
+  });
+
+  it('shares the game banner and detailed stats without navigating away from Review', async () => {
+    const server = stub(reviewData(TWO()), id => {
+      const detail = recapDetail(id);
+      detail.multi_account = true;
+      detail.life_curve = [
+        { turn_number: 1, player_life: 20, opponent_life: 20 },
+        { turn_number: 2, player_life: 12, opponent_life: 20 },
+        { turn_number: 2, player_life: 17, opponent_life: 20 },
+        { turn_number: 3, player_life: 17, opponent_life: 19 },
+      ];
+      return detail;
+    });
+    const user = userEvent.setup();
+    render(<ReviewPage route={ROUTE} />);
+    await screen.findByText('Azorius Lifegain');
+    await user.click(within(card('Azorius Lifegain')).getByRole('button', { name: 'Game details' }));
+    const modal = screen.getByRole('dialog');
+    const dialog = within(modal);
+    await dialog.findByRole('region', { name: 'Game metrics' });
+    expect(modal.querySelector('.game-banner')).toHaveTextContent(/Golgari Midrange.*vs.*Azorius Lifegain/);
+    expect(dialog.getByRole('heading', { name: /vs\. Azorius Lifegain Colors: W, U/ })).toBeVisible();
+    expect(modal.querySelector('.game-banner a')).toBeNull();
+    expect(modal.textContent).not.toContain(PLAYER_NAME);
+    expect(dialog.getByRole('heading', { name: 'Turn Timing' })).toBeVisible();
+    expect(dialog.getByRole('heading', { name: 'Draw Quality' })).toBeVisible();
+    expect(dialog.getByRole('img', { name: /Life totals over 4 recorded points/ })).toBeVisible();
+    const replay = dialog.getByRole('link', { name: 'Replay turn 2' });
+    expect(replay).toHaveAttribute('target', '_blank');
+    expect(replay.getAttribute('href')).toContain('#/replay/a1?turn=2');
+    await user.click(dialog.getByRole('button', { name: /Turn 1, your life/ }));
+    await user.keyboard('{ArrowRight}');
+    expect(dialog.getByRole('button', { name: /Turn 2, your life 17/ })).toHaveFocus();
+    expect(server.gameReads).toEqual(['a1']);
   });
 
   it('shows mulligans above the kept cards and switches to just the type counts for a first keep', async () => {
@@ -547,7 +595,7 @@ describe('Game details: the AI Coach', () => {
     expect(within(dialog).getByRole('button', { name: 'Ask again' })).toBeInTheDocument();
     // The full answer's replay link opens a new tab; nothing leaves the page.
     await user.click(within(dialog).getByRole('button', { name: 'Show the full answer' }));
-    const replay = within(dialog).getByRole('link', { name: /Replay turn 2/u });
+    const replay = within(dialog.querySelector('.review-gd-coach') as HTMLElement).getByRole('link', { name: /Replay turn 2/u });
     expect(replay).toHaveAttribute('target', '_blank');
     expect(dialog.textContent).not.toContain(PLAYER_NAME);
     expect(dialog.textContent).not.toContain(OPPONENT_NAME);

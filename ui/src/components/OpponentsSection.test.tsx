@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MatchupDeckInfo, MatchupRow, OpponentColorDeckRow, OpponentColorRow, SnapshotFilters } from '../api';
 import { takeReturnSection } from '../returnSection';
 import { gamesRouteHash, parseMatchupRoute } from '../routes';
+import { PeopleMatchups } from './PeopleMatchups';
 import { OpponentsSection, type OpponentsSectionProps } from './OpponentsSection';
 
 const VIEW_KEY = 'tapps.overview.opponentsView';
@@ -186,7 +187,7 @@ describe('OpponentsSection', () => {
   it('shows the deck grid with a search that filters rows', async () => {
     const user = userEvent.setup();
     render(<OpponentsSection {...props()} />);
-    expect(screen.queryByText(/Inferred from the cards/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     const table = screen.getByRole('table', { name: 'Record against opponent decks' });
     expect(table).toHaveTextContent('Lifegain');
@@ -236,6 +237,57 @@ describe('OpponentsSection', () => {
     expect(document.querySelector('.opponents-section-tiles')).toBeNull();
   });
 
+  it.each([
+    ['decks', '/api/matchup/overview?days=30&grouping=exact'],
+    ['colors', '/api/matchup/overview?days=30&view=colors'],
+    ['people', '/api/matchup/overview?days=30&view=people'],
+    ['meta', '/api/personal-meta?days=30&queue=all&insights=1'],
+  ])('defers a restored %s tab until Matchups is nearby', (view, url) => {
+    stubStorage(view);
+    const fetcher = vi.fn(() => new Promise(() => {}));
+    vi.stubGlobal('fetch', fetcher);
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    let intersect!: (near: boolean) => void;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void, options: IntersectionObserverInit) {
+        expect(options.rootMargin).toBe('300px');
+        intersect = (near) => callback([{ isIntersecting: near }]);
+      }
+      observe = observe;
+      disconnect = disconnect;
+    });
+    const { container, unmount } = render(<OpponentsSection {...props({
+      people: <PeopleMatchups top={[]} filters={FILTERS} />,
+    })} />);
+    expect(observe).toHaveBeenCalledWith(container.querySelector('.opponents-section-views'));
+    intersect(false);
+    expect(fetcher).not.toHaveBeenCalled();
+    intersect(true);
+    expect(disconnect).toHaveBeenCalled();
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(url, { signal: expect.any(AbortSignal) });
+    unmount();
+    expect(fetcher).toHaveBeenCalledWith(url, { signal: expect.objectContaining({ aborted: true }) });
+  });
+
+  it('ignores a queued intersection after leaving a tab', () => {
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+    const callbacks: Array<() => void> = [];
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        callbacks.push(() => callback([{ isIntersecting: true }]));
+      }
+      observe() {}
+      disconnect() {}
+    });
+    render(<OpponentsSection {...props()} />);
+    fireEvent.click(viewButton('Personal Meta'));
+    expect(callbacks).toHaveLength(2);
+    callbacks[0]();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('shows the color grid with each color linking to its games', async () => {
     const user = userEvent.setup();
     render(<OpponentsSection {...props()} />);
@@ -244,15 +296,51 @@ describe('OpponentsSection', () => {
     const table = screen.getByRole('table', { name: 'Record by opponent color combination' });
     expect(within(table).getByRole('link', { name: 'Azorius' })).toHaveAttribute(
       'href',
-      gamesRouteHash({ colors: 'WU' }),
+      gamesRouteHash({ days: 30, colors: 'WU' }),
     );
     expect(within(table).getByRole('columnheader', { name: /Boros Mouse/ })).toBeInTheDocument();
     expect(screen.queryByRole('searchbox', { name: 'Search opponent decks' })).not.toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Inferred from the cards each opponent revealed. Games where they showed only colorless cards count as Colorless; games where they showed none are left out.',
-      ),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const help = screen.getByRole('button', { name: 'About matchups' });
+    await user.click(help);
+    expect(help).toHaveAttribute('aria-expanded', 'true');
+    const popup = screen.getByRole('dialog', { name: 'How colors are counted' });
+    expect(popup).toHaveTextContent('Games with no cards revealed are left out.');
+    expect(help.closest('section')).not.toContainElement(popup);
+    await user.click(viewButton('People'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(help);
+    expect(screen.getByRole('dialog')).toHaveTextContent('Each Best-of-3 match counts once.');
+    await user.click(screen.getByRole('button', { name: 'Close matchup help' }));
+    expect(help).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it.each([[undefined, 8], ['Boros Mouse', 5]] as const)(
+    'explains the ranking threshold on %s and returns focus on Escape', async (deck, minimum) => {
+      const user = userEvent.setup();
+      render(<OpponentsSection {...props({ deck })} />);
+      const help = screen.getByRole('button', { name: 'About matchups' });
+      help.focus();
+      await user.keyboard('{Enter}');
+      const dialog = screen.getByRole('dialog', { name: 'How matchups are ranked' });
+      expect(dialog).toHaveTextContent(minimum + ' decided games');
+      expect(help.closest('section')?.querySelector('.section-description')).toBeNull();
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(help).toHaveFocus();
+    },
+  );
+
+  it.each([
+    ['Personal Meta', 'Your Personal Meta', 'percentage points'],
+    ['Commanders', 'Brawl matchups', 'same opposing commander'],
+  ])('explains the active %s view on the deck page', async (view, title, detail) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
+    const user = userEvent.setup();
+    render(<OpponentsSection {...props({ deck: 'Boros Mouse', commanders: <p>Commander table</p> })} />);
+    await user.click(viewButton(view));
+    await user.click(screen.getByRole('button', { name: 'About matchups' }));
+    expect(screen.getByRole('dialog', { name: title })).toHaveTextContent(detail);
   });
 
   it('lists the colors with only All your decks without the per-deck split', async () => {
@@ -278,27 +366,92 @@ describe('OpponentsSection', () => {
     expect(screen.getByText('Most-faced people table')).toBeInTheDocument();
   });
 
+  it('offers Personal Meta next to Decks and loads it only on demand', async () => {
+    const fetcher = vi.fn().mockResolvedValue({ ok: false });
+    vi.stubGlobal('fetch', fetcher);
+    const user = userEvent.setup();
+    render(<OpponentsSection {...props({ deck: 'My deck' })} />);
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/api/matchup/overview?deck=My+deck&days=30&grouping=exact']);
+    await user.click(viewButton('Personal Meta'));
+    expect(fetcher.mock.calls[1][0]).toContain('/api/personal-meta?deck=My+deck&days=30');
+    expect(screen.queryByRole('link', { name: /^Most faced/ })).toBeNull();
+    await user.click(viewButton('Decks'));
+    expect(screen.getByRole('table', { name: 'Record against opponent decks' })).toBeVisible();
+  });
+
   it('links a deck from its row label to its page, with the filters', () => {
     render(<OpponentsSection {...props()} />);
     const table = screen.getByRole('table', { name: 'Record against opponent decks' });
     expect(within(table).getByRole('link', { name: 'Lifegain' })).toHaveAttribute('href', '#/matchup/Lifegain?days=30');
     expect(within(table).getByRole('link', { name: 'Dimir Control' })).toHaveAttribute('href', '#/matchup/Dimir%20Control?days=30');
-    // "Not named" opens nothing.
+    // Unnamed games open a dialog instead of a matchup route.
     const notNamed = within(table).getByRole('rowheader', { name: /Not named/ });
-    expect(within(notNamed).queryByRole('link')).toBeNull();
+    expect(within(notNamed).getByRole('button', { name: 'Not named' })).toBeVisible();
     // No in-place view any more.
     expect(screen.queryByTestId('matchup-focus')).toBeNull();
   });
 
-  it('links each cell of a deck row to the same page, out of the tab order', () => {
+  it('links deck cells to their pairing and leaves the total unfiltered', () => {
     render(<OpponentsSection {...props()} />);
     const cell = screen.getByRole('link', { name: /^Dimir Control vs Golgari Annex/ });
-    expect(cell).toHaveAttribute('href', '#/matchup/Dimir%20Control?days=30');
-    expect(cell).toHaveAttribute('tabindex', '-1');
+    expect(cell).toHaveAttribute('href', '#/matchup/Dimir%20Control?deck=Golgari+Annex&days=30');
+    expect(cell.tabIndex).toBe(0);
     expect(screen.getByRole('link', { name: /^Dimir Control vs All your decks/ })).toHaveAttribute(
       'href',
       '#/matchup/Dimir%20Control?days=30',
     );
+  });
+
+  it('keeps row filters separate from field shares and the highlight cards', async () => {
+    const user = userEvent.setup();
+    render(<OpponentsSection {...props({ matchups: [...MATCHUPS, row('Rare', 'Golgari Annex', 2, 1, 6)] })} />);
+    const table = screen.getByRole('table');
+    await user.selectOptions(screen.getByLabelText('Min. games'), '5');
+    expect(table).toHaveTextContent('Rare');
+    await user.click(screen.getByLabelText('Hide small samples'));
+    expect(table).not.toHaveTextContent('Rare');
+    await user.selectOptions(screen.getByLabelText('Min. games'), '10');
+    expect(table).not.toHaveTextContent('Mono-Red Aggro');
+    expect(screen.getByRole('link', { name: /^Best matchup/ })).toHaveTextContent('15.8% of field');
+  });
+
+  it('compares a deck beyond the first seven and returns to the same selection', async () => {
+    HTMLDialogElement.prototype.showModal ??= function () { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close ??= function () { this.removeAttribute('open'); };
+    const user = userEvent.setup();
+    const matchups = Array.from({ length: 9 }, (_, i) => row('Lifegain', 'Deck ' + i, 9 - i, 0));
+    const view = render(<OpponentsSection {...props({ matchups })} />);
+    await user.click(screen.getByRole('button', { name: 'Compare decks (7)' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('checkbox', { name: 'Deck 8' })).toBeDisabled();
+    await user.click(dialog.getByRole('button', { name: 'Clear all' }));
+    expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    await user.type(dialog.getByRole('searchbox'), 'Deck 8');
+    await user.click(dialog.getByRole('checkbox', { name: 'Deck 8' }));
+    await user.click(dialog.getByRole('button', { name: 'Apply' }));
+    view.unmount();
+    render(<OpponentsSection {...props({ matchups })} />);
+    expect(screen.queryByRole('columnheader', { name: /Deck 0/ })).toBeNull();
+    expect(screen.getByRole('link', { name: /^Lifegain vs Deck 8/ })).toHaveAttribute('href', '#/matchup/Lifegain?deck=Deck+8&days=30');
+    expect(screen.getByRole('link', { name: /^Lifegain vs All your decks/ })).toHaveTextContent('45–0');
+    await user.click(screen.getByRole('button', { name: 'Compare decks (1)' }));
+    await user.click(screen.getByRole('button', { name: 'Use most played' }));
+    expect(screen.getByRole('columnheader', { name: /Deck 0/ })).toBeVisible();
+  });
+
+  it('shows recent results in play order and links plan icons straight to the guide', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ rows: [
+      { names: ['Lifegain'], recent: ['loss', 'win'], plans: { 'Boros Mouse': 'saved', 'Golgari Annex': 'changed' } },
+      { names: ['Dimir Control'], recent: [], plans: { 'Golgari Annex': 'missing' } },
+    ] }) }));
+    render(<OpponentsSection {...props()} />);
+    expect(await screen.findByRole('link', { name: /^Saved plan/ })).toHaveAttribute(
+      'href', '#/matchup/Lifegain?deck=Boros+Mouse&days=30&tab=sideboard');
+    expect(screen.getByRole('link', { name: /^List changed/ })).toHaveAttribute(
+      'href', '#/matchup/Lifegain?deck=Golgari+Annex&days=30&tab=sideboard');
+    expect(screen.getByRole('link', { name: /^No plan/ })).toHaveAttribute(
+      'href', '#/matchup/Dimir%20Control?deck=Golgari+Annex&days=30&tab=sideboard');
+    expect(screen.getByRole('link', { name: /^Most faced/ })).toHaveTextContent('WL');
   });
 
   it('links the tiles to their decks', () => {
@@ -470,7 +623,7 @@ describe('OpponentsSection', () => {
       expect(within(table).getByRole('link', { name: 'Lifegain' })).toHaveAttribute('href', '#/matchup/Lifegain?group=1&format=Ladder');
       expect(screen.getByRole('link', { name: /^Lifegain vs Boros Mouse/ })).toHaveAttribute(
         'href',
-        '#/matchup/Lifegain?group=1&format=Ladder',
+        '#/matchup/Lifegain?group=1&deck=Boros+Mouse&format=Ladder',
       );
       expect(within(table).getByRole('link', { name: 'Azorius Control' })).toHaveAttribute(
         'href',
@@ -547,14 +700,14 @@ describe('OpponentsSection for one deck (the deck page)', () => {
       .map((header) => header.textContent?.replace(/[↕↑↓]/g, '').trim() ?? '');
   }
 
-  it('shows Decks, Colors and Commanders (only with commanders), never People, under its own id', () => {
+  it('shows Decks, Colors, Personal Meta and optionally Commanders, never People, under its own id', () => {
     const { rerender } = render(<OpponentsSection {...deckProps()} />);
     expect(document.getElementById('deck-opponents')).not.toBeNull();
     expect(document.getElementById('opponents')).toBeNull();
     const names = () => within(screen.getByRole('group', { name: 'Matchups view' })).getAllByRole('button').map((b) => b.textContent);
-    expect(names()).toEqual(['Decks', 'Colors']);
+    expect(names()).toEqual(['Decks', 'Colors', 'Personal Meta']);
     rerender(<OpponentsSection {...deckProps({ commanders: <p>Commander table</p> })} />);
-    expect(names()).toEqual(['Decks', 'Colors', 'Commanders']);
+    expect(names()).toEqual(['Decks', 'Colors', 'Commanders', 'Personal Meta']);
   });
 
   it('draws one deck as the grid: Record, then Bo3 game 1 and Bo3 games 2–3, with tiles above', () => {
@@ -593,17 +746,83 @@ describe('OpponentsSection for one deck (the deck page)', () => {
     expect(labels).toEqual(['Azorius Control', 'Dimir Control']);
   });
 
-  it('shows the colors with this deck in their links, the Colors summary above them', async () => {
+  it('loads deck-specific art, share and recent results and puts the plan only on Record', async () => {
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ rows: [
+      { names: ['Mono-White Lifegain', 'Orzhov Lifegain'], card: 'Ajani', recent: ['loss', 'win'],
+        plans: { [DECK]: 'changed', 'Other deck': 'saved' } },
+      { names: ['Dimir Control'], card: null, recent: [], plans: { 'Other deck': 'missing' } },
+    ] }) });
+    vi.stubGlobal('fetch', fetcher);
+    render(<OpponentsSection {...deckProps({ filters: { format: 'Ladder', days: 30 } })} />);
+    const plan = await screen.findByRole('link', { name: /^List changed/ });
+    expect(fetcher.mock.calls[0][0]).toBe('/api/matchup/overview?deck=Boros+Mouse&format=Ladder&days=30&grouping=archetype');
+    expect(plan).toHaveAttribute('href', '#/matchup/Lifegain?group=1&deck=Boros+Mouse&format=Ladder&days=30&tab=sideboard');
+    expect(plan.closest('td')).toHaveClass('opponent-grid-total');
+    expect(document.querySelectorAll('.grid-plan-link')).toHaveLength(1);
+    expect(plan.closest('tr')?.querySelector('.grid-has-art .grid-opponent-art')).toBeInTheDocument();
+    const tile = screen.getByRole('link', { name: /^Most faced/ });
+    expect(tile).toHaveTextContent('33.3% of field');
+    expect(tile).toHaveTextContent('WL');
+    expect(screen.queryByRole('button', { name: /Compare decks/ })).toBeNull();
+  });
+
+  it('keeps the BO3 split and omits plan indicators if the optional details are unavailable', async () => {
+    const fetcher = vi.fn().mockResolvedValue({ ok: false });
+    vi.stubGlobal('fetch', fetcher);
+    stored[GROUPING_KEY] = 'exact';
+    render(<OpponentsSection {...deckProps()} />);
+    expect(fetcher.mock.calls[0][0]).toBe('/api/matchup/overview?deck=Boros+Mouse&days=30&grouping=exact');
+    expect(await screen.findByRole('link', { name: /^Mono-White Lifegain, Bo3 game 1/ })).toBeVisible();
+    expect(screen.queryByRole('link', { name: /^No plan/ })).toBeNull();
+    expect(document.querySelector('.grid-plan-key')).toBeNull();
+  });
+
+  it('keeps sample filters per deck and preserves full field shares and BO3 splits', async () => {
     const user = userEvent.setup();
-    render(<OpponentsSection {...deckProps({ colorsSummary: <p>Best and worst</p> })} />);
+    sessionStorage.setItem('tapps.overview.matchupGrid', JSON.stringify({ minimum: 50 }));
+    const first = render(<OpponentsSection {...deckProps()} />);
+    const minimum = screen.getByRole('combobox', { name: 'Min. games' });
+    expect(minimum).toHaveValue('1');
+    await user.selectOptions(minimum, '10');
+    const table = screen.getByRole('table', { name: 'Record against opponent decks' });
+    expect(table).not.toHaveTextContent('Dimir Control');
+    expect(table).toHaveTextContent('Bo3 game 1');
+    expect(screen.getByRole('link', { name: /^Most faced/ })).toHaveTextContent('33.3% of field');
+    first.unmount();
+    const other = render(<OpponentsSection {...deckProps({ deck: 'Other deck' })} />);
+    expect(screen.getByRole('combobox', { name: 'Min. games' })).toHaveValue('1');
+    other.unmount();
+    render(<OpponentsSection {...deckProps()} />);
+    expect(screen.getByRole('combobox', { name: 'Min. games' })).toHaveValue('10');
+  });
+
+  it('filters colors and opens games and archetypes for this deck and period', async () => {
+    const user = userEvent.setup();
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ rows: [], colors: {
+      WU: [{ group: 'Control', names: ['Azorius Control'], games: 5, wins: 3, losses: 2 }],
+    } }) });
+    vi.stubGlobal('fetch', fetcher);
+    render(<OpponentsSection {...deckProps()} />);
     await user.click(viewButton('Colors'));
-    expect(screen.getByText('Best and worst')).toBeInTheDocument();
     const table = screen.getByRole('table', { name: 'Record by opponent color combination' });
     expect(headerTexts(table)).toEqual(['Opponent colors', 'Faced', 'Record']);
-    expect(within(table).getByRole('link', { name: 'Azorius' })).toHaveAttribute(
-      'href',
-      gamesRouteHash({ deck: DECK, colors: 'WU' }),
-    );
+    const games = gamesRouteHash({ days: 30, deck: DECK, colors: 'WU' });
+    expect(within(table).getByRole('link', { name: 'Azorius' })).toHaveAttribute('href', games);
+    expect(screen.getByRole('link', { name: /^Most faced/ })).toHaveAttribute('href', games);
+    expect(screen.queryByRole('button', { name: /Compare decks/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Two colors' }));
+    expect(table).not.toHaveTextContent('Mono-Red');
+    await user.click(await screen.findByRole('button', { name: 'Show archetypes for Azorius' }));
+    expect(fetcher.mock.calls.map(([url]) => url)).toContain('/api/matchup/overview?deck=Boros+Mouse&days=30&view=colors');
+    expect(within(table).getByRole('link', { name: /^Azorius Control/ })).toHaveAttribute(
+      'href', '#/matchup/Azorius%20Control?deck=Boros+Mouse&days=30');
+    await user.click(screen.getByRole('button', { name: 'All colors' }));
+    expect(table).toHaveTextContent('Mono-Red');
+    await user.click(screen.getByRole('checkbox', { name: 'Hide small samples' }));
+    expect(table).not.toHaveTextContent('Mono-Red');
+    expect(table).toHaveTextContent('Azorius');
+    expect(sessionStorage.getItem('tapps.overview.colorGrid')).toBeNull();
+    expect(sessionStorage.getItem('tapps.overview.colorGrid.size')).toBeNull();
   });
 
   it('remembers the view under its own key, apart from the Overview', async () => {

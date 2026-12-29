@@ -42,6 +42,12 @@ describe('Rail', () => {
     expect(screen.getByRole('button', { name: /open the deck panel/i })).toBeTruthy();
   });
 
+  it('marks the optional draw reading with the meter’s Mana screw tone', () => {
+    const payload = { ...inGamePayload(), draw_quality: { ...drawQuality(), lands_seen: 1, is_flood: false, is_screw: true } };
+    render(<Rail order={['flood']} payload={payload} link="online" dock="right" landsInPlay={1} onOpenPanel={noop} onOpenSettings={noop} onDragStart={noop} />);
+    expect(screen.getByText('Screw').classList.contains('zone-screw')).toBe(true);
+  });
+
   it('shows dashes and a status dot when the tracker is down', () => {
     const { container } = render(<Rail payload={offlinePayload()} link="offline" dock="right" landsInPlay={null} onOpenPanel={noop} onOpenSettings={noop} onDragStart={noop} />);
     // No status dot: a broken tracker link shows as a warning badge on the
@@ -115,7 +121,7 @@ describe('Panel', () => {
     const payload = inGamePayload();
     payload.state = { ...payload.state!, library_size: 21, unseen: 24, draw_pool: 45 };
     const { container } = render(<Panel {...panelProps({ payload })} />);
-    expect(container.querySelector('.note.warn')?.textContent).toContain('24 cards left your library');
+    expect(container.querySelector('.note.warn')?.textContent).toContain('24 cards are unaccounted for');
     // The note leads the list, where it cannot scroll out of sight.
     expect(container.querySelector('.list-body')?.firstElementChild?.className).toBe('note warn');
     expect(screen.getByRole('button', { name: /Lands, 11 of 20 left/ }).textContent).toContain('≤11/20');
@@ -165,9 +171,30 @@ describe('Panel', () => {
 
 describe("Today's record", () => {
   const withSession = (today = todayRecord(), base = inGamePayload()) => ({ ...base, today });
+  it('keeps ranked progress visible exactly once when a rail expands', () => {
+    const settings = { ...defaultSettings(), sessionRecord: 'split' as const };
+    const payload = withSession();
+    const { container, rerender } = render(<Panel {...panelProps({ payload, settings })} />);
+    expect(container.querySelectorAll('.ss-chip-rank')).toHaveLength(1);
+    expect(container.querySelector('.panel-rank')).toBeNull();
+    const first = withSession({ ...todayRecord(), games: 0, wins: 0, losses: 0, draws: 0 });
+    rerender(<Panel {...panelProps({ payload: first, settings })} />);
+    expect(container.querySelector('.panel-rank')?.textContent).toContain('Diamond 2 · 3/6');
+    for (const change of [{ sessionRecord: 'off' }, { sessionRecord: 'scoreboard' }, { panelStyle: 'tracker' }] as const) {
+      rerender(<Panel {...panelProps({ payload, settings: { ...settings, ...change } })} />);
+      expect(container.querySelector('.panel-rank')).toBeTruthy();
+    }
+    for (const minimized of ['bar', 'minimal'] as const) {
+      rerender(<Panel {...panelProps({ payload: first, settings: { ...settings, minimized } })} />);
+      expect(container.querySelector('.panel-rank')).toBeNull();
+    }
+    rerender(<Panel {...panelProps({ payload: withSession({ ...todayRecord(), rank: null }), settings })} />);
+    expect(container.querySelector('.ss-chip-rank')).toBeNull();
+  });
 
-  it('shows the record, win rate and Play / Draw win rates on one line by default', () => {
-    const { container } = render(<Panel {...panelProps({ payload: withSession() })} />);
+
+  it('shows the record, win rate and Play / Draw win rates in One line mode', () => {
+    const { container } = render(<Panel {...panelProps({ payload: withSession(), settings: { ...defaultSettings(), sessionRecord: "scoreboard" } })} />);
     const footer = container.querySelector('.ss.ss-line');
     expect(footer).toBeTruthy();
     expect(footer?.querySelector('.ss-lab')?.textContent).toBe('Today');
@@ -217,7 +244,7 @@ describe("Today's record", () => {
 
   it('shows draws, a red rate under 50% and a dash for a side with no games', () => {
     const session = { ...todayRecord(), wins: 1, losses: 3, draws: 1, win_rate: 25, play: { wins: 1, losses: 3 }, draw: { wins: 0, losses: 0 } };
-    const { container } = render(<Panel {...panelProps({ payload: withSession(session) })} />);
+    const { container } = render(<Panel {...panelProps({ payload: withSession(session), settings: { ...defaultSettings(), sessionRecord: "scoreboard" } })} />);
     expect(container.querySelector('.ss-rec')?.textContent).toBe('1–3–1');
     expect(container.querySelector('.ss-pd-v .ss-down')?.textContent).toBe('25%');
     expect(container.querySelector('.ss-pd-v')?.textContent).toBe('25%/–');
@@ -255,7 +282,7 @@ describe('flood meter', () => {
     expect(meter?.querySelector('.fm-numbers')?.textContent).toBe('7 of 10 · exp 4.0 (+3.0)');
     expect(container.querySelector('.panel')?.lastElementChild).toBe(meter);
     expect(meter?.previousElementSibling?.classList.contains('ss')).toBe(true);
-    // The gauge: gold screw zone from the left, blue flood zone to the right, the dot at 7 of 10.
+    // The gauge: orange screw zone from the left, blue flood zone to the right, the dot at 7 of 10.
     const style = (meter as HTMLElement).style;
     expect(style.getPropertyValue('--fm-now')).toBe('70%');
     expect(style.getPropertyValue('--fm-expected')).toBe('40%');
@@ -288,10 +315,9 @@ describe('deckColors', () => {
 });
 
 describe('tintAlpha', () => {
-  it('drives only the ground: 88 % at the top, dark at the default, gone at zero', () => {
-    expect(tintAlpha(1)).toBe(0.88);
-    expect(tintAlpha(0.6)).toBeGreaterThan(0.7);
-    expect(tintAlpha(0.6)).toBeLessThan(0.75);
+  it('drives only the ground: solid at the top, linear, gone at zero', () => {
+    expect(tintAlpha(1)).toBe(1);
+    expect(tintAlpha(0.6)).toBe(0.6);
     expect(tintAlpha(0)).toBe(0);
   });
 });
@@ -333,8 +359,8 @@ describe('the accessibility looks on the root', () => {
     const look = rootLook(defaultSettings(), 0.8);
     expect(look.attrs).toEqual({ 'data-palette': undefined, 'data-contrast': undefined });
     expect(look.background).toBe('has-bg');
-    expect(look.tintAlpha).toBe(tintAlpha(0.8));
-    expect(look.railAlpha).toBe(tintAlpha(0.9));
+    expect(look.tintAlpha).toBe(tintAlpha(0.83));
+    expect(look.railAlpha).toBe(tintAlpha(0.84));
     expect(rootLook({ ...defaultSettings(), opacity: 0 }, 0).background).toBe('no-bg');
   });
 
@@ -363,7 +389,7 @@ describe('the accessibility looks on the root', () => {
     await vi.waitFor(() => expect(root.hasAttribute('data-contrast')).toBe(false));
     expect(root.hasAttribute('data-palette')).toBe(false);
     expect(root.classList.contains('no-bg')).toBe(true);
-    expect(root.style.getPropertyValue('--tint-alpha')).toBe(String(tintAlpha(0.8)));
+    expect(root.style.getPropertyValue('--tint-alpha')).toBe(String(tintAlpha(0.83)));
     delete (window as { __TAPPS_SETTINGS__?: object }).__TAPPS_SETTINGS__;
     __setShell(null);
     vi.unstubAllGlobals();
@@ -396,10 +422,45 @@ describe('App helpers', () => {
 });
 
 describe('Flyout', () => {
-  it('orders the sliders Scale, Rail opacity, Panel opacity, Max panel height (in pixels)', () => {
+  it('can hide the icon independently of the bookmark shortcut', () => {
+    const settings = defaultSettings();
+    const onChange = vi.fn();
+    render(<Flyout settings={settings} platform="windows" onChange={onChange} onClose={() => undefined} onQuit={() => undefined} />);
+    const toggle = screen.getByRole('checkbox', { name: 'Show bookmark icon' });
+    expect((toggle as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(toggle);
+    expect(onChange).toHaveBeenCalledWith({ ...settings, showBookmarkIcon: false });
+  });
+  it('edits the two rails independently and preserves the bar', () => {
+    const settings = defaultSettings();
+    const onChange = vi.fn();
+    const { container } = render(<Flyout settings={settings} platform="windows" onChange={onChange} onClose={noop} onQuit={noop} />);
+    const editor = container.querySelector('.rail-editor')!;
+    fireEvent.click(editor.querySelector('summary')!);
+    fireEvent.keyDown(editor.querySelector('[data-stat="land"]')!, { key: 'ArrowUp' });
+    expect(onChange.mock.calls[0][0]).toEqual({ ...settings, railOrder: ['land', 'turn', 'library'] });
+    fireEvent.click(editor.querySelector('[data-stat="today"]')!);
+    expect(onChange.mock.calls[1][0].railOrder).toEqual([...settings.railOrder, 'today']);
+    fireEvent.click(editor.querySelector('.seg button:last-child')!);
+    expect(editor.querySelector('[data-stat="seen"]')).toBeNull();
+    expect(Array.from(editor.querySelectorAll('[data-stat]'), el => el.getAttribute('data-stat')))
+      .toEqual(['oppLibrary', 'oppLands', 'oppHand', 'oppGrave', 'oppMana']);
+    fireEvent.click(editor.querySelector('[data-stat="oppLands"]')!);
+    expect(onChange.mock.calls[2][0]).toEqual({ ...settings, opponentRailOrder: ['oppLibrary', 'oppHand', 'oppGrave'] });
+  });
+  it('docks the solo opponent independently and leaves the tracker address to the launcher', () => {
+    const onChange = vi.fn();
+    render(<Flyout settings={{ ...defaultSettings(), deckPanel: false }} platform="windows" onChange={onChange} onClose={() => undefined} onQuit={() => undefined} />);
+    expect(screen.queryByText('Tracker API')).toBeNull();
+    const dock = screen.getByRole('group', { name: 'Dock' });
+    expect(dock.querySelector('.on')?.textContent).toBe('Right');
+    fireEvent.click(within(dock).getByText('Left'));
+    expect(onChange.mock.calls[0][0].opponentOnlyDock).toBe('left');
+  });
+  it('groups sizing and background sliders', () => {
     render(<Flyout settings={defaultSettings()} platform="windows" onChange={() => undefined} onClose={() => undefined} onQuit={() => undefined} />);
     const labels = Array.from(document.querySelectorAll('.fly label.r > span:first-child')).map((el) => el.textContent);
-    expect(labels.slice(0, 4)).toEqual(['Scale', 'Rail opacity', 'Panel opacity', 'Max panel height']);
+    expect(labels.slice(0, 4)).toEqual(['Scale', 'Max panel height', 'Rail', 'Open panels']);
     expect(screen.getByText('850 px')).toBeTruthy();
   });
 
@@ -407,9 +468,9 @@ describe('Flyout', () => {
     const onChange = vi.fn();
     render(<Flyout settings={defaultSettings()} platform="windows" onChange={onChange} onClose={() => undefined} onQuit={() => undefined} />);
     const group = screen.getByRole('group', { name: "Today's record" });
-    expect(group.querySelector('button.on')?.textContent).toBe('One line');
-    fireEvent.click(within(group).getByText('Full'));
-    expect(onChange.mock.calls[0][0].sessionRecord).toBe('split');
+    expect(group.querySelector('button.on')?.textContent).toBe('Full');
+    fireEvent.click(within(group).getByText('One line'));
+    expect(onChange.mock.calls[0][0].sessionRecord).toBe('scoreboard');
     fireEvent.click(within(group).getByText('Off'));
     expect(onChange.mock.calls[1][0].sessionRecord).toBe('off');
   });
@@ -426,7 +487,7 @@ describe('Flyout', () => {
     expect(onChange.mock.calls[0][0].floodMeter).toBe('below');
     fireEvent.click(within(flood).getByText('Off'));
     expect(onChange.mock.calls[1][0].floodMeter).toBe('off');
-    expect(container.querySelectorAll('.box')).toHaveLength(2);
+    expect(container.querySelectorAll('.box')).toHaveLength(4);
   });
 
   it('frames Colors and High contrast as Accessibility, after the bottom of the panel', () => {
@@ -468,28 +529,30 @@ describe('Flyout', () => {
   it('gives the minimal bar a slider of its own, at 50% by default', () => {
     const onChange = vi.fn();
     const { rerender } = render(<Flyout settings={{ ...defaultSettings(), minimized: 'minimal' }} platform="windows" onChange={onChange} onClose={() => undefined} onQuit={() => undefined} />);
-    const slider = screen.getByLabelText('Minimized bar background opacity') as HTMLInputElement;
+    const slider = screen.getByLabelText('Minimal bar background opacity') as HTMLInputElement;
     expect(slider.disabled).toBe(false);
     expect(slider.value).toBe('50');
     fireEvent.input(slider, { target: { value: '70' } });
     expect(onChange.mock.calls[0][0].minimalOpacity).toBe(0.7);
     // The rail and the bar's own slider is left as it was.
-    expect(onChange.mock.calls[0][0].railOpacity).toBe(0.9);
+    expect(onChange.mock.calls[0][0].railOpacity).toBe(0.84);
     // On the bar the same row is the rail opacity again.
     rerender(<Flyout settings={{ ...defaultSettings(), minimized: 'bar' }} platform="windows" onChange={onChange} onClose={() => undefined} onQuit={() => undefined} />);
-    expect((screen.getByLabelText('Minimized bar background opacity') as HTMLInputElement).value).toBe('90');
+    expect((screen.getByLabelText('Minimized bar background opacity') as HTMLInputElement).value).toBe('84');
   });
 
   it('disables both opacity sliders under high contrast, with one line saying why', () => {
     const { rerender } = render(<Flyout settings={defaultSettings()} platform="windows" onChange={() => undefined} onClose={() => undefined} onQuit={() => undefined} />);
     const rail = () => screen.getByLabelText('Minimized rail background opacity') as HTMLInputElement;
-    const panel = () => screen.getByLabelText('Background opacity') as HTMLInputElement;
+    const panel = () => screen.getByLabelText('Expanded panel background opacity') as HTMLInputElement;
     expect(rail().disabled).toBe(false);
     expect(panel().disabled).toBe(false);
     expect(screen.queryByText('High contrast keeps the background solid.')).toBeNull();
     rerender(<Flyout settings={{ ...defaultSettings(), highContrast: true }} platform="windows" onChange={() => undefined} onClose={() => undefined} onQuit={() => undefined} />);
     expect(rail().disabled).toBe(true);
     expect(panel().disabled).toBe(true);
+    expect(panel().value).toBe('100');
+    expect(rail().value).toBe('100');
     const note = screen.getByText('High contrast keeps the background solid.');
     // Right under the two sliders, and named as their description.
     expect(note.previousElementSibling).toBe(panel().closest('.r'));
@@ -520,13 +583,13 @@ describe('Flyout', () => {
     fireEvent.click(screen.getByText('Restore defaults'));
     expect(onChange).toHaveBeenCalledTimes(1);
     const next = onChange.mock.calls[0][0];
-    expect(next.opacity).toBe(0.8);
-    expect(next.railOpacity).toBe(0.9);
+    expect(next.opacity).toBe(0.83);
+    expect(next.railOpacity).toBe(0.84);
     expect(next.minimalOpacity).toBe(0.5);
     expect(next.scale).toBe(100);
     expect(next.panelMaxHeight).toBe(850);
     expect(next.dock).toBe('left');
-    expect(next.sessionRecord).toBe('scoreboard');
+    expect(next.sessionRecord).toBe('split');
     expect(next.hotkeysWindows.toggle).toBe('Alt+Shift+T');
     expect(next.panelOpen).toBe(true);
     expect(next.panelPinned).toBe(true);

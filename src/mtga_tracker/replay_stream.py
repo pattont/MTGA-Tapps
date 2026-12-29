@@ -76,6 +76,7 @@ EVENT_FIELDS: Dict[str, Tuple[str, ...]] = {
     "untap": ("objs",),
     "sick": ("objs",),
     "unsick": ("objs",),
+    "abilities": ("obj", "card", "previous", "abilities"),
     "counter": ("obj", "type", "delta", "total"),
     "pt": ("obj", "power", "toughness"),
     "attach": ("obj", "to"),
@@ -480,12 +481,22 @@ def stream_header(rows: Dict[str, Any], fidelity: str) -> Dict[str, Any]:
     }
 
 
-def seat_colors(card_entries: Iterable[Optional[Dict[str, Any]]]) -> str:
-    """WUBRG letters from the color identities of the given cards."""
-    from .colors import normalize_colors
+def seat_colors(
+    card_entries: Iterable[Optional[Dict[str, Any]]], *, commander: bool = False
+) -> str:
+    """Infer deck colors without changing the cards' printed identities."""
+    from .colors import deck_color_evidence, normalize_colors
 
-    letters = "".join(str(entry.get("color_identity") or "") for entry in card_entries if entry)
-    return normalize_colors(letters)
+    return normalize_colors(
+        "".join(
+            deck_color_evidence(
+                entry.get("color_identity"), None if commander else entry.get("mana_cost")
+            )
+            or ""
+            for entry in card_entries
+            if entry
+        )
+    )
 
 
 def encode_stream(stream: Dict[str, Any]) -> bytes:
@@ -536,7 +547,12 @@ def validate_stream(stream: Dict[str, Any]) -> List[str]:
             problems.append(f"seq {seq}: t decreased")
         last_t = max(last_t, float(event.get("t") or 0.0))
         card = event.get("card")
-        if card is not None and kind in ("move", "identity", "stack_push", "reveal"):
+        if "abilities" in event and (
+            not isinstance(event["abilities"], list)
+            or not all(isinstance(name, str) for name in event["abilities"])
+        ):
+            problems.append(f"seq {seq}: invalid abilities")
+        if card is not None and kind in ("move", "identity", "stack_push", "reveal", "abilities"):
             if card not in cards:
                 problems.append(f"seq {seq}: card {card} missing from cards")
         if kind == "move":
@@ -579,7 +595,7 @@ def validate_stream(stream: Dict[str, Any]) -> List[str]:
         elif kind in ("tap", "untap", "sick", "unsick", "attack"):
             for obj in event.get("objs") or []:
                 known(obj, kind, seq)
-        elif kind in ("counter", "pt", "identity", "reveal", "attach"):
+        elif kind in ("counter", "pt", "identity", "reveal", "attach", "abilities"):
             known(event.get("obj"), kind, seq)
         elif kind == "block":
             for pair in event.get("pairs") or []:

@@ -38,7 +38,6 @@ export interface SceneKit {
   card: PlaneGeometry;
   shadow: PlaneGeometry;
   ring: PlaneGeometry;
-  inferred: PlaneGeometry;
   pile: BoxGeometry;
   /** Unit plane and box: the table is scaled to the stage-dependent felt size. */
   unitPlane: PlaneGeometry;
@@ -47,8 +46,8 @@ export interface SceneKit {
   shadowMaterial: MeshBasicMaterial;
   /** A hovering (flying) card's shadow: darker, since it falls clear of the card. */
   hoverShadowMaterial: MeshBasicMaterial;
+  sickMaterial: MeshBasicMaterial;
   ringMaterials: Record<Exclude<PlacementHighlight, null>, MeshBasicMaterial>;
-  inferredMaterial: MeshBasicMaterial;
   /** Dims a card the current action removed (held in its slot until the action ends). */
   removedMaterial: MeshBasicMaterial;
   castableMaterial: MeshBasicMaterial;
@@ -64,9 +63,6 @@ export function createSceneKit(store: TextureStore): SceneKit {
   const card = new PlaneGeometry(CARD_WIDTH, CARD_HEIGHT);
   const shadow = new PlaneGeometry(CARD_WIDTH * 1.68, CARD_HEIGHT * 1.6);
   const ring = new PlaneGeometry(CARD_WIDTH * 1.24, CARD_HEIGHT * 1.17);
-  // Taller than the card: the "inferred" tag hangs below the bottom edge.
-  const inferred = new PlaneGeometry(CARD_WIDTH * 1.11, CARD_HEIGHT * 1.25);
-  inferred.translate(0, -CARD_HEIGHT * 0.09, 0);
   const pile = new BoxGeometry(CARD_WIDTH, CARD_HEIGHT, 1);
   pile.translate(0, 0, 0.5);
   const unitPlane = new PlaneGeometry(1, 1);
@@ -93,7 +89,13 @@ export function createSceneKit(store: TextureStore): SceneKit {
     targeted: glow(HIGHLIGHT_COLORS.targeted),
     damaged: glow(HIGHLIGHT_COLORS.damaged),
   };
-  const inferredMaterial = overlay('#ffffff', store.helper('inferred'));
+  // The opaque card masks the center of a slightly larger rounded backing.
+  const sickMaterial = new MeshBasicMaterial({
+    color: '#b28aff',
+    alphaMap: store.helper('alpha'),
+    transparent: true,
+    depthWrite: false,
+  });
   const removedMaterial = new MeshBasicMaterial({
     color: new Color('#05080c'),
     alphaMap: store.helper('alpha'),
@@ -124,7 +126,7 @@ export function createSceneKit(store: TextureStore): SceneKit {
 
   const materials: Material[] = [
     ...Object.values(ringMaterials),
-    inferredMaterial,
+    sickMaterial,
     removedMaterial,
     castableMaterial,
     plotMaterial,
@@ -139,7 +141,6 @@ export function createSceneKit(store: TextureStore): SceneKit {
     card,
     shadow,
     ring,
-    inferred,
     pile,
     unitPlane,
     unitBox,
@@ -147,7 +148,7 @@ export function createSceneKit(store: TextureStore): SceneKit {
     shadowMaterial,
     hoverShadowMaterial,
     ringMaterials,
-    inferredMaterial,
+    sickMaterial,
     removedMaterial,
     castableMaterial,
     plotMaterial,
@@ -158,7 +159,7 @@ export function createSceneKit(store: TextureStore): SceneKit {
       ringMaterials.damaged.opacity = opacity;
     },
     dispose() {
-      for (const geometry of [card, shadow, ring, inferred, pile, unitPlane, unitBox]) geometry.dispose();
+      for (const geometry of [card, shadow, ring, pile, unitPlane, unitBox]) geometry.dispose();
       for (const material of materials) material.dispose();
       vignette.dispose();
     },

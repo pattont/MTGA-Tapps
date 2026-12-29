@@ -1,9 +1,7 @@
-/* Settings → Features: the In-game overlay card with its picture chooser is
-   too tall to share a row, so it takes one of its own, and so does Buy on
-   Paper, the short card that sat beside it (left in the row it would face a
-   card twice its height and end in a blank foot). Deck Finder Creators and
-   Deck naming keep their row. */
+/* Keep the two Arena windows together above Buy on Paper. Deck Finder
+   Creators and Deck naming share the next row. */
 .settings-grid-2 > #settings-overlay,
+.settings-grid-2 > #settings-post-game-review,
 .settings-grid-2 > #settings-buy-on-paper {
   grid-column: 1 / -1;
 }
@@ -114,6 +112,10 @@
   min-width: 10rem;
   justify-content: center;
   white-space: nowrap;
+}
+
+.overlay-preview .customize-preview {
+  min-width: 0;
 }
 
 .overlay-preview button[data-active='true'] {

@@ -331,6 +331,17 @@ def _game_body(conn: sqlite3.Connection, game_id: str) -> Dict[str, Any]:
     return {"game_id": game_id, "name": name, "source": source}
 
 
+def change_game_name(conn: sqlite3.Connection, game_id: str, colors: Any, type_text: Any) -> None:
+    """Apply a one-match correction in the caller's write transaction."""
+    name = deck_names.compose_name(clean_colors(colors), clean_type(type_text))
+    opponents, key = _game_match(conn, game_id)
+    conn.execute(
+        "UPDATE participants SET deck_match = ?, deck_match_source = ?, "
+        f"deck_match_period = NULL WHERE {opponents}",
+        (_spelling(conn, name), USER_SOURCE, key),
+    )
+
+
 def set_game_name(db_path: Path, game_id: Any, colors: Any, type_text: Any) -> Dict[str, Any]:
     """Change: name the opponent's deck in every game of the game's match
     (``deck_names.compose_name`` of the colours and type), with source
@@ -338,16 +349,9 @@ def set_game_name(db_path: Path, game_id: Any, colors: Any, type_text: Any) -> D
     game = str(game_id or "")
     if not game:
         raise EditRefused(400, "Body must be JSON with a game_id.")
-    name = deck_names.compose_name(clean_colors(colors), clean_type(type_text))
 
     def work(conn: sqlite3.Connection) -> Dict[str, Any]:
-        opponents, key = _game_match(conn, game)
-        spelled = _spelling(conn, name)
-        conn.execute(
-            "UPDATE participants SET deck_match = ?, deck_match_source = ?, "
-            f"deck_match_period = NULL WHERE {opponents}",
-            (spelled, USER_SOURCE, key),
-        )
+        change_game_name(conn, game, colors, type_text)
         return _game_body(conn, game)
 
     return _write(db_path, work)

@@ -6,6 +6,7 @@ import json
 import sqlite3
 from pathlib import Path
 
+from . import deck_cleanup
 from . import deck_manager as dm
 from . import deck_collections as dc
 from .deck_colors import COLOR_SECTIONS, deck_colors
@@ -24,28 +25,20 @@ def _read_connection(path):
     return conn
 
 
-_PRINTINGS = None
-
-
 def _with_printings(deck):
     """Add set/collector numbers from Arena's card DB to a full backup's list.
 
     Native backups store printing IDs, not set codes; without them Arena's
     importer picks a printing itself. Unknown IDs keep the name-only line.
     """
-    global _PRINTINGS
+    from .card_art import _printings
+
     if deck.get("import_text"):
         return deck
-    if _PRINTINGS is None:
-        try:
-            from .card_database import CardDatabase
-
-            _PRINTINGS = CardDatabase().export_index_by_arena_id()
-        except Exception:
-            _PRINTINGS = {}
+    printings, _ = _printings()
     cards = []
     for card in deck["cards"]:
-        printing = _PRINTINGS.get(card.get("arena_id") or 0)
+        printing = printings.get(card.get("arena_id") or 0)
         if printing and printing[1] and printing[2] and not card.get("set_code"):
             card = {**card, "set_code": printing[1], "collector_number": printing[2]}
         cards.append(card)
@@ -146,11 +139,27 @@ def handle_get(path, query, db_path):
     native = deck_native_api.handle_get(path, query, db_path)
     if native is not None:
         return native
-    if path not in ("/api/deck-manager", "/api/deck-manager/deck", "/api/deck-manager/export"):
+    if path not in (
+        "/api/deck-manager",
+        "/api/deck-manager/deck",
+        "/api/deck-manager/export",
+        "/api/deck-manager/cleanup",
+        "/api/deck-manager/duplicates",
+    ):
         return None
     conn = None
     try:
         conn = _read_connection(db_path)
+        if path.endswith("/duplicates"):
+            from . import deck_duplicates
+
+            return 200, deck_duplicates.matches(
+                conn, query.get("scope", [""])[0], deck_native_api.roster_snapshot(db_path)
+            )
+        if path.endswith("/cleanup"):
+            scope = query.get("scope", [""])[0]
+            roster = deck_native_api.cleanup_roster(db_path)
+            return 200, {"decks": deck_cleanup.preview(conn, scope, roster) if conn else []}
         if path == "/api/deck-manager":
             decks = dm.list_decks(conn) if conn else []
             records = {}
@@ -162,7 +171,8 @@ def handle_get(path, query, db_path):
                 restorable = {
                     r[0]
                     for r in conn.execute(
-                        "SELECT id FROM managed_deck_revisions WHERE json_extract(payload_json,'$.metadata.native_archive.archive_kind')='arena_typed_model_poc'"
+                        "SELECT r.id FROM managed_decks d CROSS JOIN managed_deck_revisions r "
+                        "WHERE r.id=d.current_revision_id AND json_extract(payload_json,'$.metadata.native_archive.archive_kind')='arena_typed_model_poc'"
                         " AND (json_extract(payload_json,'$.metadata.native_import_request') IS NULL"
                         " OR EXISTS (SELECT 1 FROM json_each(payload_json,'$.metadata.native_archive.source_snapshot.summary.Attributes')"
                         " WHERE json_extract(value,'$.key')='Version'))"
@@ -182,7 +192,8 @@ def handle_get(path, query, db_path):
                     "SELECT d.id,c.section,c.quantity,c.name,c.arena_id,c.set_code,c.collector_number"
                     " FROM managed_decks d"
                     " JOIN managed_deck_cards c ON c.revision_id=d.current_revision_id"
-                    f" WHERE c.section IN ({','.join('?' * len(COLOR_SECTIONS))})",
+                    f" WHERE c.section IN ({','.join('?' * len(COLOR_SECTIONS))})"
+                    " ORDER BY d.id,c.position",
                     COLOR_SECTIONS,
                 ):
                     cards.setdefault(deck_id, []).append(
@@ -196,8 +207,13 @@ def handle_get(path, query, db_path):
                         }
                     )
                 for deck in decks:
-                    deck["colors"] = deck_colors(cards.get(deck["id"], []))
-                    deck.update(_saved_tile_art(deck, cards.get(deck["id"], [])))
+                    current = cards.get(deck["id"], [])
+                    deck["colors"] = deck_colors(current)
+                    commanders = [c["name"] for c in current if c["section"] == "Commander"]
+                    if commanders:
+                        deck["commanders"] = commanders
+                        deck["art_card"] = commanders[0]
+                    deck.update(_saved_tile_art(deck, current))
                 # Win-loss from tracked games, by Arena deck id: Arena tiles look
                 # theirs up in "records"; a saved deck adds up every id it has been.
                 records = dm.played_records(conn)
@@ -301,6 +317,19 @@ def handle_post(path, payload, db_path):
             if action not in ("trash", "delete") or payload.get("confirm") != action.upper():
                 raise dm.DeckManagerError("Confirm removal of the selected saved decks.")
             conn = dm.library_connection(db_path)
+            if "duplicate_pair" in payload:
+                from . import deck_duplicates
+
+                if action != "trash" or "cleanup_keys" in payload:
+                    raise dm.DeckManagerError("A duplicate can only be moved to Trash.")
+                conn.execute("BEGIN IMMEDIATE")
+                deck_duplicates.check_saved(conn, payload.get("ids"), payload["duplicate_pair"])
+            elif "cleanup_keys" in payload:
+                if action != "trash":
+                    raise dm.DeckManagerError("Cleanup can only move saved decks to Trash.")
+                conn.execute("BEGIN IMMEDIATE")
+                rows = deck_cleanup.preview(conn, "saved", deck_native_api.cleanup_roster(db_path))
+                deck_cleanup.check(rows, payload.get("ids"), payload["cleanup_keys"])
             count = dm.remove_decks(conn, payload.get("ids"), action)
             return 200, {"ok": True, "count": count}
         if path.endswith("/delete"):

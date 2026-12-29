@@ -59,7 +59,12 @@ function CardLinkPreview({
     open,
     onOpenChange: setOpen,
     placement: 'right-start',
-    middleware: [offset(10), flip({ padding: 12 }), shift({ padding: 12 })],
+    // In a narrow dialog neither side of the card name may fit a preview.
+    middleware: [
+      offset(10),
+      flip({ padding: 12, fallbackAxisSideDirection: 'end' }),
+      shift({ padding: 12, crossAxis: true }),
+    ],
     whileElementsMounted: autoUpdate,
   });
   const hover = useHover(context, {
@@ -97,7 +102,7 @@ function CardLinkPreview({
         <span
           ref={setReference}
           className={['card-preview-trigger', className].filter(Boolean).join(' ')}
-          {...getReferenceProps()}
+          {...getReferenceProps(anchorProps)}
         >
           {children ?? displayName}
         </span>

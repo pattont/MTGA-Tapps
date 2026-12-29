@@ -17,6 +17,7 @@ from .dashboard import DEFAULT_DB_PATH, create_dashboard_server
 from .deck_downloader_launcher import DECK_FINDER_FLAG
 from .log_parser import MTGALogParser
 from .single_instance import SingleInstanceGuard, acquire_with_retry
+from .state import ReviewEvent
 from .tracker import CardTracker
 
 
@@ -66,6 +67,8 @@ class UnifiedLauncher:
         log_path: Optional[Path] = None,
         output_stream: Optional[TextIO] = None,
         status_callback: Optional[StatusCallback] = None,
+        review_callback: Optional[Callable[[ReviewEvent], None]] = None,
+        reopen_review_callback: Optional[Callable[[str], None]] = None,
         use_colors: Optional[bool] = None,
         update_flags: Optional[dict] = None,
     ):
@@ -75,6 +78,8 @@ class UnifiedLauncher:
         self.log_path = Path(log_path).expanduser() if log_path else None
         self.output_stream = output_stream or sys.stdout
         self.status_callback = status_callback or (lambda _status: None)
+        self.review_callback = review_callback
+        self.reopen_review_callback = reopen_review_callback
         self.use_colors = use_colors
         self.dashboard_server = None
         self.dashboard_thread: Optional[threading.Thread] = None
@@ -172,6 +177,7 @@ class UnifiedLauncher:
         # game is saved; resolved lazily because the port is known only once
         # the dashboard server is listening.
         tracker.dashboard_url_provider = lambda: self.dashboard_url
+        tracker.review_callback = self.review_callback
         if self.use_colors is not None:
             tracker.use_colors = self.use_colors
         elif self.output_stream is not sys.stdout:
@@ -192,11 +198,14 @@ class UnifiedLauncher:
             self.tracker_error = exc
             self.output_stream.write(f"Tracker failed: {exc}\n")
             self.output_stream.flush()
-            self._set_status("tracker-error")
         finally:
             self.tracker = None
             self._mark_tracker_stopped()
-            if not self._stop_requested.is_set() or self._stop_status_pending:
+            if self.tracker_error is not None:
+                # Failure is the terminal status until the user retries.
+                self._stop_status_pending = False
+                self._set_status("tracker-error")
+            elif not self._stop_requested.is_set() or self._stop_status_pending:
                 self._stop_status_pending = False
                 self._set_status("tracker-stopped")
             self._tracker_stopped.set()
@@ -308,6 +317,11 @@ def _run_without_gui(args: argparse.Namespace) -> int:
 
     try:
         url = launcher.start_dashboard()
+        # Settings can start the overlay even without the tray. The dashboard
+        # may have fallen back to a different port than the one requested.
+        from .overlay_launcher import get_manager as get_overlay_manager
+
+        get_overlay_manager().configure(url)
         print(f"Dashboard: {url}")
         if not args.no_browser:
             launcher.open_dashboard()

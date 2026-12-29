@@ -2,249 +2,105 @@
 
 ## Unreleased
 
-### AI Coach
+**Mark a play during a game, review it afterward and save the turn as an MP4.** In a Best-of-3, keep notes for each game, compare your sideboard changes and ask the optional AI Coach to review the whole match.
 
-- Fixed “Could not reach Google” and similar errors for other hosted providers when the Mac app couldn’t find trusted root certificates. The app now uses its bundled certificates in that case, including for model lists, AI prices and card downloads. Thanks to Avi ([@Unimatrix0](https://github.com/Unimatrix0)) for diagnosing [#72](https://github.com/pattont/MTGA-Tapps/issues/72) and contributing the [fix and regression tests](https://github.com/Unimatrix0/MTGA-Tapps/commit/8c3c5bdfab0b41fdfe231258ad8e19cb19561cfe).
-- **Best decision** and **Biggest mistake** in new game and match reviews jump to the exact play. The Coach can leave either out when the evidence is unclear.
-- Matching play and draw swaps now appear once in match reviews, the Sideboard guide, new plan notes and match PDFs. **Why these swaps?** marks separate advice with teal **Play** and purple **Draw** pills.
-- New game and match reviews check that cited evidence came before the decision, even within a turn. Tapps checks the log against the recorded final turn and reports gaps separately from deliberate cuts.
-- Best-of-3 reviews show changes from the previous game, including unchanged lists. Suggested alternatives must balance against Game 1 and explain each card. Matchup history counts every game of a completed match even when opponent labels differ.
-- In **Sideboard guide → Your plan**, saved AI notes open with all advice in bullets and pills for play, draw and cards to watch for. Matching swaps appear once. **Show less** switches to key points. The cost estimate, optional saved note checkbox and **What is sent** now share a compact footer. The **What you boarded** table lines up with its heading.
-- **Show in timeline** gives the highlighted turn more space around its events and keeps the header inside the rounded outline.
-- Saved Best-of-3 reviews now group decisions and sideboarding by game. Each tab uses the single-game cards with turn numbers, art, assessment badges, evidence and replay links. Match takeaways and swap counts are easier to scan, and **Why these swaps?** opens the reasons behind each card choice.
-- **Review options** shows what the Coach will receive. Set matchup history, notes and reasons, and bookmark sharing in one place. Both views open with example questions collapsed, and the log buttons stay visible while estimates update.
-- Best-of-3 reviews now start with **Full log**. Choose **Shorter log** to save tokens and compare estimated costs before sending. Example questions and matchup details expand on demand.
-- **Entire match** is the default Coach view for a completed Best-of-3. Check the price and preview all games in one request, or choose **This game**. The saved match answer is available from every game and in the whole-match PDF.
-- Review your swaps and cuts, then compare next-time suggestions on the play and draw using your deck's history against that archetype. You choose whether to save a plan or replace existing swaps in the Sideboard Guide.
+### Mac menu bar and Windows tray
 
-- Game reviews now keep caveats and omitted moments under **Review notes**. Reviews without key moments show all takeaways directly. The game PDF also skips empty sections and repeated warnings.
-- Ask a question separately from your saved note. Pick a starting question or focus on bookmarked turns. Including notes, reasons or bookmark text is optional. Check **What is sent** before asking. If the prompt or provider changes after the estimate, Coach asks you to refresh.
-- Game reviews combine the printed timeline with recorded replay events, including which card moved and when a different copy was cast. See the answer, coverage, decision links and first takeaway up front. Expand a moment for supporting events, alternatives and tradeoffs. Replay links can jump straight to a matching event.
-- Compare recent losses with recent wins across all history, the current page filters or the newest registered main deck. Each comparison shows how many games have the relevant data. Quick games and games without supporting records are excluded from patterns.
-- Sideboard suggestions can include separate play and draw swaps. See the sample size, quantities that changed and any rejected cards. Edit an outdated, incomplete or unbalanced plan before saving.
+- Games, Decks, Overlay and Help keep the same positions throughout a match. Choose **Games → Resume Game Review** to finish a draft. **Hide Overlay** leaves the overlay running.
+- On Windows, double-click the tray icon to open Dashboard or right-click for the menu.
+- **Watch Last Replay** skips games without recorded events. A tracker error stays visible until retry. If the browser fails to open, the tracker shows the dashboard link in its log or opens the desktop settings dialog.
 
-### Decks, games and backups
+### Live Scoreboard and bookmarks
 
-- Dashboard tables use consistent header and row spacing. All three **Habits & Schedule** tables now have the same inset from the panel edges. The two **Land Availability** tables stay aligned even when you select **Custom sources**.
-- Damage averages and deck profiles use only games with reliable damage records. The dashboard and Deck Report show a dash for missing damage. Older games still count toward your record, life totals and combat activity.
-- **Mulligans** on the deck page shows which cards you put on the bottom most often after keeping a hand. See the top three or expand the full list.
-- Game Detail skips rebuilding an unchanged timeline when mana costs load or you edit a note.
-- Replay buttons use a teal outline across the dashboard, including Recent Games. A dashed outline marks games reconstructed from the log.
-- **Deck Finder** opens the newest dated deck first. Undated lists such as Untapped keep their ranking. Moxfield’s All creators list includes recent decks from every configured profile before applying the result limit.
-- **Deck Finder** puts the creator’s name in the heading once. All seven sites show larger deck titles with room for format and notes underneath. Dates stay on the right, and event and archetype lists use the full width until you open a deck. TCGplayer highlights only the selected section.
-- **Wild Cards** shows the last collection scan and how many wildcards you need and have by rarity. Before the first scan it shows the full deck cost. Expand the row to scan, refresh or see missing cards.
-- **All Games** and **All Decks** show more rows on screen with a shorter header. Advanced search lines up with the filters on both sides.
-- **All Games → Advanced search** combines game facts and names. Bookmark a search or export its results with Games Report.
-- **Decklist Changes** shows records, win rates and card changes in one table. Use **Compare Versions** to compare each list with the previous one or with a version you choose.
-- **Constructed Ranked** previews and downloads a season recap as a PNG.
-- **Land Availability** on each deck page shows recorded results alongside the odds of drawing enough lands on the play and draw. Compare up to two more or fewer lands, or choose Custom sources for a specific color.
-- **Automatic backups** in Settings can save a verified archive daily or weekly while the desktop app runs. Choose to keep 7, 14 or 30. The schedule starts off.
+- The overlay, Live Scoreboard and Stream Kit open Games 2 and 3 with the opponent's known deck and colors from the same Best-of-3 match. New cards can refine the name.
+- **Today’s Games** groups Best-of-3 games under the opponent and match result. Each game keeps its result and replay. Play or draw appears beside the result when known. **Today** still counts individual games.
+- Choose **Bookmark now** beside the Live Feed filters, use the overlay bookmark or press **Option+Shift+B** on Mac or **Alt+Shift+B** on Windows with the overlay visible. **Undo** is available for two seconds. Live bookmarks start as **To review**. Open the bookmark count to revisit or remove them.
+- **Opponent**, formerly **Opponent’s Cards**, stays above **Today’s Games** during and between games. It shows the deck name and colors above the card list and separates revealed cards from plays. Check hand, library and graveyard sizes, total mana value in the graveyard and cards from earlier games in the match.
+- **Jump to latest** counts new events while you read earlier plays. The clocks show seconds. Between games, **Today** expands to show your record, decks and results with corrected opponent names, draw status and replay links.
+- Use **Review game** beside **Watch replay** to reopen the last win or loss. The Live Scoreboard refreshes less often between games.
 
-### In-game overlay
+### Post-game review and reasons
 
-- Bar and Minimal now share a 52 px height and 22 px button text at 100% scale. Both grow to fit
-  the opponent’s deck name. Bar separates buttons and stats with thin vertical
-  lines. The eye stays the same color and has a slash when its panel is hidden.
-  Minimal still flashes when the opponent plays a new card.
+- After a recorded win or loss, the desktop app shows your decks, mulligans, game length, play or draw, and any detected flood or mana screw. Pick reasons, mark **Nothing to learn**, add a note or correct the opponent’s deck for the match. Suggested reasons count only when you select them.
+- Drag the post-game review by its header or minimize it to a movable **Resume review** button. Keep typing through sideboarding, the start of the next game and your return to the lobby. Switch between Best-of-3 tabs and choose **Save all**. The tracker asks before discarding edits.
+- The post-game preview shows your saved win and loss reasons, including custom labels and renames. Hidden and deleted reasons stay out of the examples.
+- **Review → Game details** now uses the Game Detail banner, match scoreboard and interactive life chart. Compare turn timing, draw quality and combat stats alongside opening hands, opposing cards and sideboard changes. Search the timeline by card or event and filter by player. **What repeats** compares your reasons with patterns in the recorded games. Merged reasons count each game once.
+- Wins and losses have independent lists with up to 50 custom reasons each. Add a reason from Review, Game Detail or Replay. New choices include Play sequencing, Attacks and blocks, Use of removal and Opponent Early Concede. Rename, hide, merge, delete or restore built-in reasons under **Settings → Review reasons**. Undo a deletion within ten seconds.
+- **Upgrading from 0.8.0** converts game tags to reasons. Tags used on fewer than three games for a result start hidden and still count. Tags that cannot become reasons go into the game note. Find converted reasons under **From your tags**. The database keeps the original tag text.
+- Brawl cards show both commanders. **Worth a look** includes close wins, wins after a mulligan and wins against frequent trouble matchups. Fixed a win with no recorded ending appearing as a loss.
 
-- Fixed hover cards getting cut off in short opponent and deck panels.
-  The whole card and its details now fit in preview and during games.
+### Replay, video and sharing
 
-- **Preview overlay** at the right of the overlay status in Settings shows a sample game for one minute, even with
-  Arena closed. The Stop preview button turns red while the sample is on.
-  Preview ends automatically when the tracker detects a game. New diagrams
-  show which panels each option opens.
+- **Clip this turn** selects the current turn. Drag the handles or press **I** and **O** to set the range, preview it, then choose **Export clip**. The selection survives a closed dialog or a retry while the replay stays open.
+- **Faster export** uses variable frame timing to avoid encoding duplicate still frames while preserving pauses. Constant 30 fps remains the default and fallback. Clips load only the art they need. Long MP4s render in batches, and smaller windows no longer cause overlapping statistics.
+- Press **C** for the next combat, search **Actions** with Enter and Shift+Enter, or hover over the timeline to inspect an event. Gold pins return to bookmarks. Blue markers jump to saved Coach advice without another AI request.
+- Press **N** to edit the game’s reasons and note. **B** opens a bookmark draft. Save with Enter or cancel with Escape. Saving updates Review and Game Detail.
+- New recordings show abilities Arena reports, including temporary effects. Counter badges, power and toughness, summoning sickness and attacker highlights carry into video. Older replays use the available card and event data. Replay Options adds felt, sleeve and border choices.
+- Fixed the replay of a fetch land when Arena summarizes its activation. Flooded Strand moves to the graveyard and the 1 life paid to activate it appears separately from the 2 life paid for Steam Vents. This applies to new recordings. [#69](https://github.com/pattont/MTGA-Tapps/issues/69)
+- Choose social tabs in **Settings → Sharing**. Share clips and deck pictures on X, Bluesky, Instagram or Threads, or prepare a game video for YouTube. Threads starts off. You add the file and publish the post yourself.
+- **Share → PDF** starts on **Whole match** for a Best-of-3 with at least two recorded games. Choose **This game** for just one. Use **AI Coach** to include or omit saved match and game reviews together. Brawl shares, reports and replay search use commander names.
+- **Games Report** exports filtered games or games you select in **Review** or **All Games → Edit**. Choose **PDF** for a summary and list, with individual pages for up to 25 selected games. Choose **CSV** for one row per game and a shared match ID for Best-of-3. CSV omits notes and Coach answers. Both formats hide opponent names by default.
 
-- **A bar in place of the rails.** Settings → In-game overlay has a new **Minimized appearance**
-  choice, with a picture of each: **Rail** (the slim strip on the left or right edge of the
-  screen, as before), **Bar** or **Minimal**. The bar is one small strip in place of both
-  rails. Its Deck and Opponent buttons show and hide the two panels, and the Opponent
-  button carries their colors and deck name during a game.
-- **The bar attaches to the edges of the screen.** It starts in the bottom-left corner.
-  Drop it near the top, bottom, left or right and it snaps flush to that edge, the way
-  the rail sits in its edge; anywhere else it floats.
-- **A minimal bar.** Minimal shows one line of white text on a
-  half-dark strip (its own Bar opacity, 50% to start), with the same buttons and the same Customize.
-- During loading and on Arena Home, Bar and Minimal show only the logo and gear.
-  The controls return automatically when a game starts.
-- Fixed a macOS crash when switching back to Rail from the dashboard or turning
-  off the opponent panel.
-- **Pick what the bar shows.** The bar's gear opens Customize: drag the pills into a new
-  order, or onto Hidden to take them off. You can show land odds, library, today's
-  record, the turn, flood or screw, your record against their deck, cards seen and your
-  rank. The rail stays as it was.
-- **A simpler deck list.** The overlay's ⚙ settings have Deck list: Full or Deck tracker.
-  Deck tracker shows the deck panel the way the Stream Kit's deck tracker does: copies
-  left, name, cost and next-draw odds, and nothing else.
-- In Settings the In-game overlay and Buy on Paper cards now each take a full row.
-  Restore defaults puts the minimized style back to Rail.
-- Fixed: dragging a rail or panel and then changing an overlay setting could put it back
-  where it was.
-- Fixed: changing the overlay's panels or minimized style in Settings in the first second
-  or two after the overlay started could make the overlay quit.
+### Personal Meta and matchups
 
-### Accessibility
+- In **Personal Meta → Ladder comparison**, compare your ranked opponents with a dated ladder sample, see which archetypes you haven’t faced and check your best-performing deck against each. Choose Best-of-1 or Best-of-3 and compare Bronze through Platinum together or one rank at a time.
+- **Deck Detail → Matchups** adds opponent artwork, recent results, field share and sample filters. Open a sideboard guide from Record, or filter Colors and expand a combination to see which archetypes you faced with that deck.
+- **Matchups → Personal Meta** compares each archetype’s share of your games, record and win rate with the preceding period of equal length. Expand an archetype to compare your decks by queue. See which decks you faced more or less often, with game counts for both periods and saved sideboard plans. Each period shows the count and percentage of unnamed games above the table, which lists named archetypes only. The comparison controls stay below the tabs and search in both views.
+- **Decks** compares up to seven decks. **Colors** opens the games behind each cell. **People** shows repeat opponents, recent match results and their last known constructed deck.
+- **Matchup Overview** shows your last five game results alongside the Overview and Sideboard guide tabs. Compare play and draw, queue records, mulligans, recurring cards and results before and after sideboarding. Collapse deck variants, your decks, opposing cards or the latest games independently.
+- Inspect the cards seen in unnamed decks, adjust the minimum count or exclude lands. **Name deck** suggests types for the colors and format. Corrections apply to the match.
+- Constructed Best-of-3 games share the first available Deck AI name when it changes after sideboarding. Manual corrections and list or rule matches take priority. Hybrid mana costs no longer automatically add both colors to an opponent’s deck.
 
-- **Colorblind colors in the in-game overlay.** Open the overlay's ⚙ settings and pick
-  Colors: Colorblind. Wins then show in blue instead of green (losses stay red), card
-  names by type use colors told apart without red and green, and the flood meter's
-  normal zone turns a light grey.
-- **High contrast in the in-game overlay.** The same Accessibility group has High
-  contrast: brighter text and lines on a solid background, whatever the opacity sliders
-  say. Both settings apply to the deck panel and the opponent panel.
-- **Colorblind colors in the dashboard.** Settings → General → Appearance has Colors:
-  Standard or Colorblind. Colorblind shows wins in blue instead of green everywhere in the
-  dashboard (badges, win rates, bars, the matchup grid); losses stay red, and a small
-  bubble under the switch shows the colors before and after. The same card
-  also holds Theme: Dark or Light, the same choice as the sun and moon button at the top.
-  Both are remembered by this browser.
-- **Colorblind colors in the Stream Kit.** The Stream Kit page has one Colors choice for
-  every widget, under Getting started. Pick Colorblind, then copy each widget's link into OBS again.
-- **Colorblind colors in the PDFs.** Every report dialog (the game report and whole match,
-  the Deck Report and the Games Report) has Colors: Standard or Colorblind, beside Light and
-  Dark, with a small bubble under it showing the colors before and after. It starts on the
-  dashboard's own choice each time and you can pick either. With
-  Colorblind, wins are blue instead of green, losses stay red, and the game report's life
-  chart draws your line in blue.
-- **Easier to read in places.** A few text colors were a little too faint to read
-  comfortably: the dark theme's quietest grey, and in the light theme the gold, the replay
-  teal, the win green, the "on the play" teal and the opponent's life line. Each is now a
-  touch darker (or, for the grey, lighter) so it meets the usual contrast guideline.
+### Dashboard and deck analysis
 
-### Replay
+- Hover over the banner art on **Matchup**, **Deck Detail** or **Game Detail** to see the full card. Deck Detail and Game Detail show your colors to the right of your deck name. Game Detail also shows your opponent’s colors to the right of their name.
+- Section titles and subtitles now use consistent spacing across the dashboard. In **Matchups**, select the info icon for help with the current view without moving the table.
+- **Deck Detail** matches the Game Detail banner artwork placement and groups Share, Copy Deck List and Buy on Paper at the bottom right, with filters below.
+- **Deck Detail** puts Mana Curve and Combat & Resources after Win Rate Trend. Compare Mulligans, Draw Quality and Turn Timing side by side on wide screens. Formats shows game and time shares just above Recent Games.
+- **AI Coach** on a deck lets you choose which losses to review and preview the data and estimated cost. Saved reviews lead with findings and suggested plays. Expand the games and charts for more detail.
+- **Game Detail** pairs the result with artwork from the game and compares both players’ turn times. Best-of-3 tabs show the game number and result above Play (teal) or Draw (purple), turns and duration. A gold underline marks the selected game. Use the arrow at the right of **Sideboard Decisions** to show or hide changes between games.
+- **Combat & Resources** shows both players’ numbers side by side. Turn off comparison bars to see just the values. **Life Totals** shows each turn’s ending life and lets you replay the turn with the biggest net drop.
+- **Opponent Deck** lists each card once with its plays and other reveals. Filter to played cards or cards seen only through reveals, or hide lands. **Copy Opponent Decklist** copies every known card from that game in Arena format, even when filtered out. Quantities are estimates.
+- **Draw Quality** keeps the Flood evidence badge on one line even when the explanation wraps.
+- **Win Rate Trend** shows the selected range, high and low, and compares your last 30 games with the previous 30. **Constructed Ranked** marks promotions, zooms to ranks visited and shows Mythic progress when available. Expand the record to compare streaks across seasons.
+- **Habits & Schedule** shows results by weekday, time slot, games played and minutes into a session. Open the games behind a time slot or switch to sortable tables. **Formats** compares games and time played by queue, with set breakdowns for Draft and Sealed.
+- **Recent Games** shows Best-of-3 scores and the opening game’s play or draw when known. Expand a match for individual games. **All Games** keeps the format and queue filters. Bookmark an **Advanced search** or export its results.
+- **Deck Overview** replaces Combat Profile. **Min. games** starts on All. Compare deck versions against the previous list or a version you choose. **Mulligans** shows which cards you put back most often. Deck artwork retries after a failed load.
+- **Decks** and **All Decks** show wins and losses beside each win rate. On smaller screens, expand a deck to see its **Playstyle** (formerly Profile) and combat stats.
+- **Mana Curve** separates creatures from other spells and shows average cost and color requirements. Reports include curve information. **Land Statistics** compares on-time and late draws. **Land Availability** compares actual results with the odds on the play and draw, including different land or color source counts.
+- Damage averages and deck profiles use reliable records only. A dash marks missing damage. Older games still count toward your record, life totals and combat activity. Explorer now displays as **Pioneer** while retaining the original queue and match length.
+- Overview loads less code and skips unchanged results. Review, All Games and reports open faster on long histories. Game Detail and the Live Feed look up links for visible events. Editing a note no longer rebuilds an unchanged timeline.
 
-- Replay Options adds Deep Teal, Midnight Blue, Espresso and Sage felt, plus
-  Ivory, Copper, Aqua and Orchid sleeves. The new **Textured** and **Smooth**
-  styles have higher-resolution sleeves, tighter shadows and a thin wood
-  border that gives more room to the felt. **Border** also offers **Black**,
-  **Carbon fiber** and **None** for a borderless table. **Restore original
-  colors** brings back your pre-update felt and sleeve colors.
-- **Next combat** in Actions (or **C**) skips empty combat phases and pauses
-  when the next attack begins. Older games can jump to a block or combat damage
-  when the attack is missing.
-- Blue sparkles on the timeline mark turns from the latest saved **AI Coach**
-  review. Hover or focus to read the advice, click to jump to the turn, or
-  hide the markers in Replay Options. Opening a replay uses no AI credits.
-- Search the Actions log for a card, spell or combat step. Enter and Shift+Enter
-  pause the replay at the next or previous match.
-- Hover over the timeline to see the turn, time and action before jumping.
-- Choose **Custom clip** in Export video to save an MP4 between two events.
-  Pick each event from a list or move the playhead and click **Set here**.
-- Fixed overlapping player stats and elapsed time in videos exported from smaller windows.
-- Playback controls and shortcuts stay inactive while a video renders. Cancel
-  remains available. The replay returns to your position when the export ends.
-  If the browser cannot draw the table, export now reports the problem.
-- Keyboard focus now circles the playhead, keeping the turn labels and Play button clear.
-- Clicking near a turn boundary now takes you to the turn shown by the color under
-  the pointer. Leaving Go to turn blank keeps your position.
-- Fixed a time counter that could show more elapsed time than the total game length.
-- Space now toggles a focused checkbox in Replay Options or Export video without
-  starting or pausing the replay.
+### In-game overlay and Stream Kit
 
-### Reports of the games you pick
+- Choose **Rail**, **Bar** or **Minimal** under **Settings → In-game overlay**. Preview a sample game without opening Arena, reorder or hide statistics and adjust background opacity separately for minimized and open panels. Bar and Minimal snap to screen edges. On macOS, both close the gap left by the menu bar when snapped to the top. At the top edge, Customize opens below the bar, even if you drag it there with Customize already open. The bookmark shortcut works even if you hide the icon.
+- **Deck tracker** offers a compact list with copies left, cost and draw odds. The opponent panel groups library, hand, graveyard and land counts with card names colored by type. Switch games to review earlier plays and reveals in a Best-of-3. Stream Kit supports the same history in **What they’re on** through OBS Interact.
+- The **Sideboard popup** shows a saved matchup plan or prior swaps between games, including play and draw advice. Drag or minimize it while you sideboard. It closes on submission or match exit. Fixed stale counts after equal-size swaps and false warnings after drawing a card put back during a mulligan.
+- Choose colorblind colors separately for the dashboard, overlay, Stream Kit and reports. High contrast makes both overlay panels solid. Copy updated widget links into OBS after changing Stream Kit colors. The Game result widget keeps private review notes and reasons off stream.
+- Fixed clipped card previews, panels moving after a settings change and a Mac crash when switching to Rail or disabling the opponent panel.
+- Settings stays available when the overlay status check fails. With `--no-gui`, the overlay uses the actual dashboard port even after a fallback. Thanks to [@sabbg](https://github.com/sabbg) for both fixes in [#71](https://github.com/pattont/MTGA-Tapps/issues/71).
 
-- **Pick games on the Review page.** Every loss and win card has a checkbox. Tick a few,
-  from losses and wins alike, and "3 selected · Clear all · Games Report" appears at the
-  top right, staying in reach as you scroll.
-- **Pick games on All Games.** In Edit mode, a Games Report button sits beside Delete and
-  reports the games you ticked.
-- **The report.** A summary and the list of those games, then, for up to 25 games, each
-  game's own pages: result, opening hand, life chart, your notes, the turn-by-turn table and
-  any saved AI Coach answer. Opponents' names are hidden unless you turn that off. Handy for
-  sending a few games to a coach.
+### AI Coach and Deck AI
 
-### Review
+- **Entire match** reviews a completed Best-of-3 in one request. Choose **Full log**, **Shorter log** or **This game**. The saved match review opens from any game and can appear in the match PDF.
+- Compare the swaps between games. **Why these swaps?** explains suggested cards on the play and draw. Identical recommendations appear once. Check quantities and edit a plan before saving or replacing one in the Sideboard guide.
+- Ask a question separately from your note or focus on bookmarked turns. **Review options** controls matchup history, reasons, notes and bookmark text. Check **What is sent** and the cost estimate before asking. The Coach uses curve and land counts, and Brawl reviews include commander text and rules.
+- Select **Best decision** or **Biggest mistake** to jump to the play. Both cards now use the full width for the decision and its timing, without a trailing arrow. **Show the full answer** opens the life chart, key moments, alternatives, evidence and replay links. **Review notes** explains missing events and deliberate cuts. Loss reviews compare patterns with recent wins and show sample sizes.
+- Preview automatic deck naming costs for one or 100 games. **Settings → AI** offers an optional monthly spending limit. Hosted reviews and Deck AI pause when priced requests in this tracker reach it. The last request can exceed it. Local models keep working.
+- Hosted game, sideboard and losses reviews allow up to 16,000 estimated input tokens and request up to 16,000 output tokens. Claude 5 uses low effort and estimates include thinking. A cut-off response reports the possible charge and stops without an automatic retry. Incomplete answers are never saved as reviews. [#70](https://github.com/pattont/MTGA-Tapps/issues/70)
+- Grok costs include reported reasoning and show an estimate because output can exceed the requested cap. Ollama and LM Studio retries respect the selected context size.
+- The Mac app falls back to bundled root certificates for provider requests, prices and card downloads. Thanks to Avi ([@Unimatrix0](https://github.com/Unimatrix0)) for diagnosing [#72](https://github.com/pattont/MTGA-Tapps/issues/72) and contributing the [fix and regression tests](https://github.com/Unimatrix0/MTGA-Tapps/commit/8c3c5bdfab0b41fdfe231258ad8e19cb19561cfe).
 
-- **Every reason can be edited.** Settings has a new **Review reasons** card. For losses
-  and for wins you can rename any reason, hide it, delete it or add your own, the
-  built-in ones included. Renaming one changes it on every game that has it. A new name
-  that another reason already has asks first, then merges the two. Deleting takes the
-  reason off its games after a confirmation that says how many, with Undo for ten
-  seconds. **Manage reasons** on the Review page and **Edit reasons** on a game's page
-  open the card, and its **(?)** explains each control.
-- **Merge a reason into another.** Each row has a Merge button with a list of your other
-  reasons: pick one, confirm, and its games move there. A reason of yours whose name looks
-  like another's says so ("Similar to Flood") with the merge one click away, and a **Look
-  alike** filter lists them.
-- **Shown is per side.** Each reason has one switch for losses and one for wins. A reason
-  you added on a loss is listed for wins too, switched off until you turn it on.
-- **Tags are now reasons.** The Tags line on a game's page is gone. The update turns
-  every tag you wrote into a reason, once: a tag that matches a reason ("MANASCREW",
-  "flood") joins it, and every other tag becomes a reason of your own. A tag used on
-  fewer than three games starts hidden, so it does not crowd the chips; it stays on its
-  games and is still counted. A tag that cannot be a reason (on a draw, or longer than
-  30 characters) is added to that game's note. The Review page says once how many there
-  are, and Settings → Review reasons has a **From your tags** filter to tidy them. The
-  text of your old tags is kept in the database.
-- Restore defaults puts the built-in reasons back (names, shown, deleted ones returned)
-  and keeps the reasons you added.
-- The Wins list says what "Worth a look" holds: a win at 5 life or less, after a mulligan,
-  or against the deck you lose to most.
-- The note box and the "Your own reason" box show one gold edge while you type, not two.
+### Deck Manager, Deck Finder and backups
 
-### Deck page
-
-- **Mana Curve on the deck page.** A new section shows your spells by cost, creatures apart
-  from other spells, on a chart with a count axis and grid lines, with each column's cards and
-  their costs on hover, plus the average cost, your lands and the colors your spells ask for. The Deck Report PDF shows the same figures, and the
-  game report PDF adds a one-line curve under your deck's name.
-
-### Pioneer
-
-- Arena games and deck formats recorded as Explorer now display as Pioneer
-  in the tracker, Deck Manager and AI Coach. Existing games keep their
-  original queue IDs and match lengths.
-
-### AI Coach
-
-- **Deck AI cost preview.** Enter your API key and pick a model to see the
-  estimated cost of automatic deck naming for one game and 100 games.
-  Deck AI stays off by default. AI Coach runs only when you ask.
-  The Grok instructions explain how to check API funding separately from chat access.
-- **Optional monthly AI spending limit.** Settings → AI offers $10 as a starting
-  amount. Choose your own amount and save to enable it. At the limit, hosted
-  Coach and automatic Deck AI pause until next month or until you raise or remove
-  the limit. Local models keep working. Only priced requests in this tracker count.
-  The last request can take you over the limit.
-
-- **More room for long games and large decks.** Hosted game reviews, sideboard
-  plans and losses reviews now allow 16,000 estimated input tokens and request
-  up to 16,000 output tokens each. Longer requests can cost more. When a hosted
-  review reaches its output limit, Tapps explains the possible charge and stops
-  without retrying. Claude 5 uses low effort and estimates include thinking.
-  [#70](https://github.com/pattont/MTGA-Tapps/issues/70)
-
-- All providers now report cut-off answers and refusals without saving
-  unfinished reviews. Tapps keeps the reported usage, including separately
-  counted Grok reasoning tokens. Grok now shows only an estimated cost because
-  reasoning can exceed the requested token limit. Ollama and LM Studio retries respect the
-  configured context size.
-
-- **The AI Coach knows your mana curve.** Game reviews, sideboard plans and losses reviews
-  now tell the AI your deck's mana curve, average cost and land count.
-
-### Brawl in Review and the AI Coach
-
-- **Review shows the commanders.** A Brawl game's card and its Game details show your
-  commander against your opponent's, each with its art and the card on hover. "Lost to
-  most" and "Beat most" count Brawl games by the opponent's commander, and a win against
-  the commander you lose to most is flagged as worth a look.
-- **The AI Coach knows it is Brawl.** A game review and a losses review now send both
-  commanders, their card text, and one line of Brawl's rules (singleton, the command
-  zone and its extra cost, the free first mulligan). The losses review's strip and the
-  Deck Report name the opponent's commander for a Brawl game.
-- **Share names the commander.** For a Brawl game, the posts, the YouTube title, the
-  PDF report and the file names call your opponent's deck by their commander, and the
-  Replay list's search finds a game by it. A long pair of partners is shortened in a
-  post so it still fits on X.
-- **All Games names the commanders.** Opening a Brawl game's row shows your commander
-  against your opponent's, as Recent Games does, and both tables now show the card on
-  hover.
-- **Fixed:** a Brawl game review told the AI your commander was "None".
-- **Fixed:** a win with no recorded ending read "Lost on turn N" on the Review page.
-- A 100-card list adds about 450 tokens to a game review. Card text is still sent only
-  for cards seen in the game. When a prompt has to be cut for a small local model, a
-  Brawl list's lands go as a count.
+- **Back up changes** saves new and changed Arena decks. **Find duplicates** checks identical lists, similar lists and repeated names. All copies of a list appear together, even under different names. Compare any two and choose either deck to move to Trash locally or remove from Arena after a verified backup. When several decks share a name, each keeps its own letter as you remove copies. The list shows how many remain. **Compare revisions** shows changes within a saved deck. Rescanning flags newer Arena edits and asks you to reconcile a deck that changed during verification.
+- **Clean up** identifies inactive decks and shows whether you’re editing **Local** or **Arena**. Local deletions go to Trash. Arena cleanup keeps local backups by default. Turning backups off and confirming removes those decks from Arena permanently.
+- Search deck notes and preview Brawl commanders. **Deck Info** uses notes alone and preserves existing tags in storage. The app prompts before discarding edits. Backing up a trashed deck again returns it to **Saved Locally**.
+- **Deck Finder** shows results as soon as a search finishes. It reuses recent decks and event results, reads independent pages in small batches and stops requesting more when you switch sites. **Surprise Me** tries recent results first. **Refresh** checks the site again.
+- Deck colors appear before you open a deck in Untapped, TCGplayer and AetherHub results. Untapped variants use the local Arena card catalog to show differences between builds without downloading each one.
+- Deck Finder opens the newest dated deck first. Moxfield includes recent decks from each configured creator. Wildcard balances come from Arena’s log. The per-deck crafting calculator and its collection scan were removed. **Export collection** remains in Settings and reports skipped entries.
+- **Automatic backups** start off. Choose a daily or weekly schedule and keep 7, 14 or 30 verified archives. After a crash, the tracker backs up the database before clearing interrupted games. Earlier completed games in the match stay in your record.
+- **Search settings** jumps to a control by name or keyword. Choose **Feedback** next to Stream Kit or **Send feedback** from the desktop menu to report a bug or send an email. Tapps fills in the version, operating system and page when available and leaves out logs and game data.
 
 ## 0.8.0
 
@@ -286,9 +142,8 @@ Optional, with your own key (OpenAI, Anthropic, Google or xAI) or a model on you
 
 ### Review your losses and wins
 
-- **A Review page**, from a tile in the sidebar: each loss on a card with what the tracker knows, and one click files a reason (Misplay, Play sequencing, Attacks and blocks, Use of removal, Misclick, Bad keep, Mana screw, Rushing, Tilted and the rest, or your own words). The tracker suggests a reason from the land count but never picks one.
-- **Game details** shows your mulligans, marks the cards you bottomed and counts your kept cards by type. A divider separates your hand from pictures of the cards your opponent cast or revealed. The recap also shows life by turn, the timeline and the AI Coach's answer. You can step through games without closing it. **Share** and **Watch replay** are on every card.
-- **Timeline** has a wider search box in both the recap and the game page. Search for a card or text, choose an event type and switch between **Everyone**, **You**, **Opponent** and **Game**.
+- **A Review page**, from a tile in the sidebar: each loss on a card with what the tracker knows, and one click files a reason (Misplay, Bad keep, Mana screw, Tilted and the rest, or your own words). The tracker suggests a reason from the land count but never picks one.
+- **Game details** opens a recap over the page (the kept hand, life by turn, the timeline and the AI Coach's answer) and steps to the next loss. **Share** and **Watch replay** are on every card.
 - **What repeats** puts what you said beside what the tracker saw (losses after two in a row, early concessions, mulligans, mana screw and flood, the deck you lost to most), against the period before.
 - **Wins too.** A **Losses | Wins** switch turns the page to your wins: never a backlog, it opens on the wins worth a look, with reasons of their own. An **Opp** color picker narrows either side.
 - **Replay bookmarks.** Press **B** in a replay to mark a moment with a note. Bookmarks are gold pins on the bar and are listed on the game page and the Review page; a game with one counts as reviewed.
@@ -341,7 +196,6 @@ Two PDFs made on your computer, with no AI. Both hide opponents' names unless yo
 - **A deck renamed in Arena stays one deck:** its earlier games take the newest name. To rename a deck, rename it in Arena and play a game.
 - **Sideboarding no longer changes your deck.** The cards you swap in for games 2 and 3 no longer make a new deck version or show as cut cards.
 - **A card your opponent steals stays yours** in their colors, their deck name and the Deck AI guess.
-- **Your own fetch lands show in the timeline and the replay.** Cracking Flooded Strand, Prismatic Vista or Evolving Wilds now shows the activation and the sacrifice, the land goes to the graveyard in the replay, and the 1 life it costs is its own line instead of merging into the next life change. Arena logs that moment only as a summary when your library has more than about 50 cards; games recorded before this update keep the old replay. (#69)
 - **Your opening hand shows in the replay after a mulligan.** It was face down and one card short.
 - **Gemini's thinking models** no longer answer with nothing while still billing for it, and the key now travels in a request header. Deck AI asks once more when a provider answers that it is overloaded. (#65)
 - **A page left open across an update** picks up the new version by itself, where it used to fail with "Could not load the PDF maker".

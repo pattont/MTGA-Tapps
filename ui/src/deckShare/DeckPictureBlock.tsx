@@ -8,6 +8,7 @@
 import { Check, Copy, Download, Image as ImageIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DeckShare } from '../api';
+import { SHARE_LABELS, type PostTab } from '../share/sharePrefs';
 import { copyPlainText } from '../copyText';
 import { PICTURE_WAIT_MS, PictureImages, canCopyPicture, canvasMeasure, drawPicture, pictureBlob } from './pictureComposer';
 import { PICTURE_HEIGHT, PICTURE_WIDTH, pictureLayout, type Measure, type PictureHeader } from './pictureLayout';
@@ -40,14 +41,16 @@ export function DeckPictureBlock({
   header,
   fileBase,
   deckListText,
+  destination,
 }: {
   /** `/api/deck/share`, or null when it could not be read. */
   share: DeckShare | null;
   header: PictureHeader;
   /** The picture's file name without `.png`. */
   fileBase: string;
-  /** The Arena export text Copy Arena Deck copies, or null without a list. */
+  /** The Arena export text Copy Arena List copies, or null without a list. */
   deckListText: string | null;
+  destination?: PostTab;
 }) {
   const cards = useMemo(() => share?.deck_cards ?? [], [share]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -197,14 +200,16 @@ export function DeckPictureBlock({
             {busyFor('save') ? <span className="share-spinner" aria-hidden="true" /> : doneFor('save') ? <Check aria-hidden="true" /> : <Download aria-hidden="true" />}
             <span aria-live="polite">{doneFor('save') ? 'Saved' : busyFor('save') ? 'Saving…' : 'Save picture'}</span>
           </button>
-          <button type="button" className={['deck-neutral-button', 'share-copy', doneFor('list') ? 'is-copied' : ''].filter(Boolean).join(' ')} disabled={!deckListText} onClick={copyList} title="The list in MTG Arena import format, as Copy Arena Deck copies it">
+          <button type="button" className={['deck-neutral-button', 'share-copy', doneFor('list') ? 'is-copied' : ''].filter(Boolean).join(' ')} disabled={!deckListText} onClick={copyList} title="Copy the list in MTG Arena import format">
             {doneFor('list') ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
             <span aria-live="polite">{doneFor('list') ? 'Copied' : 'Copy deck list'}</span>
           </button>
           <p className="deck-share-picture-note">
-            {copyable
-              ? 'X cannot take a picture from a link. Copy it here, then paste it into your post.'
-              : 'X cannot take a picture from a link. Save it here, then add it to your post.'}
+            {destination === 'instagram'
+              ? 'Save the picture and copy your caption. Choose Create → Post on Instagram to add both.'
+              : destination === 'x'
+                ? `X cannot take a picture from a link. ${copyable ? 'Copy it here, then paste it into your post.' : 'Save it here, then add it to your post.'}`
+                : destination && `Save the picture, then attach it to your post on ${SHARE_LABELS[destination]}.`}
           </p>
           <p className="deck-share-file">Saved as {fileBase}.png</p>
         </div>

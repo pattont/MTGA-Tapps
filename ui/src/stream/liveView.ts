@@ -8,7 +8,7 @@ import type { DeckMatchSource, LiveDrawQuality, LiveGameRow, LiveNow, LivePayloa
 import { colorComboLabel } from '../colorCombos';
 import { drawStatusOf, type DrawStatus } from '../drawStatus';
 
-export type OpponentDeckSource = 'commander' | DeckMatchSource | 'history' | 'colors' | 'none';
+export type OpponentDeckSource = 'commander' | 'match' | DeckMatchSource | 'history' | 'colors' | 'none';
 
 export interface OpponentDeckName {
   name: string | null;
@@ -29,7 +29,7 @@ export const DECK_MATCH_NOTES: Record<DeckMatchSource, string> = {
 /**
  * What the opponent is on, in the order the tracker tries (`live_api._overlay_opponent`,
  * mirrored by the overlay's `opponentModel.ts`: change both): Brawl commanders (with the
- * deck's role or makeup name in the note), a list or rule name, the archetype guess, a
+ * deck's role or makeup name in the note), a saved match name, a list or rule name, the archetype guess, a
  * role or makeup name, their colours.
  */
 export function opponentDeckName(now: LiveNow): OpponentDeckName {
@@ -38,6 +38,7 @@ export function opponentDeckName(now: LiveNow): OpponentDeckName {
     const type = match && (match.source === 'role' || match.source === 'makeup') ? match.name : null;
     return { name: now.opponent_commanders.join(' + '), source: 'commander', note: type ? `Commander · ${type}` : null };
   }
+  if (now.opponent_deck) return { name: now.opponent_deck, source: 'match', note: 'From this match' };
   const fixed = match && (match.source === 'list' || match.source === 'rule') ? match : null;
   if (fixed) return { name: fixed.name, source: fixed.source, note: DECK_MATCH_NOTES[fixed.source] };
   const guess = now.archetype_guess;

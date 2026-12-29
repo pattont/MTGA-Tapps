@@ -1,3 +1,4 @@
+import type { ReplayBookmark } from './bookmarks';
 import type { ReasonOption } from './review/reviewApi';
 import type { ReplayAvailability, ReplayStream } from './replay/types';
 import type { UpdateSettings } from './updateStatus';
@@ -44,6 +45,9 @@ export interface FormatRow {
   format_label: string;
   /** Comma-joined raw queue identifiers, kept for debugging (not displayed). */
   raw_formats: string;
+  /** A game without a recorded duration contributes to neither value. */
+  duration_seconds?: number | null;
+  timed_games?: number;
   games: number;
   wins: number;
   losses: number;
@@ -326,6 +330,8 @@ export interface MatchupOwnDeck {
 
 /** A name the answer covers; colours, source and type are absent from an older tracker. */
 export interface MatchupName {
+  wins?: number;
+  losses?: number;
   name: string;
   games: number;
   colors?: string | null;
@@ -360,7 +366,14 @@ export interface MatchupDetail {
   game3?: GameRecord;
   /** Best-of-3 matches, each once; a match level in view counts only in `matches`. */
   bo3_matches?: { matches: number; wins: number; losses: number };
-  /** Empty when the deck was faced fewer than 3 times. */
+  /** The plan key also covers exact-name links. Older trackers omit these fields. */
+  plan_group?: string;
+  insights?: {
+    avg_turns: number | null;
+    turn_games: number;
+    mulliganed: number;
+    mulligan_games: number;
+  };
   cards: MatchupCard[];
   /** The first card's art; null without cards, absent from an older tracker. */
   art?: MatchupArt | null;
@@ -488,12 +501,14 @@ export interface DayRow {
 }
 
 export interface TrendRow {
+  before_range?: boolean;
   game_id: string;
   started_at: string;
   outcome: string;
 }
 
 export interface RankProgressRow {
+  match_result?: string | null;
   id: number;
   captured_at: string;
   season_ordinal: number;
@@ -541,8 +556,12 @@ export interface SnapshotFilters {
   colors?: string;
   /** Your deck's WUBRG color-combo filter (client-side: All Games and All Decks). */
   deckColors?: string;
+  /** Minimum games per deck in the current view (All Decks only, client-side). */
+  minGames?: number;
   /** Format quick-filter chip id (client-side, All Games page only). */
   quick?: string;
+  /** Overview Formats drill-down by normalized queue or Limited group, local to All Games. */
+  queue?: string;
 }
 
 export interface PlayerInventory {
@@ -756,13 +775,18 @@ export interface DeckAccountRow {
   games: number;
 }
 
-export interface DeckLandProfile {
-  deck_size: number | null;
-  lands: number | null;
+export interface LandSplit {
   flood_games: number;
   screw_games: number;
   normal_games: number;
+}
+
+export interface DeckLandProfile extends LandSplit {
+  deck_size: number | null;
+  lands: number | null;
   classified_games: number;
+  /** Only games in mana_readiness. Older trackers return the full split alone. */
+  with_turns?: LandSplit;
   /** Deck-level draw-quality averages across the classified games. */
   avg_cards_seen?: number | null;
   avg_lands_seen?: number | null;
@@ -1670,15 +1694,25 @@ async function postDeckName<T>(path: string, payload: Record<string, unknown>): 
 /** The deck types a raw match format's names use, most played first; [] when the
  * format has none or the tracker is older than the endpoint. */
 export async function fetchDeckTypes(format: string | null | undefined, signal?: AbortSignal): Promise<string[]> {
-  if (!format) {
-    return [];
-  }
-  const response = await fetch(`/api/deck-types?${new URLSearchParams({ format }).toString()}`, { signal });
-  if (!response.ok) {
-    return [];
-  }
-  const body = (await response.json()) as { types?: unknown };
-  return Array.isArray(body.types) ? body.types.filter((item): item is string => typeof item === 'string') : [];
+  return (await fetchDeckTypeOptions(format, signal)).types;
+}
+
+export interface DeckTypeOptions {
+  types: string[];
+  by_color?: Record<string, string[]>;
+}
+
+export async function fetchDeckTypeOptions(
+  format: string | null | undefined, signal?: AbortSignal, byColor = false,
+): Promise<DeckTypeOptions> {
+  if (!format) return { types: [] };
+  const query = new URLSearchParams({ format });
+  if (byColor) query.set('by_color', '1');
+  const response = await fetch(`/api/deck-types?${query}`, { signal });
+  if (!response.ok) return { types: [] };
+  const body = (await response.json()) as Partial<DeckTypeOptions>;
+  const types = Array.isArray(body.types) ? body.types.filter((item) => typeof item === 'string') : [];
+  return { types, by_color: body.by_color };
 }
 
 /** The rename rules; with `name`, also how many games show that name now. */
@@ -1877,17 +1911,23 @@ export async function fetchDashboardSnapshot(
   filters: SnapshotFilters = {},
   signal?: AbortSignal,
   trendRange?: string,
-): Promise<DashboardSnapshot> {
+  previous?: { snapshot: DashboardSnapshot; etag: string | null },
+): Promise<{ snapshot: DashboardSnapshot; etag: string | null }> {
   const params = new URLSearchParams(snapshotQueryString(filters).slice(1));
   if (trendRange) {
     const [unit, value] = trendRange.split(':');
     params.set(unit === 'games' ? 'trend_games' : 'trend_days', value);
+    params.set('chart_context', '1');
   }
-  const response = await fetch(`/api/snapshot${params.size ? `?${params}` : ''}`, { signal });
+  const response = await fetch(`/api/snapshot${params.size ? `?${params}` : ''}`, {
+    signal,
+    headers: previous?.etag ? { 'If-None-Match': previous.etag } : undefined,
+  });
+  if (response.status === 304 && previous?.etag) return previous;
   if (!response.ok) {
     throw new Error(`Dashboard API returned ${response.status}`);
   }
-  return response.json() as Promise<DashboardSnapshot>;
+  return { snapshot: await response.json(), etag: response.headers?.get('ETag') ?? null };
 }
 
 // ---------------------------------------------------------------------------
@@ -1966,7 +2006,8 @@ export interface DeckFinderResults {
 }
 
 export interface DeckFinderJobStatus {
-  status: 'running' | 'done' | 'error' | 'unknown';
+  status: 'running' | 'done' | 'error' | 'unknown' | 'cancelled';
+  waited?: boolean;
   note?: string;
   error?: string;
   decks?: DeckFinderDeck[];
@@ -2036,15 +2077,26 @@ export async function startDeckFinderFetch(payload: {
 }
 
 export async function fetchDeckFinderJob(jobId: string, signal?: AbortSignal): Promise<DeckFinderJobStatus> {
-  const response = await fetch(`/api/deckfinder/job?id=${encodeURIComponent(jobId)}`, { signal });
+  const response = await fetch(`/api/deckfinder/job?id=${encodeURIComponent(jobId)}&wait=1`, { signal });
   return deckFinderJson(response);
+}
+
+export async function cancelDeckFinderJob(job: string) {
+  await fetch('/api/deckfinder/cancel', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ job }),
+    keepalive: true,
+  }).catch(() => {}); // Best effort on navigation and with older trackers.
 }
 
 export async function hydrateDeckFinderDeck(
   provider: string,
   deck: DeckFinderDeck,
+  signal?: AbortSignal,
 ): Promise<DeckFinderDeck> {
   const response = await fetch('/api/deckfinder/hydrate', {
+    signal,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ provider, deck }),
@@ -2053,16 +2105,13 @@ export async function hydrateDeckFinderDeck(
   return body.deck;
 }
 
-/** The open deck's colors and each card's cost and type, from Arena's local card DB. */
-export interface CraftingFacts {
-  collection?: { scanned_at: string; unmapped: number; owned: Record<string, number> } | null;
-  scan_platform?: 'macos' | 'windows' | 'other';
-  inventory: PlayerInventory | null;
-  rarities: Record<string, 'common' | 'uncommon' | 'rare' | 'mythic'>;
+export async function fetchDeckFinderInventory(signal: AbortSignal): Promise<PlayerInventory | null> {
+  const response = await fetch('/api/deckfinder/inventory', { signal });
+  const body = await deckFinderJson<{ inventory: PlayerInventory | null }>(response);
+  return body.inventory;
 }
 
 export interface DeckFinderCardInfo {
-  crafting?: CraftingFacts;
   colors: string | null;
   card_info: Record<string, CardFacts>;
 }
@@ -2111,6 +2160,8 @@ export interface LiveTrackerInfo {
 }
 
 export interface LiveNow {
+  live_bookmark?: boolean;
+  bookmarks?: ReplayBookmark[];
   in_game: boolean;
   /** Between games: these fields are the frozen final snapshot of the last game. */
   last_game_frozen?: boolean;
@@ -2133,6 +2184,7 @@ export interface LiveNow {
   opponent_commanders: string[];
   /** WUBRG letters revealed so far this game (from cards actually played). */
   player_colors: string;
+  /** Includes the opponent's colors from earlier games in this Bo3. */
   opponent_colors: string;
   /** Live scoreboard extras — null on old trackers/databases. */
   player_lands?: number | null;
@@ -2158,6 +2210,15 @@ export interface LiveNow {
   match_score?: { wins: number; losses: number; draws: number } | null;
   /** The opponent's played cards this game, first seen first. */
   opponent_seen?: LiveSeenCard[];
+  opponent_history?: { game: number; cards: LiveSeenCard[] }[];
+  opponent_revealed?: LiveSeenCard[];
+  opponent_zones?: {
+    library?: number;
+    size?: number;
+    hand?: number;
+    graveyard?: number;
+    graveyard_mv?: number;
+  };
   /** The player's draw quality so far, by Game Detail's math. */
   draw_quality?: LiveDrawQuality | null;
   archetype_guess?: {
@@ -2169,6 +2230,8 @@ export interface LiveNow {
   /** The deck-names file's name for their deck from the cards seen so far (a ladder
       list, a rule, the deck's role or makeup); absent from older trackers. */
   deck_match?: LiveDeckMatch | null;
+  /** Saved opponent deck on the finished game or carried into a later Bo3 game. */
+  opponent_deck?: string;
 }
 
 /** Where a deck-names file name came from: `list` and `rule` outrank the history
@@ -2265,6 +2328,11 @@ export interface LiveTodayRecord {
 
 export interface LiveGameRow {
   id: string;
+  match_id?: string;
+  /** Whole Bo3, including games outside today's list. Null until decided. */
+  match_result?: string | null;
+  match_wins?: number;
+  match_losses?: number;
   started_at: string | null;
   outcome: string | null;
   outcome_reason: string | null;
@@ -2277,6 +2345,11 @@ export interface LiveGameRow {
   /** 1 on the play, 0 on the draw, null when unknown. */
   went_first: number | null;
   opponent_name: string | null;
+  opponent_deck?: string;
+  opponent_colors?: string;
+  /** Today's draw status, omitted for normal games and older trackers. */
+  is_flood?: boolean;
+  is_screw?: boolean;
   replay?: ReplayAvailability;
 }
 
@@ -2288,6 +2361,8 @@ export interface LiveEventRow extends GameTimelineRow {
 }
 
 export interface LivePayload {
+  /** Only offered by the desktop tracker for the game still on the scoreboard. */
+  review_game_id?: string;
   tracker: LiveTrackerInfo;
   now: LiveNow | null;
   today: LiveTodayRecord | null;
@@ -2299,6 +2374,18 @@ export interface LivePayload {
 export async function fetchLiveStatus(since: number, signal?: AbortSignal): Promise<LivePayload> {
   const response = await fetch(`/api/live?since=${since}`, { signal });
   return deckFinderJson(response);
+}
+
+export async function reopenGameReview(gameId: string): Promise<void> {
+  const response = await fetch('/api/live/review', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ game_id: gameId }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.error || 'Could not open the game review.');
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2769,6 +2856,16 @@ export interface OverlaySettings {
   error: string | null;
 }
 
+/** A failed status check leaves the saved preference and process state unknown. */
+export type OverlayStatus = OverlaySettings | {
+  enabled: null;
+  available: null;
+  running: null;
+  binary: null;
+  log: null;
+  error: string;
+};
+
 export interface StartupSettings {
   start_at_login: boolean;
   open_dashboard_on_launch: boolean;
@@ -2785,7 +2882,7 @@ export interface TrackerSettings {
   deck_finder: DeckFinderCreatorSettings;
   platform: PlatformSettings;
   startup: StartupSettings;
-  overlay: OverlaySettings;
+  overlay: OverlayStatus;
   /** Absent from trackers older than the in-app updater. */
   updates?: UpdateSettings;
   /** Missing from trackers older than Buy on Paper. */
@@ -2794,6 +2891,7 @@ export interface TrackerSettings {
   deck_names?: DeckNamesSettings;
   /** Missing from trackers older than the Direct Challenge switch. */
   tracking?: TrackingSettings;
+  post_game_review?: boolean;
 }
 
 /** Settings → Saved game modes: which optional modes are saved to your history. */
@@ -2989,22 +3087,13 @@ export interface CollectionExportJob {
   job?: string;
   state: 'running' | 'done' | 'error';
   detail: string;
-  format: CollectionExportFormat | 'scan';
+  format: CollectionExportFormat;
   file: string | null;
   unique: number | null;
   total: number | null;
   duration_seconds: number | null;
   warning: string | null;
   error_code: string | null;
-}
-
-export async function startCollectionScan(): Promise<CollectionExportJob> {
-  const response = await fetch('/api/collection/scan', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ confirm: true }),
-  });
-  return deckFinderJson<CollectionExportJob>(response);
 }
 
 export async function startCollectionExport(
@@ -3107,11 +3196,12 @@ export async function fetchDeckAiModels(provider: string, apiKey: string, baseUr
   return body.models ?? [];
 }
 
-export async function previewOverlay(start: boolean): Promise<void> {
+export async function requestOverlay(request: 'preview' | 'end-preview' | 'open-settings'): Promise<void> {
   const response = await fetch('/api/settings/overlay', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ request: start ? 'preview' : 'end-preview' }),
+    body: JSON.stringify({ request }),
+    keepalive: request === 'end-preview',
   });
   await deckFinderJson(response);
 }
@@ -3170,6 +3260,16 @@ export async function saveStartupSettings(
   });
   const body = await deckFinderJson<{ startup: StartupSettings }>(response);
   return body.startup;
+}
+
+export async function savePostGameReview(enabled: boolean): Promise<boolean> {
+  const response = await fetch('/api/settings/post-game-review', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  const body = await deckFinderJson<{ post_game_review: boolean }>(response);
+  return body.post_game_review;
 }
 
 export async function saveTrackingSettings(changes: Partial<TrackingSettings>): Promise<TrackingSettings> {

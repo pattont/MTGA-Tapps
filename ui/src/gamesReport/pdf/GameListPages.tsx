@@ -113,7 +113,7 @@ function ResultMark({ t, result, gap = COLS.result - 12 }: { t: ReportTheme; res
 
 function drawColor(t: ReportTheme, status: GameLine['drawStatus']): string {
   if (status === 'flood') return t.you;
-  if (status === 'screw') return t.opp;
+  if (status === 'screw') return t.drawScrew;
   if (status === 'streak') return t.accent;
   return t.faint;
 }

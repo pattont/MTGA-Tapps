@@ -7,7 +7,6 @@ from that cache — so a second export within the cache window skips the scan
 the produced files are written under DATA_DIR/exports and served back by name.
 
 Endpoints:
-- POST /api/collection/scan    {confirm: true}    -> {job} (snapshot only)
 - POST /api/collection/export  {format, refresh?} -> {job}
 - GET  /api/collection/export?job=<id>            -> job status
 - GET  /api/collection/download?file=<name>       -> the exported file
@@ -138,7 +137,7 @@ def _run_export(
 ) -> None:
     from . import collection_export as ce
 
-    from . import backup_api, collection_snapshot, deck_native_api
+    from . import backup_api, deck_native_api
 
     db = _resolve_db_path(db_path).expanduser().resolve()
     collection = None if refresh else _cached_collection(db)
@@ -153,7 +152,6 @@ def _run_export(
         if backup_api.restore_in_progress() or deck_native_api.job_active():
             raise _ExportError("busy", "Wait for the current restore or deck transfer to finish.")
         collection = _scan(db_path, progress)
-        scanned_at = datetime.now().isoformat()
     else:
         progress("Using the last scan…")
 
@@ -172,31 +170,11 @@ def _run_export(
             "Arena's Decks tab open.",
         )
 
-    snapshot_warning = None
-    if fresh:
-        if not arena_db_found:
-            snapshot_warning = "Arena’s card database is unavailable. Collection not updated."
-        else:
-            try:
-                collection_snapshot.save(
-                    db, entries, scanned_at, len(collection.keys() - metadata.keys())
-                )
-            except (OSError, ValueError) as error:
-                snapshot_warning = f"Couldn’t save the collection for Deck Finder. {error}"
-            else:
-                _store_collection(db, collection)
-
-    if fmt == "scan":
-        if snapshot_warning:
-            raise _ExportError("snapshot_failed", snapshot_warning)
-        _set(
-            job_id,
-            state="done",
-            detail="Collection updated.",
-            unique=len(entries),
-            total=sum(e.count for e in entries),
-        )
-        return
+    # A linked Alchemy id may lack its own metadata but still be included
+    # under the original printing. Count only ids absent from the output.
+    unmapped = len(collection.keys() - {aid for entry in entries for aid in entry.arena_ids})
+    if fresh and arena_db_found:
+        _store_collection(db, collection)
 
     writer, ext = ce.WRITERS[fmt]
     out_dir = _exports_dir()
@@ -221,10 +199,13 @@ def _run_export(
         writer(entries, out_path)
 
     total = sum(e.count for e in entries)
-    with _JOBS_LOCK:
-        started = _JOBS.get(job_id, {}).get("started_at")
-    duration = round(time.monotonic() - started, 1) if started is not None else None
-    warnings = [snapshot_warning] if snapshot_warning else []
+    warnings = []
+    if unmapped:
+        noun = "entry" if unmapped == 1 else "entries"
+        warnings.append(
+            f"Incomplete export. The tracker skipped {unmapped:,} collection "
+            f"{noun} it couldn’t identify."
+        )
     if unresolved_ids:
         warnings.append(
             f"{unresolved_ids:,} of {len(entries):,} cards have no Scryfall ID "
@@ -248,9 +229,15 @@ def _run_export(
         file=out_path.name,
         unique=len(entries),
         total=total,
-        duration_seconds=duration,
+        duration_seconds=_duration(job_id),
         warning=warning,
     )
+
+
+def _duration(job_id: str) -> Optional[float]:
+    with _JOBS_LOCK:
+        started = _JOBS.get(job_id, {}).get("started_at")
+    return round(time.monotonic() - started, 1) if started is not None else None
 
 
 def _scan(db_path: Optional[Path], progress) -> Dict[int, int]:
@@ -558,22 +545,13 @@ def _cleanup(path: str) -> None:
 def handle_post(
     path: str, payload: Dict[str, Any], db_path: Optional[Path]
 ) -> Optional[Tuple[int, Dict[str, Any]]]:
-    if path == "/api/collection/scan":
-        from .settings_api import _platform_info
-
-        if payload.get("confirm") is not True:
-            return 400, {"error": "Confirm the collection scan."}
-        if not _platform_info()["collection_export"]:
-            return 409, {"error": "Collection scans require macOS or Windows."}
-        fmt = "scan"
-    elif path == "/api/collection/export":
-        fmt = str(payload.get("format") or "").strip().lower()
-        if fmt not in _VALID_FORMATS:
-            return 400, {"error": f"Unknown format: {fmt!r}"}
-    else:
+    if path != "/api/collection/export":
         return None
+    fmt = str(payload.get("format") or "").strip().lower()
+    if fmt not in _VALID_FORMATS:
+        return 400, {"error": f"Unknown format: {fmt!r}"}
     try:
-        job_id = start_export(db_path, fmt, refresh=fmt == "scan" or bool(payload.get("refresh")))
+        job_id = start_export(db_path, fmt, refresh=bool(payload.get("refresh")))
     except _ExportError as exc:
         return 409, {"error": exc.message}
     return 202, {"job": job_id, **_job_payload(job_id)}

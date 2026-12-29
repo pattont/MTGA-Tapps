@@ -117,7 +117,7 @@ export function ReviewSelectionBar() {
           aria-haspopup="dialog"
           className="deck-export-button deck-report-button review-select-report"
           disabled={busy}
-          title="A PDF of the games you ticked: a summary page, then every game"
+          title="Export the games you ticked as PDF or CSV"
           type="button"
           onClick={(event) => void openReport(event.currentTarget)}
         >

@@ -1,19 +1,18 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  fetchCollectionExportJob, startCollectionScan, fetchDeckFinderCardInfo, fetchDeckFinderJob, fetchDeckFinderProviders, fetchDeckFinderSources,
+  cancelDeckFinderJob, fetchDeckFinderInventory, fetchDeckFinderCardInfo, fetchDeckFinderJob, fetchDeckFinderProviders, fetchDeckFinderSources,
   hydrateDeckFinderDeck, startDeckFinderFetch, startDeckFinderVariants,
   type DeckFinderDeck, type DeckFinderJobStatus, type DeckFinderProvider, type DeckFinderView,
 } from '../api';
 import { fetchDeckLibrary, importManagedDeck, addDeckToArena, fetchNativeDeckStatus, fetchNativeDeckJob } from '../deckManagerApi';
 import { DeckFinderPage } from './DeckFinderPage';
-import { formatDateTime } from '../format';
 import { exportedDeckName } from '../deckFinderName';
 
 vi.mock('../deckManagerApi', () => ({ fetchDeckLibrary: vi.fn().mockResolvedValue({ collections: [], decks: [] }), importManagedDeck: vi.fn(), addDeckToArena: vi.fn(), fetchNativeDeckStatus: vi.fn(), fetchNativeDeckJob: vi.fn() }));
 
 vi.mock('../api', () => ({
-  fetchCollectionExportJob: vi.fn(), startCollectionScan: vi.fn(), fetchDeckFinderCardInfo: vi.fn(), fetchDeckFinderJob: vi.fn(), fetchDeckFinderProviders: vi.fn(),
+  cancelDeckFinderJob: vi.fn(), fetchDeckFinderInventory: vi.fn(), fetchDeckFinderCardInfo: vi.fn(), fetchDeckFinderJob: vi.fn(), fetchDeckFinderProviders: vi.fn(),
   fetchDeckFinderSources: vi.fn(), hydrateDeckFinderDeck: vi.fn(),
   startDeckFinderFetch: vi.fn(), startDeckFinderSurprise: vi.fn(),
   startDeckFinderVariants: vi.fn(),
@@ -50,6 +49,7 @@ beforeEach(() => {
     close: { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } },
   });
   vi.mocked(fetchDeckLibrary).mockResolvedValue({ collections: [], decks: [], capabilities: { arena_transfers: false, native_section: false, capacity: null, message: '' } });
+  vi.mocked(fetchDeckFinderInventory).mockResolvedValue(null);
   vi.mocked(fetchDeckFinderProviders).mockResolvedValue([youtube]);
   vi.mocked(fetchDeckFinderSources).mockResolvedValue(sources);
   vi.mocked(fetchDeckFinderCardInfo).mockResolvedValue({ colors: null, card_info: {} });
@@ -185,65 +185,62 @@ describe('Deck Finder results across providers', () => {
 });
 
 describe('YouTube Deck Finder', () => {
-  it('shows the creator once in the heading and automatically shows the last wildcard balance', async () => {
-    const listed = { ...deck, deck_text: 'Deck\n4 Opt\n56 Island' };
-    vi.mocked(startDeckFinderFetch).mockResolvedValue({
-      done: true, decks: [listed], view: { ...view, helper_text: 'Latest 15 descriptions' },
-    });
-    vi.mocked(fetchDeckFinderCardInfo).mockResolvedValue({
-      colors: 'U', card_info: {}, crafting: {
-        collection: { scanned_at: '2026-12-06T14:36:00', owned: { Opt: 0 }, unmapped: 0 },
-        rarities: { Opt: 'common' },
-        inventory: { captured_at: '2026-12-07', wc_common: 3, wc_uncommon: 0, wc_rare: 8, wc_mythic: 5,
-          gold: 0, gems: 0, vault_progress: 0 },
-      },
+  it('shows the log balance beside Surprise Me before browsing and leaves deck details scan-free', async () => {
+    vi.mocked(fetchDeckFinderInventory).mockResolvedValue({
+      captured_at: '2026-12-07T12:30:00', wc_common: 320, wc_uncommon: 0, wc_rare: 8, wc_mythic: 5,
+      gold: 0, gems: 0, vault_progress: 0,
     });
     render(<DeckFinderPage />);
+    const strip = await screen.findByRole('group', { name: 'Wildcards available' });
+    expect(screen.getByRole('button', { name: 'Surprise Me' }).nextElementSibling).toBe(strip);
+    expect(within(strip).getByLabelText('Common wildcards')).toHaveTextContent('320');
+    expect(within(strip).getByLabelText('Uncommon wildcards')).toHaveTextContent('0');
+    expect(within(strip).getByLabelText('Rare wildcards')).toHaveTextContent('8');
+    expect(within(strip).getByLabelText('Mythic wildcards')).toHaveTextContent('5');
+    expect(fetchNativeDeckStatus).not.toHaveBeenCalled();
+    expect(fetchDeckFinderCardInfo).not.toHaveBeenCalled();
     await chooseCreator();
     const header = (await screen.findByRole('heading', { name: 'Hello Good Game Decks' })).parentElement!;
     expect(header.textContent).toBe('Hello Good Game Decks');
     expect(screen.getByRole('table')).not.toHaveTextContent('Hello Good Game');
-    const calculator = await screen.findByRole('region', { name: 'Deck crafting calculator' });
-    expect(within(calculator).getByText('Wild Cards')).toBeVisible();
-    expect(within(calculator).getByText(`Last scan ${formatDateTime('2026-12-06T14:36:00')}`)).toBeVisible();
-    const common = within(calculator).getByRole('group', { name: 'common wildcards' });
-    expect(common).toHaveTextContent('Need 4 · Have 3');
-    expect(within(common).getByText('1 short')).toBeVisible();
-    expect(within(calculator).getByRole('group', { name: 'rare wildcards' })).toHaveTextContent('Need 0 · Have 8');
-    const balance = within(calculator).getByText(`Wild card balance as of ${formatDateTime('2026-12-07')}`);
-    expect(balance).not.toBeVisible();
-    fireEvent.click(within(calculator).getByText('Details'));
-    expect(balance).toBeVisible();
-    expect(calculator.querySelector('input[type=file]')).toBeNull();
+    expect(screen.queryByRole('button', { name: /scan collection/i })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Deck crafting calculator' })).toBeNull();
+    expect(fetchDeckFinderInventory).toHaveBeenCalledTimes(1);
+    expect(strip).toBeVisible();
   });
 
-  it('only scans on request and refreshes the current list when the scan finishes', async () => {
-    const listed = { ...deck, deck_text: 'Deck\n4 Opt\n56 Island' };
-    vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [listed], view });
-    const facts = { rarities: { Opt: 'common' as const }, scan_platform: 'macos' as const, inventory: null };
-    vi.mocked(fetchDeckFinderCardInfo).mockResolvedValueOnce({ colors: 'U', card_info: {}, crafting: facts })
-      .mockResolvedValue({ colors: 'U', card_info: {}, crafting: { ...facts,
-        collection: { scanned_at: '2026-12-14', unmapped: 0, owned: { Opt: 3 } },
-      } });
-    const scan = { job: 'job-id', format: 'scan' as const, detail: 'Scanning', file: null,
-      warning: null, unique: null, total: null, duration_seconds: null, error_code: null };
-    vi.mocked(startCollectionScan).mockResolvedValue({ ...scan, state: 'running' });
-    vi.mocked(fetchCollectionExportJob).mockResolvedValue({ ...scan, state: 'done' });
+  it('keeps browsing available without a recorded balance', async () => {
     render(<DeckFinderPage />);
     await chooseCreator();
-    const calculator = within(await screen.findByRole('region', { name: 'Deck crafting calculator' }));
-    expect(calculator.getByText('Full deck · No scan yet')).toBeVisible();
-    expect(calculator.getByRole('group', { name: 'common wildcards' })).toHaveTextContent('Cost 4 · Have —');
-    fireEvent.click(calculator.getByText('Wild Cards'));
-    expect(calculator.getByText(/macOS asks for administrator/)).toBeVisible();
-    expect(startCollectionScan).not.toHaveBeenCalled();
-    fireEvent.click(calculator.getByRole('button', { name: 'Scan collection' }));
-    expect(await calculator.findByText(`Last scan ${formatDateTime('2026-12-14')}`)).toBeVisible();
-    expect(calculator.getByRole('group', { name: 'common wildcards' })).toHaveTextContent('Need 1 · Have —');
-    expect(calculator.getByText(/1× Opt/)).toBeVisible();
-    expect(calculator.getByRole('button', { name: 'Rescan collection' })).toBeVisible();
-    expect(startCollectionScan).toHaveBeenCalledTimes(1);
-    expect(fetchCollectionExportJob).toHaveBeenCalledWith('job-id', expect.any(AbortSignal));
+    expect(await screen.findByRole('button', { name: deck.name })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('group', { name: 'Wildcards available' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /scan collection/i })).toBeNull();
+  });
+
+  it('refreshes the inventory on return and ignores an older response', async () => {
+    let complete!: () => void;
+    vi.mocked(fetchDeckFinderInventory).mockImplementationOnce(() => new Promise(resolve => {
+      complete = () => resolve(null);
+    })).mockResolvedValue({
+      captured_at: '2026-12-10', wc_common: 3, wc_uncommon: 4, wc_rare: 10, wc_mythic: 5,
+      gold: 0, gems: 0, vault_progress: 0,
+    });
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    try {
+      render(<DeckFinderPage />);
+      await screen.findByRole('button', { name: 'Surprise Me' });
+      visibility.mockReturnValue('hidden');
+      fireEvent(document, new Event('visibilitychange'));
+      expect(fetchDeckFinderInventory).toHaveBeenCalledTimes(1);
+      visibility.mockReturnValue('visible');
+      fireEvent(document, new Event('visibilitychange'));
+      const strip = await screen.findByRole('group', { name: 'Wildcards available' });
+      await act(async () => complete());
+      expect(within(strip).getByLabelText('Rare wildcards')).toHaveTextContent('10');
+      expect(strip).toBeVisible();
+    } finally {
+      visibility.mockRestore();
+    }
   });
 
   it('keeps all 15 names selectable with the format and date below', async () => {
@@ -333,8 +330,9 @@ describe('YouTube Deck Finder', () => {
     expect(within(panel).getByRole('list', { name: 'Sideboard cards' })).toHaveTextContent('2Negate');
     expect(screen.getByRole('region', { name: 'Deck Finder results' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: deck.name })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(within(panel).getByRole('button', { name: 'Export to Arena' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Copy Deck List' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(listed.deck_text?.replace('\nSideboard', '\n\nSideboard')));
+    expect(await within(panel).findByRole('button', { name: 'Copied' })).toBeEnabled();
   });
 
   it('keeps the new deck loading when an older creator hydration finishes', async () => {
@@ -399,10 +397,22 @@ describe('YouTube Deck Finder', () => {
     await waitFor(() => expect(fetchDeckFinderJob).toHaveBeenCalled());
     await act(async () => { finish({ status: 'done', decks: [deck], view }); });
     fireEvent.click(await screen.findByRole('button', { name: deck.name }));
-    fireEvent.click(screen.getByRole('button', { name: 'Export to Arena' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Deck List' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(deck.deck_text));
     expect(hydrateDeckFinderDeck).not.toHaveBeenCalled();
     expect(screen.getByRole('link', { name: 'Source' })).toHaveAttribute('href', deck.source_url);
+  });
+
+  it('immediately renews a completed server wait without the fallback polling delay', async () => {
+    vi.mocked(startDeckFinderFetch).mockResolvedValue({ job: 'pending' });
+    vi.mocked(fetchDeckFinderJob)
+      .mockResolvedValueOnce({ status: 'running', waited: true })
+      .mockResolvedValueOnce({ status: 'done', decks: [deck], view });
+    render(<DeckFinderPage />);
+    await chooseCreator();
+    await act(async () => {});
+    expect(fetchDeckFinderJob).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: deck.name })).toBeInTheDocument();
   });
 
   it('retains the completed table during a YouTube refresh', async () => {
@@ -435,6 +445,8 @@ describe('YouTube Deck Finder', () => {
     vi.mocked(startDeckFinderFetch).mockResolvedValue({ done: true, decks: [newer], view });
     fireEvent.click(within(screen.getByRole('group', { name: 'Creators' })).getByRole('button', { name: 'Sloth' }));
     expect(await screen.findByRole('button', { name: 'Sloth Deck' })).toBeInTheDocument();
+    expect(cancelDeckFinderJob).toHaveBeenCalledWith('old');
+    expect(vi.mocked(fetchDeckFinderJob).mock.calls[0][1]?.aborted).toBe(true);
     await act(async () => { finish({ status: 'done', decks: [deck], view }); });
     expect(screen.queryByRole('button', { name: deck.name })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sloth Deck' })).toBeInTheDocument();

@@ -43,6 +43,7 @@ export interface ReportOptions {
 }
 
 export interface ReportTile {
+  tone?: 'drawScrew';
   label: string;
   value: string;
   extra: string | null;
@@ -166,13 +167,13 @@ function noteOf(detail: GameDetail, scrub: (text: string) => string): ReportMode
   return paragraphs.length || tags.length ? { paragraphs, tags } : null;
 }
 
-function drawStatus(detail: GameDetail): string {
+function drawStatus(detail: GameDetail): Pick<ReportTile, 'value' | 'tone'> {
   const quality = detail.draw_quality;
-  if (!quality.total_draws) return 'No Draws';
-  if (quality.is_flood) return 'Flood';
-  if (quality.is_screw || (quality.longest_low_land_drought ?? 0) >= 3) return 'Mana Screw';
-  if (quality.is_land_streak) return 'Land streak';
-  return 'Normal';
+  if (!quality.total_draws) return { value: 'No Draws' };
+  if (quality.is_flood) return { value: 'Flood' };
+  if (quality.is_screw || (quality.longest_low_land_drought ?? 0) >= 3) return { value: 'Mana Screw', tone: 'drawScrew' };
+  if (quality.is_land_streak) return { value: 'Land streak' };
+  return { value: 'Normal' };
 }
 
 function tilesOf(detail: GameDetail, startingLife: number): ReportTile[] {
@@ -187,7 +188,7 @@ function tilesOf(detail: GameDetail, startingLife: number): ReportTile[] {
       ? `expected ${quality.expected_lands_seen.toFixed(1)}${quality.land_rate_source === 'estimate' ? ' est.' : ''}`
       : null;
     tiles.push({ label: pct === null ? 'Lands Seen' : `Lands Seen (${Math.round(pct)}%)`, value: String(lands), extra: expected });
-    tiles.push({ label: 'Draw Status', value: drawStatus(detail), extra: null });
+    tiles.push({ label: 'Draw Status', ...drawStatus(detail), extra: null });
   }
   const hit = biggestHit(detail.timeline ?? [], startingLife);
   if (hit) {

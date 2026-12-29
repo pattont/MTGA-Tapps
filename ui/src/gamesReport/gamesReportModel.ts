@@ -318,7 +318,7 @@ export function resultOf(outcome: string | null | undefined): ResultLetter {
   return '?';
 }
 
-function playOrDraw(value: AllGamesRow['went_first']): 'Play' | 'Draw' | null {
+export function playOrDraw(value: AllGamesRow['went_first']): 'Play' | 'Draw' | null {
   if (value === null || value === undefined) return null;
   return value ? 'Play' : 'Draw';
 }
@@ -503,7 +503,7 @@ function landsText(row: AllGamesRow): string {
     : `${row.lands_seen} (${Math.ceil(row.land_seen_pct)}%)`;
 }
 
-const DRAW_WORDS: Record<DrawStatus, string> = { flood: 'Flood', screw: 'Mana screw', streak: 'Land streak', normal: 'Normal' };
+export const DRAW_WORDS: Record<DrawStatus, string> = { flood: 'Flood', screw: 'Mana screw', streak: 'Land streak', normal: 'Normal' };
 /** drawStatus.ts's order: Flood, Mana Screw, Land streak, Normal. */
 const DRAW_ORDER: DrawStatus[] = ['flood', 'screw', 'streak', 'normal'];
 

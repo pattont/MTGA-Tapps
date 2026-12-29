@@ -1,6 +1,6 @@
 /* Share this deck (deckShare/DeckShareDialog). Loaded with the dialog's own
    chunk, on top of the game Share dialog's share.css: the same tabs and X
-   composer, in a wider, shorter dialog whose two tabs are each two columns,
+   composer, in a wider, shorter dialog with two columns per tab,
    so neither scrolls in a laptop window (1366x768). One fixed size for both
    tabs. Under a 1000px window the columns stack and the body scrolls. */
 .deck-manager-modal.share-modal.deck-share-modal {
@@ -8,7 +8,7 @@
   height: min(660px, calc(100dvh - 24px));
 }
 
-/* X: the post on the left, the deck's picture and its actions on the right. */
+/* Social tabs: the post on the left, the deck's picture and its actions on the right. */
 .share-panel.deck-share-x-panel:not([hidden]) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 336px;
@@ -18,11 +18,6 @@
 
 .deck-share-x-panel .share-x-text {
   flex: 1 1 auto;
-}
-
-/* Two tabs: X and PDF. The dialog keeps the game Share dialog's size. */
-.share-tabs.deck-share-tabs {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .deck-share-summary {
@@ -127,6 +122,10 @@
   padding: 14px var(--share-pad) 18px;
 }
 
+.deck-share-report .palette-changes-report {
+  border-radius: 8px;
+}
+
 .deck-share-report .coach-foot {
   flex: 0 0 auto;
   padding: 14px var(--share-pad) 16px;
@@ -164,4 +163,12 @@
   .share-panel.deck-share-x-panel:not([hidden]) {
     display: flex;
   }
+}
+
+@media (max-width: 560px) {
+  .share-summary.deck-share-summary { flex-wrap: wrap; }
+  .deck-share-summary-deck { flex-basis: 100%; }
+  .deck-share-summary-part:nth-child(2) .share-sep { display: none; }
+  .deck-share-modal .share-pick { grid-template-columns: 1fr; }
+  .deck-share-modal .share-x-text { min-height: 158px; }
 }

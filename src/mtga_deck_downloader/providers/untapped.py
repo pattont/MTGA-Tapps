@@ -60,6 +60,9 @@ class UntappedProvider(DeckProvider):
             limit=limit,
         )
 
+    def color_title_ids(self, deck: DeckEntry) -> list[int]:
+        return self._scraper.color_title_ids(deck.source_url)
+
     def hydrate_deck(self, deck: DeckEntry) -> DeckEntry:
         if deck.source_site != "mtga.untapped.gg" or deck.deck_text:
             return deck

@@ -11,6 +11,8 @@ WUBRG_ORDER = "WUBRG"
 #: colorless, not "no data". Producers append a C per known-colorless card;
 #: normalize_colors keeps it only when no actual color is present.
 COLORLESS = "C"
+# A known flexible cost gives Deck AI no fixed color and leaves its color check enabled.
+HYBRID = "hybrid"
 
 COLOR_NAMES = {"W": "White", "U": "Blue", "B": "Black", "R": "Red", "G": "Green"}
 
@@ -180,6 +182,26 @@ def strict_pip_letters(mana_cost: str) -> List[str]:
         if parts and parts[0] in "WUBRG" and all(p in ("P", parts[0]) for p in parts[1:]):
             letters.append(parts[0])
     return letters
+
+
+def deck_color_evidence(identity: Optional[str], mana_cost: Optional[str]) -> Optional[str]:
+    """Colors a revealed card supports when inferring a deck's colors.
+
+    A hybrid symbol offers alternatives. Remove only those colors, retaining
+    any required elsewhere in the cost. Pure hybrid is inconclusive (None),
+    distinct from a known colorless card (""). Commanders use full identity.
+    """
+    if not identity or not mana_cost or "/" not in mana_cost:
+        return identity
+    optional = {
+        part
+        for pip in _MANA_PIP_RE.findall(mana_cost)
+        if "/" in pip
+        for part in pip.split("/")
+        if part in WUBRG_ORDER
+    }
+    optional.difference_update(strict_pip_letters(mana_cost))
+    return "".join(ch for ch in identity if ch not in optional) or None
 
 
 def score_deck_colors(card_rows) -> str:

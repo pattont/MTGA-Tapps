@@ -283,7 +283,8 @@
 
 .replay-label-stat,
 .replay-label-loyalty {
-  padding: 0 9px;
+  translate: 0 -50%;
+  padding: 0 6px;
   border-color: rgb(255 255 255 / 22%);
   background: rgb(8 12 16 / 86%);
   color: #f4f7fa;
@@ -312,7 +313,23 @@
   font-size: 0.62rem;
   font-variant-numeric: tabular-nums;
 }
-/* Summoning sick: a purple sleep badge on the creature's upper left corner. */
+.replay-label-abilities {
+  display: flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 1px;
+  border-radius: 6px;
+  border-color: rgb(220 235 255 / 35%);
+  background: rgb(8 12 16 / 94%);
+  color: #f4f8ff;
+  font: 14px/1 Mana, sans-serif;
+  text-align: center;
+}
+.replay-label-abilities span { width: 15px; }
+.replay-label-abilities:has(.more) span { width: 11px; font-size: 10px; }
+.replay-label-abilities .more { font: 700 10px/1 system-ui, sans-serif; }
+
+/* Summoning sickness also has a thin edge on the card mesh. */
 .replay-label-sick {
   padding: 0 6px;
   border-color: rgb(196 170 255 / 75%);
@@ -1596,6 +1613,23 @@
   line-height: 1.25;
 }
 
+.replay-preview-abilities {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-auto-rows: 22px;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 0.76rem;
+  text-transform: capitalize;
+  color: var(--text);
+}
+.replay-preview-abilities i {
+  display: inline-block;
+  width: 22px;
+  text-align: center;
+  font: 14px/1 Mana, sans-serif;
+}
+
 .replay-preview-under-title {
   display: flex;
   align-items: center;
@@ -1653,6 +1687,19 @@
   font-size: 0.82rem;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.replay-preview-under-name:has(small) {
+  line-height: 15px;
+}
+
+.replay-preview-under-name small {
+  display: block;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.68rem;
+  line-height: 13px;
+  text-overflow: ellipsis;
 }
 
 .replay-preview-under-tag {

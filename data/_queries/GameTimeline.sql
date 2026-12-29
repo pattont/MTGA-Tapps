@@ -14,4 +14,5 @@ select
   e.opponent_life
 from game_events e
 join params p on p.game_id = e.game_id
-order by e.event_time, e.id;
+where e.visible = 1
+order by e.id;

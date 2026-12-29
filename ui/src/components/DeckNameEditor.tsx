@@ -19,6 +19,8 @@ export interface DeckNameEditorProps {
   types: string[];
   /** Types the player has used, offered after the format's. */
   usedTypes?: string[];
+  /** A short list for the selected colors. Search and Show all keep the full list. */
+  suggestionsForColors?: (colors: string) => string[];
   saveLabel: string;
   /** Shown above the buttons; a function is given the name the choice reads as. */
   note?: ReactNode | ((name: string) => ReactNode);
@@ -30,6 +32,7 @@ export interface DeckNameEditorProps {
 
 /** Suggestions shown before "Show all". */
 const FIRST_SUGGESTIONS = 8;
+const typeOrder = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
 function messageOf(error: unknown): string {
   return error instanceof Error && error.message ? error.message : 'The name could not be saved.';
@@ -45,6 +48,7 @@ export function DeckNameEditor({
   type: initialType,
   types,
   usedTypes = [],
+  suggestionsForColors,
   saveLabel,
   note,
   onSave,
@@ -67,18 +71,28 @@ export function DeckNameEditor({
   const cleaned = cleanDeckType(type);
   const query = foldName(cleaned);
   const tooLong = cleaned.length > MAX_TYPE_LENGTH;
-  const all = typeSuggestions(types, usedTypes);
+  const preferred = suggestionsForColors?.(colors) ?? [];
+  const all = typeSuggestions([...preferred, ...types], usedTypes);
   const matches = query ? all.filter((item) => foldName(item).includes(query)) : all;
   const exact = all.some((item) => foldName(item) === query);
-  const shown = showAll ? matches : matches.slice(0, FIRST_SUGGESTIONS);
+  const shortlist = !query && preferred.length > 0;
+  const shown = showAll
+    ? [...matches].sort(typeOrder.compare)
+    : matches.slice(0, shortlist ? preferred.length : FIRST_SUGGESTIONS);
   const name = composeDeckName(colors, cleaned || '…');
-  const hint = !query
-    ? 'Common types. Click one, or type your own:'
-    : matches.length
+  let hint = 'Common types. Click one, or type your own:';
+  if (showAll) {
+    hint = query ? 'Matching types, A–Z.' : 'All types, A–Z. Pick a type or enter your own.';
+  } else if (shortlist) {
+    hint = `Suggested for ${deckColorWord(colors)}. Pick a type or enter your own.`;
+  } else if (query) {
+    hint = matches.length
       ? 'Matching types you can click, or keep typing your own:'
       : 'Not on the list. That is fine:';
+  }
 
   function toggle(letter: string) {
+    if (suggestionsForColors) setShowAll(false);
     setColors((current) => editorColors(current.includes(letter) ? current.replace(letter, '') : current + letter));
   }
 
@@ -145,7 +159,7 @@ export function DeckNameEditor({
           maxLength={MAX_TYPE_LENGTH}
           autoComplete="off"
           spellCheck={false}
-          placeholder="Type anything: Auras, Flash, Discard…"
+          placeholder={suggestionsForColors ? 'Search or enter a type' : 'Type anything: Auras, Flash, Discard…'}
           aria-describedby={hintId}
           disabled={busy}
           onChange={(event) => {
@@ -179,14 +193,14 @@ export function DeckNameEditor({
             {item}
           </button>
         ))}
-        {matches.length > shown.length ? (
+        {matches.length > shown.length || (showAll && shortlist) ? (
           <button
             type="button"
             className="deck-name-editor-suggestion deck-name-editor-suggestion-more"
             disabled={busy}
-            onClick={() => setShowAll(true)}
+            onClick={() => setShowAll(!showAll)}
           >
-            Show all {matches.length}
+            {showAll ? 'Show suggestions' : `Show all ${matches.length}`}
           </button>
         ) : null}
       </div>

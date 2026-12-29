@@ -1,6 +1,6 @@
 .land-availability {
   container: availability / inline-size;
-  margin: 8px 12px 16px;
+  margin: 0 12px 16px;
   color: var(--muted);
   font-size: 0.82rem;
   overflow-wrap: anywhere;
@@ -26,8 +26,8 @@
 .land-heading h4 { margin: 0; font-size: 0.92rem; color: var(--text); }
 .land-availability p { line-height: 1.45; margin: 8px 0 0; }
 .land-history .table-wrap { padding: 0; }
-.land-history th.num, .land-history td.num { min-width: 0; }
-.land-history th { white-space: normal; }
+.land-history :is(th, td).num { min-width: 0; width: auto; }
+.land-history thead th { white-space: normal; overflow-wrap: normal; }
 .land-history tbody td:first-child { white-space: nowrap; }
 .land-odds [aria-live] { overflow-x: auto; }
 .land-odds tbody tr:last-child th { border-bottom: 0; }
@@ -71,4 +71,83 @@
   }
   .land-odds thead th { white-space: normal; }
   .land-odds tbody th span, .land-change { display: block; margin: 0; font-size: 0.72rem; }
+}
+
+.land-count { color: var(--muted); font-size: 0.82rem; }
+.land-count + .land-count { color: var(--text); font-weight: 600; }
+.land-distribution { margin: 0 0 20px; font-variant-numeric: tabular-nums; }
+.land-stat-normal { color: var(--success); }
+.land-stat-flood { color: var(--draw); }
+.land-stat-screw { color: var(--mana-screw); }
+:root[data-palette="colorblind"] .land-stat-normal { color: var(--muted); }
+
+.land-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 34px;
+  margin-bottom: 10px;
+}
+.land-legend > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.land-legend > div::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.land-legend strong { font-size: 1.18rem; }
+.land-legend .land-label { color: var(--text); }
+.land-legend span:last-child { color: var(--muted); font-size: 0.82rem; font-weight: 400; }
+.land-split {
+  display: flex;
+  gap: 3px;
+  height: 10px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.land-split span { background: currentColor; }
+.land-history .land-heading { justify-content: flex-start; }
+.land-history h4 { font-size: 1rem; }
+.land-history .land-heading:has(+ p) { min-height: 0; margin-bottom: 0; }
+.land-history .land-heading + p { margin: 6px 0 12px; }
+.land-history table { min-width: 0; }
+.land-history :is(th, td):nth-child(2) { width: 32%; }
+.land-history td:nth-child(3) { color: var(--muted); }
+.land-on-time {
+  display: grid;
+  grid-template-columns: 1fr 6ch;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+}
+.land-on-time span { display: block; height: 6px; border-radius: 4px; background: var(--border); }
+.land-on-time span span { background: var(--accent); }
+
+@container availability (max-width: 800px) {
+  .land-legend { justify-content: space-between; column-gap: 10px; }
+  .land-legend > div { flex-wrap: wrap; gap: 4px 7px; }
+  .land-history :is(th, td):nth-child(2) { width: 26%; }
+}
+@container availability (max-width: 680px) {
+  .land-legend > div { display: grid; grid-template-columns: auto 1fr; }
+  .land-legend :is(strong, span) { grid-column: 2; }
+  .land-history { --table-gutter: 4px; --table-text: 0.82rem; --table-heading: 0.68rem; }
+  .land-history .table-sort { gap: 2px; white-space: normal; }
+  .land-history tbody td:first-child { white-space: normal; }
+  .land-on-time { grid-template-columns: 1fr; gap: 4px; }
+  .land-on-time > span { grid-row: 2; }
+}
+
+@container availability (max-width: 460px) {
+  .land-history { --table-gutter: 2px; }
+  .land-history :is(th, td):nth-child(2) { width: 20%; }
+  .land-history .table-sort:not(.table-sort-active) .table-sort-icon { display: none; }
+  .land-history .table-sort { text-align: right; }
+  .land-history td:first-child { text-wrap: balance; }
 }

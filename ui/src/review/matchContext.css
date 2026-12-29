@@ -15,10 +15,10 @@
 .bo3-record b {
   margin-left: 4px;
 }
-:is(.bo3-record, .bo3-context, .bo3-swaps, .bo3-answer, .bo3-title) [data-result='win'] {
+:is(.bo3-record, .bo3-swaps, .bo3-answer, .bo3-title) [data-result='win'] {
   color: var(--success);
 }
-:is(.bo3-record, .bo3-context, .bo3-swaps, .bo3-answer, .bo3-title) [data-result='loss'] {
+:is(.bo3-record, .bo3-swaps, .bo3-answer, .bo3-title) [data-result='loss'] {
   color: var(--danger);
 }
 .bo3-mark {
@@ -35,26 +35,16 @@
   outline: 2px solid var(--review);
   outline-offset: 1px;
 }
-.bo3-context,
 .bo3-answer,
 .bo3-boarding,
-.bo3-games,
 .bo3-swaps {
   display: grid;
   gap: 10px;
   min-width: 0;
 }
-.bo3-context {
-  margin: 10px 0 -6px;
-  font-size: 0.92rem;
-}
 .bo3-title {
   justify-content: space-between;
 }
-.bo3-games {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 226px), 1fr));
-}
-.bo3-games button,
 .bo3-box {
   background: var(--surface);
   color: var(--text);
@@ -66,33 +56,8 @@
   gap: 5px;
   min-width: 0;
 }
-.bo3-games button {
-  font: inherit;
-  cursor: pointer;
-}
-.bo3-games button span,
 .bo3-boarding {
   font-size: 0.84rem;
-}
-.bo3-games button > span {
-  color: var(--muted);
-}
-.bo3-games button:disabled {
-  cursor: default;
-}
-.bo3-games button:hover:enabled {
-  border-color: var(--review);
-}
-.bo3-games button[aria-pressed='true']:enabled {
-  box-shadow: inset 3px 0 var(--review);
-  border-color: var(--review);
-  background: color-mix(in srgb, var(--review) 8%, var(--surface));
-}
-.bo3-games button:focus-visible {
-  outline: 2px solid var(--review);
-  outline-offset: 2px;
-}
-.bo3-boarding {
   border-block-start: 1px solid var(--border);
   padding: 10px 0 2px;
   gap: 8px;
@@ -343,8 +308,7 @@
   color: var(--muted);
   font-size: 0.86rem;
 }
-.bo3-answer .so-seg,
-.bo3-context .so-seg {
+.bo3-answer .so-seg {
   justify-self: start;
 }
 
@@ -356,17 +320,6 @@
   height: 15px;
   margin: 0 4px 0 0;
   padding: 0;
-}
-.bo3-context .review-link-button {
-  color: var(--review);
-  background: none;
-  border: 0;
-  padding: 4px;
-  cursor: pointer;
-  font: inherit;
-}
-.bo3-context .review-link-button:hover {
-  text-decoration: underline;
 }
 .bo3-boarding {
   text-align: left;

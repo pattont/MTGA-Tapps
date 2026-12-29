@@ -3,7 +3,7 @@
  * actor of a row, card-name segments with their bracket decoration removed,
  * and clock formatting.
  */
-import type { ReplayEvent, ReplayLogSegment, ReplayStream } from './types';
+import type { MoveEvent, ReplayEvent, ReplayLogSegment, ReplayStream } from './types';
 
 export type LogActor = 'player' | 'opponent' | 'system';
 
@@ -108,7 +108,28 @@ export function logParts(segments: readonly ReplayLogSegment[]): LogPart[] {
   return out;
 }
 
-/** Turn headers plus one row per logged event, in stream order. */
+/** Never resolve a hidden card through a later reveal or the hindsight index. */
+export function visibleMoveName(event: MoveEvent, stream: ReplayStream): string | null {
+  if (!event.card || event.to === 'library' || (event.to === 'hand' && event.owner !== stream.player_seat)) return null;
+  return stream.cards[event.card]?.name ?? null;
+}
+
+function eventParts(event: ReplayEvent, stream: ReplayStream): LogPart[] {
+  const parts = event.log?.text
+    ? logParts(event.log.segments?.length ? event.log.segments : [{ text: event.log.text }])
+    : [];
+  if (event.kind === 'move' && event.inferred) {
+    if (!parts.length) {
+      const name = event.card === 'unknown' ? null : visibleMoveName(event, stream);
+      parts.push(name ? { kind: 'card', name, text: name, meta: null } : { kind: 'text', text: 'Card' });
+      parts.push({ kind: 'text', text: ` · ${phaseLabel(event.to)}` });
+    }
+    parts.push({ kind: 'text', text: ' (inferred)' });
+  }
+  return parts;
+}
+
+/** Turn headers plus one row per logged event or inferred move, in stream order. */
 export function buildLogItems(stream: ReplayStream): LogItem[] {
   const items: LogItem[] = [];
   let headerFor: number | null | undefined;
@@ -118,19 +139,19 @@ export function buildLogItems(stream: ReplayStream): LogItem[] {
       headerFor = event.turn;
       continue;
     }
-    if (!event.log || !event.log.text) continue;
+    const parts = eventParts(event, stream);
+    if (!parts.length) continue;
     if (headerFor === undefined) {
       items.push({ type: 'turn', key: 'pregame', turn: null, seat: null, seq: event.seq });
       headerFor = null;
     }
-    const segments = event.log.segments?.length ? event.log.segments : [{ text: event.log.text }];
     items.push({
       type: 'event',
       key: `event:${event.seq}`,
       seq: event.seq,
       t: event.t,
       actor: eventActor(event, stream.player_seat),
-      parts: logParts(segments),
+      parts,
     });
   }
   return items;

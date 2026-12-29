@@ -646,3 +646,26 @@ def test_hydration_only_follows_a_moxfield_note(monkeypatch):
         "Gift (HGG)",
     )
     assert moxfield.urls == []
+
+
+def test_repeat_listing_reuses_verified_videos_but_retries_failures(monkeypatch):
+    scraper = YouTubeScraper()
+    ids = ["video000000", "video000001"]
+    monkeypatch.setattr(
+        scraper, "_listing", lambda *args: ChannelListing(ids, CHANNEL_ID, "Hello Good Game", {})
+    )
+    reads = []
+
+    def metadata(session, video_id, *args):
+        reads.append(video_id)
+        if video_id == ids[1] and reads.count(video_id) == 1:
+            raise requests.Timeout()
+        return video(video_id, video_id, "Deck\n60 Forest")
+
+    monkeypatch.setattr(scraper, "_metadata", metadata)
+    creator = DEFAULT_YOUTUBE_CREATORS[0]
+    assert not scraper.fetch_creator_decks(creator).cacheable
+    ids.append("video000002")
+    decks = scraper.fetch_creator_decks(creator)
+    assert decks.cacheable and [d.name for d in decks] == ids
+    assert sorted(reads) == [ids[0], ids[1], ids[1], ids[2]]

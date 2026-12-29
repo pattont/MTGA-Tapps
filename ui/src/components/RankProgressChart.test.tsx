@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { RankProgressRow } from '../api';
 import { RankProgressChart } from './RankProgressChart';
@@ -56,15 +56,46 @@ describe('RankProgressChart', () => {
     expect(svg).toHaveAttribute('aria-label', 'Rank progress across 2 snapshots, currently Gold 4 (2/6)');
   });
 
-  it('renders points with reduced radius and non-scaling stroke', () => {
-    const { container } = render(<RankProgressChart rows={rows} />);
-
-    const circles = container.querySelectorAll('circle.rank-progress-point');
-    expect(circles).toHaveLength(2);
-    circles.forEach((circle) => {
-      expect(circle).toHaveAttribute('r', '3.5');
-      expect(circle).toHaveAttribute('vector-effect', 'non-scaling-stroke');
-    });
+  it('zooms to divisions, highlights promotions and explores the full ladder', () => {
+    const promoted = makeRow({ id: 3, rank_level: 3, rank_score: 55, raw_step: 1, deck_name: 'Sparks',
+      best_of: 3, outcome: 'win', match_result: 'loss' });
+    const { container } = render(<RankProgressChart rows={[...rows, promoted]} />);
+    expect(container.querySelector('.trend-line')?.getAttribute('d')).toContain('H');
+    expect(container.querySelectorAll('.trend-point-high')).toHaveLength(1);
+    expect(screen.queryByText('Bronze')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Full ladder'));
+    expect(screen.getByText('Bronze')).toBeInTheDocument();
+    fireEvent.focus(screen.getByRole('img'));
+    expect(screen.getByRole('status')).toHaveTextContent('Promoted');
+    expect(screen.getByRole('status')).toHaveTextContent('Match loss');
+    expect(screen.getByRole('status')).toHaveTextContent('Sparks');
+    fireEvent.keyDown(screen.getByRole('img'), { key: 'ArrowLeft' });
+    expect(screen.getByRole('status')).not.toHaveTextContent('Promoted');
   });
 
+  it('separates Mythic measures and treats smaller leaderboard places as better', () => {
+    const mythic = [null, 800, 400, 650].map((place, i) => makeRow({
+      id: 10 + i, rank_class: 'Mythic', rank_score: 120, mythic_rank: place, mythic_percentile: 98,
+    }));
+    render(<RankProgressChart rows={[...rows, ...mythic]} />);
+    expect(screen.getByText('Mythic #400')).toBeInTheDocument();
+    const scale = screen.getByLabelText('Rank chart scale');
+    fireEvent.change(scale, { target: { value: 'place' } });
+    expect(screen.getByText('3 rank snapshots')).toBeInTheDocument();
+    expect(screen.getByText('#400')).toBeInTheDocument();
+    fireEvent.change(scale, { target: { value: 'percentile' } });
+    expect(screen.getByText('1 rank snapshot')).toBeInTheDocument();
+    expect(screen.getByText('98%')).toBeInTheDocument();
+  });
+
+  it('keeps the recorded match totals separate from repeated snapshots and filtered results', () => {
+    const record = { matches: 8, wins: 2, losses: 6, win_rate: 25, longest_win: 1, longest_loss: 5 };
+    render(<RankProgressChart rows={rows} season={record} all={record} filtered />);
+    expect(screen.getByText('Filtered record')).toBeInTheDocument();
+    expect(screen.getByText('25% in 8 matches')).toBeInTheDocument();
+    expect(screen.getByText('2 rank snapshots')).toBeInTheDocument();
+    expect(screen.queryByText(/All seasons/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText(/Overview filters/));
+    expect(screen.getByText('5 losses')).toBeVisible();
+  });
 });

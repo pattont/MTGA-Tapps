@@ -100,9 +100,9 @@ pub enum PanelStyle {
 }
 
 /// The bar's items as a new file gets them: both panel buttons, then the
-/// land odds, the library and today's record. Every other pill starts hidden.
+/// turn and land odds. Every other pill starts hidden.
 pub fn default_bar_order() -> Vec<String> {
-    ["deck", "opponent", "land", "library", "today"].iter().map(|id| id.to_string()).collect()
+    ["deck", "opponent", "turn", "land"].iter().map(|id| id.to_string()).collect()
 }
 
 /// More entries than the bar will ever have pills; a file holding more is cut.
@@ -137,6 +137,7 @@ pub struct Hotkeys {
     /// Toggle the opponent panel's rail ↔ panel. Absent from files written
     /// before the opponent panel; the struct default fills it in.
     pub opponent: String,
+    pub bookmark: String,
 }
 
 impl Default for Hotkeys {
@@ -148,6 +149,7 @@ impl Default for Hotkeys {
             toggle: "Alt+Shift+T".into(),
             visibility: "Alt+Shift+H".into(),
             opponent: "Alt+Shift+O".into(),
+            bookmark: "Alt+Shift+B".into(),
         }
     }
 }
@@ -181,7 +183,7 @@ pub struct Positions {
 /// Revision of the defaults a settings file was written under. Bump it when a
 /// default changes and files still holding the old one should follow it once
 /// (`Settings::migrated`).
-pub const SETTINGS_VERSION: u32 = 1;
+pub const SETTINGS_VERSION: u32 = 3;
 
 /// The Max panel height default before revision 1. It cut a 16-row list
 /// (an ordinary 60-card deck) off by a few pixels.
@@ -196,10 +198,9 @@ pub struct Settings {
     #[serde(default)]
     pub settings_version: u32,
     /// The background slider, 0.0–1.0. Text, lines and numbers are always
-    /// fully visible; this only drives the charcoal ground, which tops out
-    /// at about 88 % at 1.0 and is gone at 0.0.
+    /// fully visible; this only drives the charcoal ground, solid at 1 and gone at 0.
     pub opacity: f64,
-    /// The same slider for the minimized rail alone; it is small enough that
+    /// Rail and Bar share this slider; it is small enough that
     /// people want it darker (or lighter) than the panel.
     pub rail_opacity: f64,
     /// The minimal bar's own slider: it is plain text over the game, so it
@@ -213,6 +214,7 @@ pub struct Settings {
     /// screen as well.
     pub panel_max_height: u32,
     pub dock: Dock,
+    pub opponent_only_dock: Dock,
     pub return_after_seconds: u32,
     /// The deck panel is "on": the player opened it (arrow / hotkey) and has
     /// not closed it (chevron / hotkey). Remembered across games and
@@ -243,6 +245,9 @@ pub struct Settings {
     /// default; while off its window does not exist. Owned by the tracker's
     /// Settings like `deck_panel`.
     pub opponent_panel: bool,
+    pub opponent_history: bool,
+    pub show_bookmark_icon: bool,
+    pub sideboard_popup: bool,
     /// The opponent panel is "on" (open rather than folded to its rail),
     /// like `panel_open`; owned by its arrow, chevron and hotkey.
     pub opponent_open: bool,
@@ -255,6 +260,8 @@ pub struct Settings {
     /// panel buttons). A pill not listed is hidden. Written by the bar's
     /// Customize (`set_bar_order`).
     pub bar_order: Vec<String>,
+    pub rail_order: Vec<String>,
+    pub opponent_rail_order: Vec<String>,
     pub panel_style: PanelStyle,
     pub follow_arena: bool,
     pub hide_when_arena_not_in_front: bool,
@@ -270,12 +277,13 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             settings_version: SETTINGS_VERSION,
-            opacity: 0.8,
-            rail_opacity: 0.9,
+            opacity: 0.83,
+            rail_opacity: 0.84,
             minimal_opacity: 0.5,
             scale: 100,
             panel_max_height: 850,
             dock: Dock::Left,
+            opponent_only_dock: Dock::Right,
             return_after_seconds: 4,
             panel_open: false,
             // Pinned by default: an opened panel stays until it is unpinned.
@@ -290,14 +298,19 @@ impl Default for Settings {
             name_color: NameColor::Type,
             palette: Palette::Standard,
             high_contrast: false,
-            session_record: SessionRecord::Scoreboard,
+            session_record: SessionRecord::Split,
             flood_meter: FloodMeter::Above,
             deck_panel: true,
             opponent_panel: true,
+            opponent_history: true,
+            show_bookmark_icon: true,
+            sideboard_popup: true,
             opponent_open: false,
             opponent_pinned: true,
             minimized: Minimized::Rail,
             bar_order: default_bar_order(),
+            rail_order: vec!["turn".into(), "land".into(), "library".into()],
+            opponent_rail_order: vec!["oppLibrary".into(), "oppLands".into(), "oppHand".into(), "oppGrave".into()],
             panel_style: PanelStyle::Full,
             follow_arena: true,
             hide_when_arena_not_in_front: true,
@@ -341,6 +354,7 @@ impl Settings {
     /// remembered positions and monitor to the drags. Those stay as they are.
     pub fn merged_from_page(&self, from_page: Settings) -> Settings {
         let mut next = from_page.clamped();
+        next.api_url = self.api_url.clone();
         next.deck_panel = self.deck_panel;
         next.opponent_panel = self.opponent_panel;
         next.minimized = self.minimized;
@@ -371,6 +385,25 @@ impl Settings {
         if self.settings_version < 1 && self.panel_max_height == PANEL_MAX_HEIGHT_V0 {
             self.panel_max_height = Settings::default().panel_max_height;
         }
+        if self.settings_version < 2 {
+            // Keep the old rendered opacity except at 100%, now explicitly solid.
+            for v in [&mut self.opacity, &mut self.rail_opacity, &mut self.minimal_opacity] {
+                if *v > 0.0 && *v < 1.0 {
+                    *v = (880.0 * v.powf(0.4)).round() / 1000.0;
+                }
+            }
+            if self.bar_order == ["deck", "opponent", "land", "library", "today"] {
+                self.bar_order = default_bar_order();
+            }
+        }
+        if self.settings_version < 3 {
+            if self.bar_order == ["deck", "opponent", "turn", "land", "library", "today"] {
+                self.bar_order = default_bar_order();
+            }
+            if self.opponent_rail_order == ["oppLands"] {
+                self.opponent_rail_order = Settings::default().opponent_rail_order;
+            }
+        }
         self.settings_version = SETTINGS_VERSION;
         self
     }
@@ -398,7 +431,12 @@ impl Settings {
         if self.api_url.trim().is_empty() {
             self.api_url = Settings::default().api_url;
         }
-        self.bar_order = clean_bar_order(std::mem::take(&mut self.bar_order));
+        self.bar_order = clean_bar_order(self.bar_order);
+        self.bar_order.retain(|id| !matches!(id.as_str(), "versus" | "seen"));
+        self.rail_order = clean_bar_order(self.rail_order);
+        self.rail_order.retain(|id| matches!(id.as_str(), "turn" | "land" | "library" | "today" | "rank" | "flood"));
+        self.opponent_rail_order = clean_bar_order(self.opponent_rail_order);
+        self.opponent_rail_order.retain(|id| matches!(id.as_str(), "oppLands" | "oppLibrary" | "oppHand" | "oppGrave" | "oppMana"));
         self
     }
 
@@ -431,7 +469,7 @@ mod tests {
         let old: Settings = serde_json::from_str(r#"{"dock": "right", "positions": {"leftY": 40}}"#).unwrap();
         assert_eq!(old.minimized, Minimized::Rail);
         assert_eq!(old.panel_style, PanelStyle::Full);
-        assert_eq!(old.bar_order, vec!["deck", "opponent", "land", "library", "today"]);
+        assert_eq!(old.bar_order, vec!["deck", "opponent", "turn", "land"]);
         assert_eq!(old.positions.bar_x, None);
         assert_eq!(old.positions.left_y, Some(40));
     }
@@ -488,6 +526,41 @@ mod tests {
     }
 
     #[test]
+    fn migrating_backgrounds_and_turn_preserves_custom_orders() {
+        let mut old: Settings = serde_json::from_str(r#"{"settingsVersion":1,"opacity":0.85,"railOpacity":1,"minimalOpacity":0,"barOrder":["deck","opponent","land","library","today"]}"#).unwrap();
+        let new = old.clone().migrated();
+        assert_eq!(new.opacity, 0.825);
+        assert_eq!((new.rail_opacity, new.minimal_opacity), (1.0, 0.0));
+        assert_eq!(new.bar_order, default_bar_order());
+        assert_eq!(new.clone().migrated(), new);
+        old.bar_order = vec!["today".into(), "deck".into(), "versus".into(), "opponent".into()];
+        assert_eq!(old.migrated().clamped().bar_order, ["today", "deck", "opponent"]);
+    }
+
+    #[test]
+    fn retired_seen_is_removed_from_all_saved_orders() {
+        let saved: Settings = serde_json::from_str(r#"{"barOrder":["deck","seen","opponent"],"railOrder":["seen","turn"],"opponentRailOrder":["seen"]}"#).unwrap();
+        let clean = saved.clamped();
+        assert_eq!(clean.bar_order, ["deck", "opponent"]);
+        assert_eq!(clean.rail_order, ["turn"]);
+        assert!(clean.opponent_rail_order.is_empty());
+    }
+
+    #[test]
+    fn migrate_only_previous_minimized_defaults_once() {
+        let old: Settings = serde_json::from_str(r#"{"settingsVersion":2,"barOrder":["deck","opponent","turn","land","library","today"],"opponentRailOrder":["oppLands"]}"#).unwrap();
+        let new = old.migrated();
+        assert_eq!(new.bar_order, ["deck", "opponent", "turn", "land"]);
+        assert_eq!(new.rail_order, ["turn", "land", "library"]);
+        assert_eq!(new.opponent_rail_order, ["oppLibrary", "oppLands", "oppHand", "oppGrave"]);
+        let custom = Settings { settings_version: 2, bar_order: vec!["deck".into(), "opponent".into()], opponent_rail_order: vec![], ..new }.migrated();
+        assert_eq!(custom.bar_order, ["deck", "opponent"]);
+        assert!(custom.opponent_rail_order.is_empty());
+        let picked = Settings { opponent_rail_order: vec!["oppLands".into()], ..custom };
+        assert_eq!(picked.migrated().opponent_rail_order, ["oppLands"]);
+    }
+
+    #[test]
     fn a_bar_order_is_kept_short_and_without_repeats() {
         let cleaned = clean_bar_order(vec!["land".into(), " ".into(), "land".into(), "deck".into(), "x".repeat(40)]);
         assert_eq!(cleaned, vec!["land", "deck"]);
@@ -508,12 +581,14 @@ mod tests {
             opponent_open: true,
             opponent_pinned: false,
             positions: Positions { left_y: Some(120), bar_x: Some(30), bar_y: Some(700), ..Positions::default() },
+            api_url: "http://127.0.0.1:9200".into(),
             monitor: Some("Studio Display".into()),
             ..Settings::default()
         };
         // The page's copy: stale positions, the panels and style it started with, new preferences.
         let from_page = Settings { scale: 150, panel_style: PanelStyle::Tracker, bar_order: vec!["deck".into(), "opponent".into(), "turn".into()], settings_version: 0, ..Settings::default() };
         let merged = current.merged_from_page(from_page);
+        assert_eq!(merged.api_url, current.api_url);
         assert_eq!(merged.scale, 150);
         assert_eq!(merged.panel_style, PanelStyle::Tracker);
         assert_eq!(merged.bar_order, vec!["deck", "opponent", "turn"]);
@@ -533,8 +608,8 @@ mod tests {
 
         let weird: Settings = serde_json::from_str(r#"{"opacity": 7, "returnAfterSeconds": 0, "apiUrl": " "}"#).unwrap();
         let fixed = weird.clamped();
-        assert_eq!(fixed.opacity, 0.8);
-        assert_eq!(fixed.rail_opacity, 0.9);
+        assert_eq!(fixed.opacity, 0.83);
+        assert_eq!(fixed.rail_opacity, 0.84);
         // The minimal bar's own slider, half by default.
         assert_eq!(fixed.minimal_opacity, 0.5);
         let bad: Settings = serde_json::from_str(r#"{"minimalOpacity": -2}"#).unwrap();
@@ -544,8 +619,9 @@ mod tests {
         assert_eq!(fixed.api_url, "http://127.0.0.1:8765");
         // Missing fields take defaults (a file from an older version keeps working).
         assert_eq!(fixed.dock, Dock::Left);
+        assert_eq!(fixed.opponent_only_dock, Dock::Right);
         assert_eq!(fixed.lands, Lands::Grouped);
-        assert_eq!(fixed.session_record, SessionRecord::Scoreboard);
+        assert_eq!(fixed.session_record, SessionRecord::Split);
         let off: Settings = serde_json::from_str(r#"{"sessionRecord": "off"}"#).unwrap();
         assert_eq!(off.session_record, SessionRecord::Off);
         assert_eq!(fixed.flood_meter, FloodMeter::Above);
@@ -579,7 +655,7 @@ mod tests {
         assert_eq!(old.name_color, NameColor::White);
         assert_eq!(old.flood_meter, FloodMeter::Below);
         // No default changed, so nothing migrates.
-        assert_eq!(old.clone().migrated(), old);
+        assert_eq!(old.clone().migrated().opacity, 0.61);
         let standard: Settings = serde_json::from_str(r#"{"palette": "standard", "highContrast": false}"#).unwrap();
         assert_eq!(standard.palette, Settings::default().palette);
     }
@@ -651,6 +727,10 @@ mod tests {
         assert_eq!(old.scale, 130);
         assert_eq!(old.hotkeys_macos.toggle, "Alt+Shift+K");
         assert_eq!(old.hotkeys_macos.opponent, "Alt+Shift+O");
+        assert!(old.show_bookmark_icon);
+        assert!(old.sideboard_popup);
+        assert!(!serde_json::from_str::<Settings>(r#"{"showBookmarkIcon":false}"#).unwrap().show_bookmark_icon);
+        assert_eq!(old.hotkeys_macos.bookmark, "Alt+Shift+B");
         assert_eq!(old.positions.left_y, Some(40));
         assert_eq!(old.positions.opponent_right_y, None);
         // New in 0.7.8, so no released file holds it: everyone starts with it on.

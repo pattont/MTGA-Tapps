@@ -878,19 +878,15 @@ async function createPrepared(account,id) {
     },summary=>guidText(fieldAt(summary,'DeckId')),true);
     // A client returning a different identity is an unknown result, never retried.
     if (createdId!==id) throw new Error('Arena returned an unexpected restore identity. Refresh to reconcile.');
-    // Refresh Arena's cache before reading the new deck back. The roster's
-    // snapshot of every deck is not needed here; the caller verifies it.
-    await refreshCache(account);
-    await promiseCall(account,()=>invoke(findMethod('.DecksManager','GetAllDecks',[]),root()),result=>{
-      if (result.isNull()) throw new Error('Arena returned no roster. No transfer can proceed.');
-      return true;
-    });
-    return fullDeck(account,id);
+    // One authoritative post-write refresh for both the identity check and
+    // the caller's baseline comparison. Keep the independent full-deck read.
+    const report=await roster(account);
+    return {report,deck:await fullDeck(account,id)};
   } finally {if(draftHandle) await onUnityThread(()=>handleFree(draftHandle));}
 }
 async function createDeck(account,archive,id) {
   await prepareCreate(account,archive,id);
-  return createPrepared(account,id);
+  return (await createPrepared(account,id)).deck;
 }
 async function removeDeck(account,snapshot) {
   const id=snapshot.arena_id;

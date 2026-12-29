@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from mtga_tracker import coach_report, dashboard, deck_share, review, review_store
+from mtga_tracker import matchup_tabs, personal_meta
+from mtga_tracker import coach_report, dashboard, deck_share, matchup_overview, review, review_store
 from tests.test_dashboard import _sample_dashboard_db
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
@@ -166,6 +167,10 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
                     "game": dashboard.game_detail(db_path, "game-1"),
                     "opponents": dashboard.opponents_list(db_path),
                     "matchup": dashboard.matchup_detail(db_path, "Red Burn"),
+                    "matchup_overview": matchup_overview.overview(db_path),
+                    "people": matchup_tabs.read(db_path, "people"),
+                    "colors": matchup_tabs.read(db_path, "colors"),
+                    "meta": personal_meta.personal_meta(db_path, days=10000, insights=True),
                     "search": dashboard.global_search(db_path, "Boros", 8),
                     "coach": coach_report.coach_report(db_path, deck="Boros Mouse"),
                     "coach_all": coach_report.coach_report(db_path),
@@ -207,6 +212,7 @@ def test_read_endpoints_work_with_more_games_than_sqlite_binds(tmp_path, monkeyp
     assert newest["games"] == 100 and newest["period"]["of"] > limit
     assert len(newest["loss_games"]) + len(newest["win_games"]) + newest["draws"] <= 100
     assert unlimited["matchup"]["cards"][0]["display_name"] == "Shock"
+    assert unlimited["matchup_overview"]["rows"][0]["card"] == "Shock"
     # The Review page reads every loss, its reasons and its tags in slices.
     assert unlimited["review"]["losses"] > 40
     assert unlimited["review"]["with_reason"] == unlimited["review"]["losses"]

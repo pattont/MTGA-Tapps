@@ -1,4 +1,4 @@
-import { ArrowDown, CircleCheck, CircleAlert } from 'lucide-react';
+import { CircleCheck, CircleAlert } from 'lucide-react';
 import type { AiReviewMoment } from '../api';
 import { highlightLabel } from './secondOpinion';
 
@@ -31,7 +31,6 @@ export function DecisionHighlights({
               </small>
             </span>
             <strong>{moment.title}</strong>
-            <ArrowDown size={16} aria-hidden="true" />
           </button>
         );
       })}

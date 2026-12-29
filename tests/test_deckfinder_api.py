@@ -1,14 +1,17 @@
-import time
+import base64
+import dataclasses
 import json
 import os
+import sqlite3
 import subprocess
 import sys
+import time
 
 import pytest
 
 from mtga_deck_downloader.models import DeckEntry, DeckSource, MatchFormat
 from mtga_deck_downloader.providers.base import DeckProvider
-from mtga_tracker import deckfinder_api
+from mtga_tracker import deckfinder_api, deckfinder_jobs
 
 
 class StubProvider(DeckProvider):
@@ -18,6 +21,7 @@ class StubProvider(DeckProvider):
     homepage = "https://example.invalid/"
 
     def __init__(self) -> None:
+        super().__init__()
         self.fetch_calls = 0
 
     @property
@@ -54,14 +58,14 @@ def stub_provider(monkeypatch):
     provider = StubProvider()
     monkeypatch.setattr(deckfinder_api, "_PROVIDERS", [provider])
     deckfinder_api._CACHE.clear()
-    deckfinder_api._JOBS.clear()
+    deckfinder_jobs._JOBS.clear()
     return provider
 
 
 def _wait_for_job(job_id, timeout=5.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        payload = deckfinder_api._job_payload(job_id)
+        payload = deckfinder_jobs.job_payload(job_id)
         if payload["status"] in ("done", "error"):
             return payload
         time.sleep(0.02)
@@ -92,10 +96,10 @@ def test_cold_site_picker_does_not_import_scrapers_or_create_network_clients(tmp
     """Use a fresh interpreter so imports cached by other tests cannot hide eager work."""
     config = tmp_path / "creators.json"
     config.write_text("{}")
-    script = '''
+    script = """
 import importlib.abc
 import sys
-from mtga_tracker import deckfinder_api
+from mtga_tracker import deckfinder_api, deckfinder_jobs
 
 class NoScrapers(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
@@ -110,12 +114,14 @@ assert not body["errors"], body
 for provider in body["providers"]:
     status, sources = deckfinder_api.handle_get("/api/deckfinder/sources", {"provider": [provider["key"]], "format": ["any"]})
     assert status == 200, sources
-assert not deckfinder_api._JOBS and not deckfinder_api._CACHE
-'''
+assert not deckfinder_jobs._JOBS and not deckfinder_api._CACHE
+"""
     result = subprocess.run(
         [sys.executable, "-c", script],
         env={**os.environ, "MTGA_DECK_DOWNLOADER_CONFIG": str(config)},
-        capture_output=True, text=True, timeout=10,
+        capture_output=True,
+        text=True,
+        timeout=10,
     )
     assert result.returncode == 0, result.stderr
 
@@ -151,8 +157,12 @@ def test_dashboard_preserves_long_notes_and_labels_mixed_creator_rows(stub_provi
 def test_tcgplayer_lists_the_posting_date_before_the_event_date(stub_provider):
     stub_provider.key = "tcgplayer"
     deck = DeckEntry(
-        "Ramp", "tcgplayer.com", "url", "Standard",
-        event_date="12/31/2025", notes="Created: 01/02/2026",
+        "Ramp",
+        "tcgplayer.com",
+        "url",
+        "Standard",
+        event_date="12/31/2025",
+        notes="Created: 01/02/2026",
     )
     _, rows = deckfinder_api._table_spec(stub_provider, [deck], stub_provider.result_view_config())
     assert rows[0]["date"] == "01/02/2026"
@@ -170,7 +180,13 @@ def test_fetch_runs_as_job_then_serves_from_cache(stub_provider):
     # Table spec matches the CLI's dynamic columns for this data set:
     # win rate / matches / player present, no placing, no date.
     assert [column["key"] for column in result["view"]["columns"]] == [
-        "index", "name", "win_rate", "matches", "player", "format", "notes",
+        "index",
+        "name",
+        "win_rate",
+        "matches",
+        "player",
+        "format",
+        "notes",
     ]
     assert result["decks"][0]["cells"] == {
         "index": "1",
@@ -214,7 +230,7 @@ def test_untapped_bo3_without_win_rates_explains_why(monkeypatch):
     monkeypatch.setattr(deckfinder_api, "_PROVIDERS", [provider])
     deckfinder_api._CACHE.clear()
 
-    result = deckfinder_api._run_fetch("untapped", "bo3", "", "", 50)
+    result = deckfinder_api._run_fetch((provider, 0, "bo3", "", "", 50))
     assert "Premium" in (result["view"]["helper_text"] or "")
     assert "win_rate" not in [c["key"] for c in result["view"]["columns"]]
 
@@ -271,8 +287,44 @@ def test_hydrated_deck_carries_its_colors(stub_provider, local_card_db):
     assert local_card_db == [[("Deck", 4, "Stub Bear"), ("Deck", 20, "Forest")]]
 
 
+def test_untapped_variants_show_individual_colors_without_opening(monkeypatch):
+    from mtga_deck_downloader.providers.untapped import UntappedProvider
+    from mtga_tracker import deck_colors
+
+    provider = UntappedProvider()
+    monkeypatch.setattr(deckfinder_api, "_PROVIDERS", [provider])
+    names = {1: "Island", 2: "Swamp", 3: "Forest", 4: "Mountain"}
+    monkeypatch.setattr(deck_colors, "_INDEX", ({}, {}, names))
+    monkeypatch.setattr(deck_colors, "_BUILT", float("inf"))
+    parent = DeckEntry(
+        "Glint-Eye Reanimator",
+        "mtga.untapped.gg",
+        "https://mtga.untapped.gg/constructed/standard/archetypes/661/glint-eye-reanimator",
+        "Standard / Bo1",
+        colors="UBRG",
+    )
+
+    def variant(last_id):
+        # Version 4. Three playsets, an optional fourth, and four sideboard Mountains.
+        ids = [1, 1, 1] + ([last_id - 3] if last_id else [])
+        raw = bytes([0, 4, 0, 1, 0, 0, 0, len(ids), *ids, 0, 2, 0, 0, 0, 1, 4, 0, 0])
+        return {"ds": base64.urlsafe_b64encode(raw).decode().rstrip("="), "cb": 30}
+
+    rows = [variant(None), variant(4), variant(5), {"ds": "bad", "cb": 30}]
+    scraper = provider._scraper
+    monkeypatch.setattr(scraper, "_extract_next_data_payload", lambda url: {})
+    monkeypatch.setattr(scraper, "_fetch_variant_rows_from_api", lambda *args: rows)
+    monkeypatch.setattr(scraper._session, "get", lambda *a, **kw: pytest.fail("extra download"))
+    job = deckfinder_api._handle_variants(
+        {"provider": "untapped", "deck": dataclasses.asdict(parent)}
+    )
+    result = _wait_for_job(job["job"])
+    assert [d["colors"] for d in result["decks"]] == ["UBG", "UBRG", "UBRG", "UBRG"]
+    assert all(d["deck_text"] is None for d in result["decks"])
+
+
 def test_a_deck_without_a_list_has_no_colors(stub_provider, local_card_db):
-    result = deckfinder_api._run_fetch("stub", "bo1", "", "", 50)
+    result = deckfinder_api._run_fetch((stub_provider, 0, "bo1", "", "", 50))
     assert "colors" not in result["decks"][0]
     assert local_card_db == []
 
@@ -288,19 +340,10 @@ def test_a_list_overrides_the_colors_a_site_listed(local_card_db):
     assert deckfinder_api._serialize_deck(opened)["colors"] == "G"
 
 
-def test_card_info_answers_colors_and_costs_from_the_local_card_db(
-    local_card_db, tmp_path, monkeypatch
-):
-    from mtga_tracker import collection_api
-
-    monkeypatch.setattr(collection_api, "_arena_card_db_path", lambda: None)
+def test_card_info_answers_colors_and_costs_from_the_local_card_db(local_card_db):
     text = "Deck\n4 Stub Bear (FDN) 123\n20 Forest\n\nSideboard\n2 Other Card"
-    status, body = deckfinder_api.handle_post(
-        "/api/deckfinder/card-info", {"deck_text": text}, tmp_path / "empty"
-    )
+    status, body = deckfinder_api.handle_post("/api/deckfinder/card-info", {"deck_text": text})
     assert status == 200
-    facts = body.pop("crafting")
-    assert facts["collection"] is None and not facts["rarities"]
     assert body == {
         "colors": "G",
         "card_info": {"Stub Bear": {"mana_cost": "{1}{G}", "mana_value": 2, "type": "Creature"}},
@@ -383,7 +426,7 @@ def test_youtube_result_warnings_are_visible_and_not_cached(monkeypatch, stub_pr
         "fetch_decks",
         lambda *args, **kwargs: DeckFetchResult(decks, ["One video failed."]),
     )
-    body = deckfinder_api._run_fetch("stub", "any", "", "", 15)
+    body = deckfinder_api._run_fetch((stub_provider, 0, "any", "", "", 15))
     assert "One video failed." in body["view"]["helper_text"]
     assert not deckfinder_api._CACHE
 
@@ -400,3 +443,126 @@ def test_youtube_creator_table_and_refresh_reuse_existing_cache(monkeypatch, stu
     fresh = deckfinder_api._handle_fetch({**payload, "refresh": True})
     assert _wait_for_job(fresh["job"])["status"] == "done"
     assert stub_provider.fetch_calls == 2
+
+
+def test_inventory_uses_only_the_selected_log_database(tmp_path):
+    db = tmp_path / "history.sqlite"
+    path = "/api/deckfinder/inventory"
+    assert deckfinder_api.handle_get(path, {}, db) == (200, {"inventory": None})
+    assert not db.exists()
+    with sqlite3.connect(db) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE inventory_snapshots(id, captured_at, gems, gold, vault_progress,
+                                              wc_common, wc_uncommon, wc_rare, wc_mythic);
+            INSERT INTO inventory_snapshots VALUES (1,'2026-12-01',0,0,0,7,6,5,4),
+                                                  (2,'2026-12-02',0,0,0,1,2,0,4);
+            """
+        )
+    status, body = deckfinder_api.handle_get(path, {}, db)
+    assert status == 200
+    assert set(body) == {"inventory"}
+    assert body["inventory"]["wc_rare"] == 0
+    assert body["inventory"]["captured_at"] == "2026-12-02"
+    other = tmp_path / "other.sqlite"
+    other.touch()
+    assert deckfinder_api.handle_get(path, {}, other) == (200, {"inventory": None})
+
+
+def test_cache_separates_limits_reuses_variants_and_refresh_invalidates_them(stub_provider):
+    payload = {"provider": "stub", "limit": 1}
+    parent = _wait_for_job(deckfinder_api._handle_fetch(payload)["job"])["decks"][0]
+    _wait_for_job(deckfinder_api._handle_fetch({**payload, "limit": 20})["job"])
+    assert stub_provider.fetch_calls == 2
+    calls = []
+
+    def variants(deck, fmt):
+        calls.append(deck)
+        return [deck]
+
+    stub_provider.fetch_deck_variants = variants
+
+    def open_variants():
+        job = deckfinder_api._handle_variants({"provider": "stub", "deck": parent})
+        assert _wait_for_job(job["job"])["decks"][0]["name"] == parent["name"]
+
+    open_variants()
+    open_variants()
+    assert len(calls) == 1
+    _wait_for_job(deckfinder_api._handle_fetch({**payload, "refresh": True})["job"])
+    open_variants()
+    assert len(calls) == 2
+
+
+def test_surprise_prefers_cached_variants_and_skips_event_only_indexes(stub_provider):
+    from mtga_deck_downloader.providers.base import ResultViewConfig
+
+    def view(source=None, *, variants=False, parent=None):
+        return ResultViewConfig(selection_action="details" if variants else "decklists")
+
+    stub_provider.result_view_config = view
+    parent = deckfinder_api._run_fetch((stub_provider, 0, "any", "", "", 50))["decks"][0]
+    failed = _wait_for_job(deckfinder_api._handle_surprise({})["job"])
+    assert failed["status"] == "error" and stub_provider.fetch_calls == 1
+    stub_provider.fetch_deck_variants = lambda deck, fmt: [
+        DeckEntry("Winner", "stub", "url", "Standard", deck_text="Deck\n60 Forest")
+    ]
+    job = deckfinder_api._handle_variants({"provider": "stub", "deck": parent})
+    assert _wait_for_job(job["job"])["status"] == "done"
+    result = _wait_for_job(deckfinder_api._handle_surprise({})["job"])
+    assert result["deck"]["name"] == "Winner"
+    assert stub_provider.fetch_calls == 1
+
+
+def test_wait_wakes_on_cancellation_and_stops_further_batches(stub_provider, monkeypatch):
+    import threading
+    from mtga_deck_downloader.fetching import parallel_reads
+
+    started, release, stopped = threading.Event(), threading.Event(), threading.Event()
+    reads = []
+
+    def read(i):
+        reads.append(i)
+        started.set()
+        release.wait(3)
+
+    def fetch(*args, **kwargs):
+        try:
+            return parallel_reads(read, range(10), workers=2)
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(stub_provider, "fetch_decks", fetch)
+    job = deckfinder_api._handle_fetch({"provider": "stub"})["job"]
+    assert started.wait(2)
+    entered = threading.Event()
+    ready = deckfinder_jobs._JOBS[job]["ready"]
+    original_wait = ready.wait
+
+    def wait(timeout):
+        entered.set()
+        return original_wait(timeout)
+
+    monkeypatch.setattr(ready, "wait", wait)
+    answers = []
+
+    def watch():
+        answers.append(
+            deckfinder_api.handle_get("/api/deckfinder/job", {"id": [job], "wait": ["1"]})
+        )
+
+    watcher = threading.Thread(target=watch)
+    watcher.start()
+    try:
+        assert entered.wait(2)
+        assert deckfinder_api.handle_post("/api/deckfinder/cancel", {"job": job}) == (
+            200,
+            {"status": "cancelled"},
+        )
+        watcher.join(1)
+        assert answers[0][1]["waited"] and answers[0][1]["status"] == "cancelled"
+    finally:
+        release.set()
+    assert stopped.wait(2)
+    assert set(reads) <= {0, 1}
+    assert not deckfinder_api._CACHE

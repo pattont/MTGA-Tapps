@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import base64
+import threading
 from dataclasses import dataclass
 
-import requests
+from mtga_deck_downloader.fetching import parallel_reads
+from mtga_deck_downloader.scrapers.common import SessionPool
 
 
 @dataclass(frozen=True)
@@ -53,8 +55,20 @@ class UntappedDeckstringDecoder:
     _title_to_card: dict[int, dict] | None = None
     _title_to_name: dict[int, str] | None = None
 
-    def __init__(self, session: requests.Session) -> None:
+    _lookup_lock = threading.Lock()
+
+    def __init__(self, session: SessionPool) -> None:
         self._session = session
+
+    def color_title_ids(self, deckstring: str) -> list[int]:
+        """Read only the encoded titles. No cards or locale download."""
+        try:
+            deck = self._decode_deckstring(deckstring)
+        except ValueError:
+            return []
+        if not deck.main_deck_title_ids:
+            return []
+        return deck.main_deck_title_ids + deck.commanders_title_ids + deck.companions_title_ids
 
     def decode_to_arena_text(self, deckstring: str) -> str | None:
         if not deckstring:
@@ -72,7 +86,9 @@ class UntappedDeckstringDecoder:
         if not main_lines:
             return None
 
-        side_lines = self._title_ids_to_lines(decoded.wishboard_title_ids + decoded.sideboard_title_ids)
+        side_lines = self._title_ids_to_lines(
+            decoded.wishboard_title_ids + decoded.sideboard_title_ids
+        )
         companion_lines = self._title_ids_to_lines(decoded.companions_title_ids)
         commander_lines = self._title_ids_to_lines(decoded.commanders_title_ids)
 
@@ -89,13 +105,17 @@ class UntappedDeckstringDecoder:
         if self._title_to_card is not None and self._title_to_name is not None:
             return
 
-        cards_resp = self._session.get(self.CARDS_URL, timeout=40)
-        cards_resp.raise_for_status()
-        cards_payload = cards_resp.json()
+        with self._lookup_lock:
+            if self._title_to_card is None or self._title_to_name is None:
+                self._load_lookups()
 
-        locale_resp = self._session.get(self.LOCALE_URL, timeout=40)
-        locale_resp.raise_for_status()
-        locale_payload = locale_resp.json()
+    def _load_lookups(self):
+        def read(url):
+            response = self._session.get(url, timeout=40)
+            response.raise_for_status()
+            return response.json()
+
+        cards_payload, locale_payload = parallel_reads(read, [self.CARDS_URL, self.LOCALE_URL])
 
         title_to_card: dict[int, dict] = {}
         if isinstance(cards_payload, list):
@@ -214,6 +234,9 @@ class UntappedDeckstringDecoder:
         for _ in range(entries):
             qty = quantity if quantity is not None else reader.read_varint()
             title_id += reader.read_varint()
+            # Bound expansion of untrusted variable-size groups before allocating copies.
+            if qty + len(cards) > 1000:
+                raise ValueError("Oversized deckstring group.")
             cards.extend([title_id] * qty)
         return cards
 

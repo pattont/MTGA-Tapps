@@ -5,8 +5,14 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
+from mtga_deck_downloader.fetching import FetchCache, parallel_reads
 from mtga_deck_downloader.models import DeckEntry, MatchFormat
-from mtga_deck_downloader.scrapers.common import ScrapeError, create_session, decode_response_text
+from mtga_deck_downloader.scrapers.common import (
+    ScrapeError,
+    SessionPool,
+    create_session,
+    decode_response_text,
+)
 from mtga_deck_downloader.scrapers.untapped_deckstring import UntappedDeckstringDecoder
 
 
@@ -14,6 +20,13 @@ from mtga_deck_downloader.scrapers.untapped_deckstring import UntappedDeckstring
 class _Tag:
     name: str
     tag_type: int | None
+
+
+def _listing_colors(mask: object) -> str | None:
+    """Untapped uses the same five WUBRG bits for archetypes and individual decks."""
+    if type(mask) is not int or not 0 <= mask <= 31:
+        return None
+    return "".join(letter for bit, letter in enumerate("WUBRG") if mask & (1 << bit)) or "C"
 
 
 class UntappedScraper:
@@ -26,21 +39,29 @@ class UntappedScraper:
     )
 
     def __init__(self) -> None:
-        self._session = create_session()
-        self._session.headers.update({"Accept": "application/json"})
+        def new_session():
+            session = create_session()
+            session.headers.update({"Accept": "application/json"})
+            return session
+
+        self._session = SessionPool(new_session)
         self._deckstring_decoder = UntappedDeckstringDecoder(self._session)
-        self._deck_text_cache: dict[str, str | None] = {}
+        self._deck_text_cache = FetchCache()
 
     def fetch_decks(self, selected_format: MatchFormat, limit: int = 50) -> list[DeckEntry]:
-        if selected_format is MatchFormat.BO1:
-            return self._fetch_mode("Ladder", MatchFormat.BO1, limit)
-        if selected_format is MatchFormat.BO3:
-            return self._fetch_mode("Traditional_Ladder", MatchFormat.BO3, limit)
-
-        half = max(1, limit // 2)
-        bo1 = self._fetch_mode("Ladder", MatchFormat.BO1, half)
-        bo3 = self._fetch_mode("Traditional_Ladder", MatchFormat.BO3, limit - half)
-        return (bo1 + bo3)[:limit]
+        periods, tags = parallel_reads(
+            self._get_json, [f"{self.API_BASE}/meta-periods/active", f"{self.API_BASE}/tags"]
+        )
+        modes = [(selected_format, limit)]
+        if selected_format is MatchFormat.ANY:
+            half = max(1, limit // 2)
+            modes = [(MatchFormat.BO1, half), (MatchFormat.BO3, limit - half)]
+        results = []
+        for mode, count in modes:
+            if count:
+                period = self._period_id(periods, self._event_name_for_format(mode))
+                results.extend(self._fetch_mode(period, mode, count, tags))
+        return results[:limit]
 
     def fetch_archetype_variants(
         self,
@@ -89,9 +110,7 @@ class UntappedScraper:
             notes_parts: list[str] = []
             notes_parts.append("Deck text is decoded on demand when opening details.")
             if win_rate is None:
-                notes_parts.append(
-                    f"Win-rate is not exposed for {format_label} in this payload."
-                )
+                notes_parts.append(f"Win-rate is not exposed for {format_label} in this payload.")
             notes = " ".join(notes_parts) if notes_parts else None
 
             variants.append(
@@ -100,6 +119,7 @@ class UntappedScraper:
                     source_site="mtga.untapped.gg",
                     source_url=deck_url,
                     format_label=format_label,
+                    colors=_listing_colors(row.get("cb")) or archetype_entry.colors,
                     matches=matches if matches > 0 else None,
                     win_rate=win_rate,
                     deck_text=None,
@@ -118,22 +138,12 @@ class UntappedScraper:
         return variants[:limit]
 
     def _fetch_mode(
-        self, event_name: str, match_format: MatchFormat, limit: int
+        self, meta_period_id: int, match_format: MatchFormat, limit: int, tags
     ) -> list[DeckEntry]:
-        meta_period_id = self._get_meta_period_id(event_name)
-        decks = self._get_json(
-            (
-                f"{self.API_BASE}/analytics/query/decks_by_event_scope_and_rank_v2/free"
-                f"?MetaPeriodId={meta_period_id}&RankingClassScopeFilter=BRONZE_TO_PLATINUM"
-            )
+        decks, archetypes = parallel_reads(
+            self._get_json,
+            [self._query_url(kind, meta_period_id) for kind in ("decks", "archetypes")],
         )
-        archetypes = self._get_json(
-            (
-                f"{self.API_BASE}/analytics/query/archetypes_by_event_scope_and_rank_v2/free"
-                f"?MetaPeriodId={meta_period_id}&RankingClassScopeFilter=BRONZE_TO_PLATINUM"
-            )
-        )
-        tags = self._get_json(f"{self.API_BASE}/tags")
 
         if not isinstance(decks, list):
             raise ScrapeError("Unexpected deck payload from Untapped API.")
@@ -182,6 +192,7 @@ class UntappedScraper:
                     source_site="mtga.untapped.gg",
                     source_url=source_url,
                     format_label=format_label,
+                    colors=_listing_colors(archetype.get("color_byte")),
                     matches=matches,
                     win_rate=win_rate,
                     notes=notes,
@@ -198,8 +209,14 @@ class UntappedScraper:
         )
         return results[:limit]
 
-    def _get_meta_period_id(self, event_name: str) -> int:
-        periods = self._get_json(f"{self.API_BASE}/meta-periods/active")
+    def _query_url(self, kind: str, period: int) -> str:
+        return (
+            f"{self.API_BASE}/analytics/query/{kind}_by_event_scope_and_rank_v2/free"
+            f"?MetaPeriodId={period}&RankingClassScopeFilter=BRONZE_TO_PLATINUM"
+        )
+
+    @staticmethod
+    def _period_id(periods, event_name: str) -> int:
         if not isinstance(periods, list):
             raise ScrapeError("Unexpected meta period payload from Untapped API.")
 
@@ -390,17 +407,23 @@ class UntappedScraper:
     def decode_deckstring(self, deckstring: str) -> str | None:
         if not deckstring:
             return None
-        if deckstring in self._deck_text_cache:
-            return self._deck_text_cache[deckstring]
+        cached = self._deck_text_cache.get(deckstring)
+        if cached is not None:
+            return cached
         text = self._deckstring_decoder.decode_to_arena_text(deckstring)
         self._deck_text_cache[deckstring] = text
         return text
 
-    def decode_deck_from_url(self, deck_url: str) -> str | None:
+    @staticmethod
+    def _deckstring_from_url(deck_url: str) -> str:
         match = re.search(r"/decks/\d+/[^/]+/([^/?#]+)", deck_url)
-        if not match:
-            return None
-        return self.decode_deckstring(match.group(1))
+        return match.group(1) if match else ""
+
+    def color_title_ids(self, deck_url: str) -> list[int]:
+        return self._deckstring_decoder.color_title_ids(self._deckstring_from_url(deck_url))
+
+    def decode_deck_from_url(self, deck_url: str) -> str | None:
+        return self.decode_deckstring(self._deckstring_from_url(deck_url))
 
     @staticmethod
     def _build_deck_signature(deck_text: str | None) -> str | None:
@@ -431,13 +454,8 @@ class UntappedScraper:
         self, archetype_id: int, match_format: MatchFormat
     ) -> list[dict]:
         event_name = self._event_name_for_format(match_format)
-        meta_period_id = self._get_meta_period_id(event_name)
-        decks = self._get_json(
-            (
-                f"{self.API_BASE}/analytics/query/decks_by_event_scope_and_rank_v2/free"
-                f"?MetaPeriodId={meta_period_id}&RankingClassScopeFilter=BRONZE_TO_PLATINUM"
-            )
-        )
+        periods = self._get_json(f"{self.API_BASE}/meta-periods/active")
+        decks = self._get_json(self._query_url("decks", self._period_id(periods, event_name)))
         if not isinstance(decks, list):
             return []
         rows: list[dict] = []

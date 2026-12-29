@@ -160,6 +160,13 @@ describe('opponentDeckName', () => {
     expect(opponentDeckName(rule)).toEqual({ name: 'Dimir Reanimator', source: 'rule', note: 'From its signature cards' });
   });
 
+  it('shows the saved match deck before a card is played and follows fresh evidence', () => {
+    const start = live({ game_number: 2, opponent_deck: 'Dimir Reanimator', opponent_seen: [] });
+    expect(opponentDeckName(start)).toEqual({ name: 'Dimir Reanimator', source: 'match', note: 'From this match' });
+    expect(opponentDeck(start)).toBe('Dimir Reanimator');
+    expect(opponentDeck(live({ game_number: 2, archetype_guess: guess }))).toBe('Dimir Midrange');
+  });
+
   it('puts the history guess before a role or makeup name, then the colours', () => {
     const role = { name: 'Dimir Control', source: 'role' } as const;
     expect(opponentDeckName(live({ archetype_guess: guess, deck_match: role }))).toEqual({

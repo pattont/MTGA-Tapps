@@ -133,9 +133,9 @@ and all games from the guide's completed matches, even if some games had
 different opponent labels. Each game counts once. The match record and
 swaps cover completed Best-of-3 matches only. Turning it off keeps the current list and
 saved swaps. The [Sideboard Guide](SIDEBOARD_GUIDE.md#from-a-match-review)
-explains saving and replacing a plan. A saved answer is shared across the
-match and can be included separately from individual answers in **Share →
-PDF → Whole match**.
+explains saving and replacing a plan. In **Share → PDF → Whole match**, one **AI Coach**
+switch controls the saved match review and all saved game reviews. The match
+review follows the summary. Each game review follows its game’s first page.
 
 ## Settings → AI
 

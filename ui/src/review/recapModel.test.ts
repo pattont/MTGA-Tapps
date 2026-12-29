@@ -18,10 +18,10 @@ describe('gameRecap', () => {
     expect(recap.hand).toEqual({ kept: recapDetail().opening_hand, label: 'Kept 6 after one mulligan' });
     expect(recap.images).toEqual({ Forest: 'https://cards.scryfall.io/forest.jpg' });
     expect(recap.life).toEqual([
-      { turn: 0, you: 20, opp: 20 },
-      { turn: 1, you: 20, opp: 20 },
-      { turn: 2, you: 17, opp: 20 },
-      { turn: 3, you: 17, opp: 19 },
+      { turn_number: 0, player_life: 20, opponent_life: 20 },
+      { turn_number: 1, player_life: 20, opponent_life: 20 },
+      { turn_number: 2, player_life: 17, opponent_life: 20 },
+      { turn_number: 3, player_life: 17, opponent_life: 19 },
     ]);
     // The game page's own rows, every one of them.
     expect(recap.timeline.map((row) => row.id)).toEqual(recapDetail().timeline.map((row) => row.id));

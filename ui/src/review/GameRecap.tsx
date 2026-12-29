@@ -2,7 +2,14 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import type { GameDetail, GameShare } from '../api';
 import { appendToNote } from '../ai/coachNote';
-import { LifeRace } from '../ai/LifeRace';
+import { LifeChart } from '../components/LifeChart';
+import { GameSummary } from '../components/GameSummary';
+import { GameDrawBadge, GameInsights, GameMetrics } from '../components/GameInsights';
+import { GameCombat } from '../components/GameCombat';
+import { gameDraws } from '../gameDraws';
+import { useGameMana } from '../useGameMana';
+import { MetricCard } from '../components/MetricCard';
+import { Section } from '../components/Section';
 import { readCoachStart, type CoachStart } from '../ai/coachStart';
 import { SecondOpinionSection, type CoachNote } from '../ai/SecondOpinionSection';
 import { CardPicture } from '../ai/ReviewParts';
@@ -18,15 +25,14 @@ import { useGameBookmarks } from '../useGameBookmarks';
 import { replayState } from '../replayAvailability';
 import { gameRouteHash, replayRouteHash } from '../routes';
 import { siblingLoss } from './siblingLoss';
-import { MatchContext } from './MatchContext';
 import { NOTE_MAX } from '../ai/coachNote';
 import { CommanderMatchup } from './CommanderMatchup';
 import type { GameLoads } from './gameLoads';
 import { arrowStepsRecap, gameRecap, type GameRecap as Recap, type TheirCard, type TheirCards } from './recapModel';
-import { LossFacts, SharePill, type LossCardActions, type LossCardLinks } from './LossCard';
+import { LandBarMeter, LossFacts, ReviewFlags, SharePill, type LossCardActions, type LossCardLinks } from './LossCard';
 import { ReasonChips } from './ReasonChips';
 import type { ReasonOption, ReviewLoss } from './reviewApi';
-import { toggledReasons, offeredChips, shortFormat, whenText } from './reviewModel';
+import { endingText, landBar, toggledReasons, offeredChips, shortFormat, whenText } from './reviewModel';
 
 type RecapLoad =
   | { status: 'loading'; gameId: string }
@@ -141,6 +147,9 @@ function TheirCardsSection({ cards, images }: { cards: TheirCards; images: Recor
 
 function RecapBody({
   loss,
+  wins,
+  origin,
+  select,
   recap,
   detail,
   coach,
@@ -151,6 +160,9 @@ function RecapBody({
   onAnswerSaved,
 }: {
   loss: ReviewLoss;
+  wins: boolean;
+  origin: string;
+  select: (id: string) => void;
   recap: Recap;
   detail: GameDetail;
   coach: CoachStart | null;
@@ -216,6 +228,14 @@ function RecapBody({
     },
   };
   const mulliganHands = detail.mulligan_hands ?? [];
+  const draws = gameDraws(detail);
+  const hasCombat = detail.participant_stats.length > 0;
+  const mana = useGameMana(hasCombat ? detail : null, true);
+  const lands = landBar({
+    lands_seen: draws.landsSeen,
+    total_cards_seen: draws.totalCardsSeen,
+    expected_lands_seen: draws.expectedLandsSeen,
+  });
   // Shown with a saved answer, or when one can be asked for; never just to say no provider is set up.
   const coachShown =
     coach !== null &&
@@ -224,6 +244,39 @@ function RecapBody({
       (detail.game.best_of === 3 && coach.status.features.match));
   return (
     <>
+      <div className="review-gd-head">
+        <GameSummary
+          detail={detail}
+          backHref={returnHash}
+          review={{
+            origin,
+            select,
+            deck: loss.deck,
+            opponentDeck: opponentName(loss) ?? 'Deck not named',
+            colors: loss.colors,
+            ending: endingText(loss, wins),
+          }}
+          status={<><GameDrawBadge draws={draws} /><ReviewFlags loss={loss} /></>}
+        />
+        <CommanderMatchup
+          colors={loss.colors}
+          opponentDeck={opponentCommander(loss) ? loss.opponent_deck : null}
+          returnHash={returnHash}
+          row={loss}
+        />
+        <GameMetrics detail={detail}>
+          <MetricCard
+            label="Lands Seen"
+            value={lands ? (
+              <span className="review-gd-lands-seen">
+                {lands.seen} of {lands.total}
+                <LandBarMeter lands={lands} />
+                <small>{lands.expected.toFixed(1)} expected</small>
+              </span>
+            ) : '—'}
+          />
+        </GameMetrics>
+      </div>
       {coach && coachShown ? (
         <div className="review-gd-coach">
           <SecondOpinionSection
@@ -260,14 +313,27 @@ function RecapBody({
 
       <TheirCardsSection cards={recap.theirCards} images={recap.images} />
 
-      {recap.life.length > 1 ? (
-        <section className="review-gd-section" aria-labelledby="review-gd-life">
-          <h4 id="review-gd-life">Life by turn</h4>
-          <LifeRace height={118} points={recap.life} titled={false} />
-        </section>
-      ) : null}
+      <GameInsights detail={detail} draws={draws} />
+      {hasCombat && <GameCombat detail={detail} mana={mana} defaultCollapsed />}
+      {recap.life.length > 1 && (
+        <Section id="game-life" title="Life Totals">
+          <LifeChart
+            points={recap.life}
+            replayForTurn={(turn) => replayHref && (
+              <ReplayLink
+                gameId={loss.game_id}
+                turn={turn}
+                variant="button"
+                availability={loss.replay}
+                returnHash={returnHash}
+                newTab
+              />
+            )}
+          />
+        </Section>
+      )}
 
-      {marks.ready && marks.bookmarks.length ? (
+      {marks.ready && (marks.bookmarks.length > 0 || marks.removed || marks.error) ? (
         <section className="review-gd-section" aria-labelledby="review-gd-bookmarks">
           <h4 id="review-gd-bookmarks">Your bookmarks</h4>
           {/* The player's own notes, shown as the page shows their note. Open in replay opens a new tab. */}
@@ -277,7 +343,18 @@ function RecapBody({
             newTab
             replayAvailable={replayState(loss.replay) !== 'unavailable'}
             returnHash={returnHash}
+            onReview={(bookmark) => void marks.review(bookmark)}
+            onRemove={(bookmark) => void marks.remove(bookmark).catch(() => undefined)}
           />
+          {marks.removed ? (
+            <p role="status">
+              Bookmark removed.{' '}
+              <button className="bookmark-undo" type="button" onClick={() => void marks.undo()}>
+                Undo
+              </button>
+            </p>
+          ) : null}
+          {marks.error ? <p role="alert">{marks.error}</p> : null}
         </section>
       ) : null}
 
@@ -413,12 +490,13 @@ export function GameRecap({
   // A new game starts at the top of the body.
   useEffect(() => {
     bodyRef.current?.scrollTo?.({ top: 0 });
+    bodyRef.current?.closest('dialog')?.scrollTo?.({ top: 0 });
   }, [gameId]);
 
   // Left and right arrows step, unless typing or another dialog (Share) is on top.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      if (event.defaultPrevented || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const dialog = bodyRef.current?.closest('dialog');
       const open = [...document.querySelectorAll('dialog[open]')];
@@ -479,16 +557,19 @@ export function GameRecap({
   return (
     <DeckModal
       busy={false}
-      className="review-gd-modal"
+      className={`review-gd-modal ${wins ? 'review-gd-win' : 'review-gd-loss'}`}
       headerActions={stepper}
       returnFocus={returnFocus}
-      title={`${wins ? 'Win over' : 'Loss to'} ${opponentName(loss) ?? 'a deck not named'}`}
+      title={
+        <>
+          <span className="review-gd-result">{wins ? 'Win' : 'Loss'}</span>{' '}
+          {wins ? 'over' : 'to'} {opponentName(loss) ?? 'a deck not named'}
+        </>
+      }
       onClose={onClose}
     >
       <div ref={bodyRef} className="review-gd-body">
-        {/* The game's line under the title, the full width of the dialog (the header holds the stepper). */}
-        {detail && <MatchContext detail={detail} origin={origin} select={(id) => setSelection({ origin, id })} />}
-        {(!other || sibling) && (
+        {!detail && !other && (
           <div className="review-gd-head">
             <p className="review-gd-sub">
               {commanderGame ? null : <ColorPips colors={loss.colors} size={15} />}
@@ -527,6 +608,9 @@ export function GameRecap({
         ) : (
           <RecapBody
             key={gameId}
+            wins={wins}
+            origin={origin}
+            select={(id) => setSelection({ origin, id })}
             coach={load.coach}
             detail={load.detail}
             loss={loss}

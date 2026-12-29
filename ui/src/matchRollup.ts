@@ -106,6 +106,8 @@ export function groupRecentGames(rows: RecentGameWithDrawQuality[]): RecentGameW
     const cards = sumOrNull(games.map((game) => game.cards_seen));
     const lands = sumOrNull(games.map((game) => game.lands_seen));
     return {
+      // The recent window or a filter can exclude Game 1. Never substitute a later game.
+      went_first: games.find((game) => game.game_number === 1)?.went_first ?? null,
       opp_colors: unionColors(games.map((game) => game.opp_colors)),
       mulligans: sumOrNull(games.map((game) => game.mulligans)),
       total_turns: sumOrNull(games.map((game) => game.total_turns)),

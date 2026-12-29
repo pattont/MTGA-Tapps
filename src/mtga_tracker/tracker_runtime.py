@@ -76,6 +76,22 @@ class TrackerRuntimeMixin:
         self._print_line("   4. Restart MTG Arena")
         self._print_line("=" * 75 + "\n")
 
+    def _recover_interrupted_games(self) -> None:
+        """The banner has registered a new session. Only inspect older ones."""
+        try:
+            from .interrupted_games import recover
+
+            conn = self._analytics_connect()
+            if conn is not None:
+                count = recover(conn, self.session_id)
+                if count:
+                    self._print_line(
+                        f" Removed {count} interrupted game(s) after backing up the database."
+                    )
+        except Exception as exc:
+            # A failed backup or cleanup must never prevent tracking.
+            self._report_analytics_persistence_error("interrupted game recovery", "startup", exc)
+
     def start(self):
         """Start tracking cards."""
         self._print_line("\n" + "=" * 75)
@@ -108,6 +124,7 @@ class TrackerRuntimeMixin:
         # instead of dangling after "Now ready to track".
         self._recover_missing_turn_timings()
         self._reassign_misattributed_game_events()
+        self._recover_interrupted_games()
         self._backfill_card_colors()
         self._backfill_unresolved_card_labels()
         self._backfill_recent_match_metadata()

@@ -14,11 +14,12 @@ BY_ID = {
     104: ("Land", "", "WR"),
 }
 BY_NAME = {"Lightning Bolt": BY_ID[102], "Brave the Elements": BY_ID[103]}
+TITLE_NAMES = {1: "Lightning Bolt", 2: "Brave the Elements", 3: "Island"}
 
 
 @pytest.fixture(autouse=True)
 def index(monkeypatch):
-    monkeypatch.setattr(dc, "_INDEX", (BY_ID, BY_NAME))
+    monkeypatch.setattr(dc, "_INDEX", (BY_ID, BY_NAME, TITLE_NAMES))
     monkeypatch.setattr(dc, "_BUILT", float("inf"))
 
 
@@ -47,6 +48,11 @@ def test_sideboard_is_ignored_and_names_match_front_faces():
 
 def test_unknown_cards_give_no_colors():
     assert dc.deck_colors([card("Card #999", 4, arena_id=999)]) == ""
+
+
+def test_title_ids_use_the_same_scoring_and_require_complete_data():
+    assert dc.colors_from_title_ids([1, 1, 1, 2, 3, 3]) == "UR"
+    assert dc.colors_from_title_ids([1, 1, 1, 999]) == ""
 
 
 def test_saved_list_and_detail_include_colors(tmp_path):
@@ -90,7 +96,7 @@ def test_an_expired_index_is_served_while_it_rebuilds_in_the_background(monkeypa
     import threading
     import time
 
-    fresh = ({999: (None, "{G}", "G")}, {})
+    fresh = ({999: (None, "{G}", "G")}, {}, {})
     release = threading.Event()
 
     def slow_build():
@@ -102,8 +108,8 @@ def test_an_expired_index_is_served_while_it_rebuilds_in_the_background(monkeypa
     monkeypatch.setattr(dc, "_REFRESHING", False)
 
     # An Arena deck read never waits on the rebuild: it gets the current index.
-    assert dc._index() == (BY_ID, BY_NAME)
-    assert dc._index() == (BY_ID, BY_NAME)  # one rebuild at a time
+    assert dc._index() == (BY_ID, BY_NAME, TITLE_NAMES)
+    assert dc._index() == (BY_ID, BY_NAME, TITLE_NAMES)  # one rebuild at a time
     release.set()
     deadline = time.monotonic() + 5
     while dc._index() is not fresh and time.monotonic() < deadline:

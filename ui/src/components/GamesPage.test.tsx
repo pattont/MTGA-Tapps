@@ -333,3 +333,21 @@ it('makes a Games Report of the ticked games from the selection bar, a ticked ma
   expect(within(toolbar).getByRole('button', { name: 'Games Report' })).toHaveFocus();
   expect(within(toolbar).getByText('3 games selected')).toBeInTheDocument();
 });
+
+it('shows the Overview queue and clears it without changing the selected dates or deck', async () => {
+  const user = userEvent.setup();
+  const queue = 'Standard Best-of-1 (Unranked)';
+  const games = [
+    game('casual', { format_label: queue }),
+    game('ranked', { format_label: 'Standard Best-of-1 (Ranked)' }),
+  ];
+  vi.mocked(fetchAllGames).mockResolvedValue({ games, total: games.length });
+  const change = vi.fn();
+  const filters = { queue, deck: 'Golgari Midrange', since: '2026-11-01', until: '2026-11-02' };
+  render(<GamesPage filters={filters} onFiltersChange={change} />);
+  expect(await screen.findByText(/1 game in view/)).toBeVisible();
+  const table = screen.getByRole('table', { name: 'All games' });
+  expect(within(table).getAllByRole('row')).toHaveLength(2);
+  await user.click(screen.getByRole('button', { name: 'Clear format filter, Standard BO1 · Casual' }));
+  expect(change).toHaveBeenCalledWith({ ...filters, queue: undefined, format: undefined });
+});

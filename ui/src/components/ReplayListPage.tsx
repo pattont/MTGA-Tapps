@@ -20,7 +20,6 @@ import {
   type ResultFilter,
 } from '../replayList';
 import { ReplayLink } from './ReplayLink';
-import { Section } from './Section';
 import { TablePagination } from './TablePagination';
 
 export const REPLAY_LIST_PAGE_SIZE = 25;
@@ -191,7 +190,7 @@ export function ReplayListPage() {
         Replays need a wider screen. Open the dashboard on a tablet or computer to watch a game.
       </p>
       <div className="replay-list-page replay-wide-only">
-        <Section id="replay-games" collapsible={false}>
+        <section id="replay-games" className="dashboard-section">
           <p className="replay-list-intro">
             Pick a game to watch it play out turn by turn. Recorded games replay exactly; older games
             are reconstructed from the event log.
@@ -224,34 +223,36 @@ export function ReplayListPage() {
                     </button>
                   ))}
                 </div>
-                <div className="replay-color-filter">
-                  <span aria-hidden="true">You</span>
-                  <ColorSelect
-                    label="Your colors"
-                    options={mineOptions}
-                    value={filters.mine}
-                    onChange={(mine) => changeFilters({ mine })}
-                  />
+                <div className="replay-color-controls">
+                  <div className="replay-color-filter">
+                    <span aria-hidden="true">You</span>
+                    <ColorSelect
+                      label="Your colors"
+                      options={mineOptions}
+                      value={filters.mine}
+                      onChange={(mine) => changeFilters({ mine })}
+                    />
+                  </div>
+                  <div className="replay-color-filter">
+                    <span aria-hidden="true">Opp</span>
+                    <ColorSelect
+                      label="Their colors"
+                      options={theirOptions}
+                      value={filters.theirs}
+                      onChange={(theirs) => changeFilters({ theirs })}
+                    />
+                  </div>
+                  {hasReplayFilters(filters) ? (
+                    <button
+                      className="filter-clear"
+                      type="button"
+                      aria-label="Clear filters"
+                      onClick={() => changeFilters(NO_REPLAY_FILTERS)}
+                    >
+                      Clear
+                    </button>
+                  ) : null}
                 </div>
-                <div className="replay-color-filter">
-                  <span aria-hidden="true">Opp</span>
-                  <ColorSelect
-                    label="Their colors"
-                    options={theirOptions}
-                    value={filters.theirs}
-                    onChange={(theirs) => changeFilters({ theirs })}
-                  />
-                </div>
-                {hasReplayFilters(filters) ? (
-                  <button
-                    className="filter-clear"
-                    type="button"
-                    aria-label="Clear filters"
-                    onClick={() => changeFilters(NO_REPLAY_FILTERS)}
-                  >
-                    Clear
-                  </button>
-                ) : null}
               </div>
               <div className="list-toolbar">
                 <FormatQuickFilters value={filters.quick} onChange={(id) => changeFilters({ quick: id })} />
@@ -371,7 +372,7 @@ export function ReplayListPage() {
               )}
             </>
           )}
-        </Section>
+        </section>
       </div>
     </>
   );

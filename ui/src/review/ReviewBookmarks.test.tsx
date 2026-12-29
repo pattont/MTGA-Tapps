@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReplayBookmark } from '../bookmarks';
 import { parseReplayRoute } from '../routes';
 import { loss, recapDetail, reviewData } from './reviewFixture';
-import { lossState } from './reviewModel';
+import { lossState, quickToFold, tabList } from './reviewModel';
 import { ReviewPage } from './ReviewPage';
 
 function json(body: unknown, status = 200) {
@@ -90,8 +90,8 @@ describe('Review page: bookmarks', () => {
     expect(open).toHaveAttribute('rel', 'noreferrer');
     expect(open).toHaveClass('replay-wide-only');
     expect(parseReplayRoute(open.getAttribute('href')!)).toMatchObject({ gameId: 'a1', row: 77, step: 1, turn: 6 });
-    // Read-only here: no Remove.
-    expect(within(section).queryByRole('button', { name: /Remove/ })).toBeNull();
+    // Review can also remove a bookmark.
+    expect(within(section).getAllByRole('button', { name: /Remove/ })).toHaveLength(2);
     expect(reads).toEqual(['/api/replay-bookmarks?game_id=a1']);
   });
 
@@ -119,7 +119,13 @@ describe('Review page: bookmarks', () => {
   it('a bookmark reviews a game as a note does', () => {
     const base = { reasons: [], nothing_to_learn: false, note: '', tags: [], quick: false };
     expect(lossState({ ...base, bookmarks: 1 })).toBe('note');
+    expect(lossState({ ...base, bookmarks: 1, pending_bookmarks: 1 })).toBe('to_review');
     expect(lossState({ ...base, bookmarks: 0 })).toBe('to_review');
     expect(lossState({ ...base, quick: true, bookmarks: 2 })).toBe('note');
+    expect(lossState({ ...base, quick: true, bookmarks: 1, pending_bookmarks: 1 })).toBe('to_review');
+    const pending = loss('a1', { quick: true, bookmarks: 1, pending_bookmarks: 1 });
+    expect(tabList([pending], 'to_review')).toEqual([pending]);
+    expect(tabList([pending], 'worth')).toEqual([pending]);
+    expect(quickToFold([pending])).toEqual([]);
   });
 });

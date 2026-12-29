@@ -76,6 +76,87 @@ describe('ReplayPage', () => {
     expect(document.title).toBe('Tapps Tracker – Replay');
   });
 
+  it('pauses for whole-game notes, keeps drafts off the timeline and saves only the reviewed changes', async () => {
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      showModal: { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', ''); } },
+      close: { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); } },
+    });
+    const writes: unknown[] = [];
+    let reads = 0;
+    let note = 'First thought';
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        writes.push([url, body]);
+        if (url === '/api/game/annotation') note = body.note;
+        return Response.json({ ...body, reasons: ['Flood', 'Misplay'], nothing_to_learn: false });
+      }
+      if (url.startsWith('/api/replay?id=')) return Response.json(stream);
+      if (url === '/api/game?id=game-1') {
+        reads++;
+        return Response.json({
+          game: { outcome: 'loss', best_of: 1 },
+          annotation: { note }, reasons: ['Flood'],
+          reason_options: [{ label: 'Flood' }, { label: 'Misplay' }, { label: 'Sideboarding', bo3_only: true }],
+        });
+      }
+      return new Response('', { status: 404 });
+    });
+    await renderPage();
+    const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'n' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(reads).toBe(0);
+    click('Play');
+    fireEvent.keyDown(window, { key: 'N' });
+    const dialog = screen.getByRole('dialog', { name: 'Game notes' });
+    const field = await within(dialog).findByRole('textbox');
+    expect(field).toHaveValue('First thought');
+    expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Flood' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('Sideboarding')).toBeNull();
+    const position = counter();
+    click('Add loss reason');
+    const picker = within(dialog).getByRole('combobox', { name: /Add loss reason/ });
+    // The dialog normally gives text inputs vertical margins. In this row
+    // that would stretch Cancel beyond the field in both directions.
+    const moduleName = 'node:fs';
+    const fs = await import(/* @vite-ignore */ moduleName) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const sheet = render(<style>{fs.readFileSync('src/styles.css', 'utf8')}</style>);
+    const style = getComputedStyle(picker);
+    expect([style.marginTop, style.marginBottom]).toEqual(['0px', '0px']);
+    expect(style.paddingLeft).toBe('10px');
+    sheet.unmount();
+    fireEvent.change(picker, { target: { value: 'Slow start' } });
+    fireEvent.keyDown(picker, { key: 'Enter' });
+    expect(await within(dialog).findByRole('button', { name: 'Slow start' })).toHaveAttribute('aria-pressed', 'true');
+    click('Misplay');
+    fireEvent.change(field, { target: { value: 'Draft' } });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    expect(writes).toEqual([]);
+    expect(counter()).toBe(position);
+    click('Clip');
+    click('Notes');
+    expect(await screen.findByLabelText('Your note')).toHaveValue('First thought');
+    expect(screen.getByRole('button', { name: 'Misplay' })).toHaveAttribute('aria-pressed', 'false');
+    click('Misplay');
+    fireEvent.change(screen.getByLabelText('Your note'), { target: { value: 'Held removal too long.' } });
+    click('Save');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes).toEqual([
+      ['/api/game/reasons', { game_id: 'game-1', reason: 'Misplay', on: true }],
+      ['/api/game/annotation', { game_id: 'game-1', note: 'Held removal too long.' }],
+    ]);
+    expect(screen.getByRole('slider', { name: 'Clip start' })).toBeInTheDocument();
+    expect(counter()).toBe(position);
+    click('Notes');
+    expect(await screen.findByLabelText('Your note')).toHaveValue('Held removal too long.');
+    expect(reads).toBe(3);
+    click('Cancel');
+    expect(writes).toHaveLength(2);
+  });
+
   it('jumps to the next attack from Actions or C, pauses and stops at the last combat', async () => {
     await renderPage();
     const button = screen.getByRole('button', { name: 'Next combat' });
@@ -163,6 +244,74 @@ describe('ReplayPage', () => {
     expect(screen.getByText('Opponent passes')).toBeInTheDocument();
   });
 
+  it('pauses on open, resumes unchanged playback and keeps a draft through cancel and retry', async () => {
+    vi.stubGlobal('VideoEncoder', class {});
+    vi.stubGlobal('VideoFrame', class {});
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null);
+    await renderPage();
+    const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+    click('Play');
+    click('Export video');
+    expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+    click('Cancel');
+    click('Pause');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'i' });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'o' });
+    click(/^Export clip/);
+    expect(screen.getByLabelText('Range')).toHaveValue('clip');
+    expect(screen.getByLabelText('Start')).toHaveValue(String(START + 1));
+    expect(screen.getByLabelText('End')).toHaveValue(String(START + 2));
+    fireEvent.change(screen.getByLabelText('End'), { target: { value: String(START + 3) } });
+    click('Cancel');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('slider', { name: 'Clip end' })).toBeNull();
+    click('Export video');
+    expect(screen.getByLabelText('End')).toHaveValue(String(START + 3));
+    click('Export');
+    click('Try again');
+    expect(screen.getByLabelText('Start')).toHaveValue(String(START + 1));
+    expect(screen.getByLabelText('End')).toHaveValue(String(START + 3));
+    click('Cancel');
+    click('Clip');
+    click('Clear');
+    click('Export video');
+    expect(screen.getByLabelText('Range')).toHaveValue('game');
+  });
+
+  it('selects in either direction, trims by event and leaves a click as a seek', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clip' }));
+    expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+    const track = screen.getByRole('slider', { name: 'Replay position' });
+    vi.spyOn(track, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 10, (nav - 1) * 10, 20));
+    const drag = (from: number, to: number) => {
+      fireEvent.pointerDown(track, { button: 0, clientX: from * 10, pointerId: 1 });
+      fireEvent.pointerUp(track, { clientX: to * 10, pointerId: 1 });
+    };
+    const start = screen.getByRole('slider', { name: 'Clip start' });
+    const end = screen.getByRole('slider', { name: 'Clip end' });
+    const bounds = () => [start, end].map(el => Number(el.getAttribute('aria-valuenow')));
+    expect(bounds()).toEqual([1, stream.events.findIndex(e => e.kind === 'turn' && e.turn === 2) - START]);
+    drag(9, 3);
+    expect(bounds()).toEqual([4, 10]);
+    drag(4, 8);
+    expect(bounds()).toEqual([5, 9]);
+    drag(0, 0);
+    expect(bounds()).toEqual([5, 9]);
+    expect(counter()).toBe(at(0));
+    fireEvent.keyDown(start, { key: 'ArrowRight' });
+    expect(counter()).toBe(at(5));
+    expect(bounds()).toEqual([6, 9]);
+    fireEvent.keyDown(end, { key: 'Home' });
+    expect(bounds()).toEqual([6, 6]);
+    expect(screen.getByRole('button', { name: /Export clip 0:03/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(counter()).toBe(at(5));
+  });
+
   it('lets the player set clip bounds from the timeline, then locks playback until Cancel', async () => {
     vi.stubGlobal('VideoEncoder', class {});
     vi.stubGlobal('VideoFrame', class {});
@@ -179,7 +328,8 @@ describe('ReplayPage', () => {
     }
     fireEvent.keyDown(window, { key: 'End' });
     fireEvent.keyDown(window, { key: ' ' });
-    expect(counter()).toBe(at(0));
+    // Only the canvas follows the export clock. The locked viewer stays put.
+    expect(counter()).toBe(at(1));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(counter()).toBe(at(1));
     expect(document.querySelector('.replay-controls')).not.toHaveAttribute('inert');
@@ -609,6 +759,19 @@ describe('ReplayPage', () => {
     expect(within(dialog).getByRole('checkbox', { name: /Hide opponent's name/ })).toBeChecked();
     expect(within(dialog).getByRole('combobox', { name: 'Range' })).toHaveValue('game');
     expect(window.location.hash).toBe('#/replay/game-1?return=%23%2Fgame%2Fgame-1');
+  });
+
+  it('opens the clip picker from Share without starting an export', async () => {
+    vi.stubGlobal('VideoEncoder', class {});
+    vi.stubGlobal('VideoFrame', class {});
+    window.location.hash = '#/replay/game-1?export=1&clip=1&anon=1';
+    render(<ReplayPage gameId="game-1" at={null} returnHash={null} exportSpeed={1} exportClip exportHide />);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Export video' }));
+    expect(dialog.getByRole('combobox', { name: 'Range' })).toHaveValue('clip');
+    expect(dialog.getByRole('combobox', { name: 'Start' })).toBeEnabled();
+    expect(dialog.getByRole('combobox', { name: 'End' })).toBeEnabled();
+    expect(dialog.getByRole('checkbox', { name: /Hide opponent's name/ })).toBeChecked();
+    expect(window.location.hash).toBe('#/replay/game-1');
   });
 
   it('opens without the export dialog when no speed is asked for', async () => {

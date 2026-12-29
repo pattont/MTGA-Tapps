@@ -3,13 +3,9 @@ import { VersionComparison } from './VersionComparison';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ChartNoAxesCombined,
-  Check,
-  Clock,
-  Copy,
   Crosshair,
   Flame,
   Gauge,
-  Hourglass,
   Play,
   RefreshCw,
   Repeat,
@@ -26,17 +22,14 @@ import {
   type DeckCompositionRow,
   type DeckDetail,
   type DeckGameRow,
-  type DeckInteractionSide,
   type DeckPlayedManaSeat,
   type DeckShare,
   type MulliganRow,
-  type OpponentColorRow,
   type SideboardSwapRow,
   type SnapshotFilters,
 } from '../api';
 import { formatPercent } from '../dashboardData';
 import {
-  boFormatLabel,
   formatCardName,
   formatDateTime,
   formatDuration,
@@ -57,22 +50,19 @@ import { cardManaCostOf, manaCurve } from '../manaCurve';
 import { Badge } from './Badge';
 import { DrawStatusBadge } from './DrawStatusBadge';
 import { drawStatusSortValue } from '../drawStatus';
-import {
-  bucketCombatGroups,
-  CombatGroupColumns,
-  withDrawnSuffix,
-} from './CombatGroupColumns';
 import { ColorPips } from './ColorPips';
 import { CardLink } from './CardLink';
 import { useCommanderArt } from '../commanderArt';
 import { CommanderBanner } from './CommanderPanel';
 import { makeCommanderColumns } from '../commanderColumns';
 import { ArtLayer } from './ArtLayer';
-import { DeckVisual } from './DeckVisual';
+import { DeckCombat, DeckDrawQuality, DeckTiming } from './DeckInsights';
+import { FormatsTable } from './FormatsTable';
+import './deckDetail.css';
 import { FilterBar } from './FilterBar';
 import { Section } from './Section';
 import { BuyPaperButton, BuyPaperDialog } from './BuyPaperDialog';
-import { copyPlainText } from '../copyText';
+import { CopyDeckButton } from './CopyDeckButton';
 import { LazyDeckShareDialog } from './LazyDeckShareDialog';
 import { deckShareExtrasOf } from './deckShareLauncher';
 import { parseDeckFinderImport } from '../deckFinderImport';
@@ -81,13 +71,6 @@ import { OpponentsSection } from './OpponentsSection';
 import { MetricCard } from './MetricCard';
 import { damageBasisOf, damageTitle } from '../damageCount';
 import { SortableTable, type Column } from './SortableTable';
-import {
-  DAMAGE_KEYS,
-  interactionGroups as interactionGroupsFor,
-  interactionText,
-  NO_VALUE,
-  type InteractionRow,
-} from '../combatResources';
 import { TrendChart } from './TrendChart';
 import { TypeChip } from './TypeChip';
 import { WinRateBar } from './WinRateBar';
@@ -563,12 +546,7 @@ const cutCardColumns: Column<CutCardRow>[] = [
   },
 ];
 
-/** "Lands Seen (39.7%)": the land share rides in the label, the per-game average in the value. */
-function landsLabel(label: string, pct: number | null | undefined): string {
-  return pct == null ? label : `${label} (${pct}%)`;
-}
-
-/** The Profile card's line: which games the damage pace comes from. */
+/** The Playstyle card's line: which games the damage pace comes from. */
 function profileDetail(row: CombatDeckRow): string | undefined {
   if (!row.aggression_profile || damageBasisOf(row) !== 'new') return undefined;
   const games = row.damage_games ?? row.games;
@@ -588,7 +566,6 @@ export function DeckDetailPage({
   onFiltersChange?: (filters: SnapshotFilters) => void;
 }) {
   const [loadState, setLoadState] = useState<LoadState>({ status: 'loading' });
-  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const [buyingOpener, setBuyingOpener] = useState<HTMLElement | null>(null);
   // Share: its list is asked for as the dialog opens, and the dialog loads only then (as the game page's).
   const [shareExtras, setShareExtras] = useState<Promise<DeckShare | null> | null>(null);
@@ -610,6 +587,8 @@ export function DeckDetailPage({
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [deckName]);
+
+  const [nameRevision, setNameRevision] = useState(0);
 
   // The page is remounted per deck (keyed by deck name in App), so the
   // initial 'loading' state covers deck switches without an effect reset.
@@ -650,9 +629,9 @@ export function DeckDetailPage({
       activeController?.abort();
       window.clearInterval(refreshId);
     };
-  }, [deckName, filters]);
+  }, [deckName, filters, nameRevision]);
 
-  // Back from an opponent deck's page lands on Matchups, once the deck has loaded.
+  // Back from the game list or a matchup restores the section that opened it.
   const loaded = loadState.status === 'loaded';
   useEffect(() => {
     if (!loaded) {
@@ -744,15 +723,6 @@ export function DeckDetailPage({
     );
   const playerManaStats = manaStatsFor(detail.played_mana?.player);
   const opponentManaStats = manaStatsFor(detail.played_mana?.opponent);
-  const manaCell = (value: number | null) => (value == null ? '—' : String(value));
-  const playedManaRows: [string, string, string][] = [
-    [
-      'Mana value / card played',
-      manaCell(playerManaStats.avg_per_card),
-      manaCell(opponentManaStats.avg_per_card),
-    ],
-    ['Mana spent / turn', manaCell(playerManaStats.per_turn), manaCell(opponentManaStats.per_turn)],
-  ];
 
   // The Mana Curve: the newest registered list (commander in, sideboard out), with the
   // page's costs (the payload's card_mana until the lookup that fills its gaps answers).
@@ -775,55 +745,28 @@ export function DeckDetailPage({
   // The Arena export already adds a Brawl commander back as its own section.
   const buySections = deckExport.available ? parseDeckFinderImport(deckExport.text)?.sections : undefined;
 
-  async function copyArenaDeck() {
-    if (!deckExport?.available || !deckExport.text) {
-      return;
-    }
-    try {
-      await copyPlainText(deckExport.text);
-      setCopyStatus('copied');
-      window.setTimeout(() => setCopyStatus('idle'), 1800);
-    } catch {
-      setCopyStatus('error');
-    }
-  }
-
-  // Lives on the filter row (trailing slot), in line with Format/Period.
-  const copyDeckButton = (
-    <button
-      className="deck-export-button deck-arena-copy-button"
-      disabled={!deckExport?.available}
-      onClick={() => void copyArenaDeck()}
-      title={
-        deckExport?.available
-          ? 'Copy this deck in MTG Arena import format'
-          : 'No exact submitted deck list has been captured yet'
-      }
-      type="button"
-    >
-      {copyStatus === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-      {copyStatus === 'copied' ? 'Copied' : copyStatus === 'error' ? 'Copy Failed' : 'Copy Arena Deck'}
-    </button>
-  );
-
-  // Page actions at the top right: Share (gold; the deck report is in its PDF tab), the Arena copy
-  // (Deck Manager's orange), then Buy on Paper (green).
   const deckActions = (
-    <>
+    <div className="deck-banner-actions" role="group" aria-label="Deck actions">
       <button
         className="deck-export-button game-share-button"
         type="button"
         aria-haspopup="dialog"
         aria-busy={shareExtras !== null && !shareReady}
-        title="A post for X with a picture of the deck, and the deck's PDF report"
+        title="Share this deck or download its PDF report"
         onClick={(event) => openShareDialog(event.currentTarget, detail)}
       >
         {shareExtras !== null && !shareReady ? <span className="game-share-spinner" aria-hidden="true" /> : <Share2 aria-hidden="true" />}
         Share
       </button>
-      {copyDeckButton}
+      <CopyDeckButton
+        text={deckExport.available ? deckExport.text : null}
+        label="Copy Deck List"
+        title={deckExport.available
+          ? 'Copy this deck in MTG Arena import format'
+          : 'No exact submitted deck list has been captured yet'}
+      />
       <BuyPaperButton className="deck-export-button" disabled={!buySections?.length} onOpen={setBuyingOpener} />
-    </>
+    </div>
   );
 
   const metrics = [
@@ -835,67 +778,6 @@ export function DeckDetailPage({
     { label: 'Avg Turns', value: formatNumber(detail.profile.avg_turns), icon: <Repeat /> },
     { label: 'Avg Duration', value: formatDuration(detail.profile.avg_duration_seconds), icon: <Timer /> },
   ];
-
-  // Best / worst opponent color: highest and lowest win rate; ties go to the
-  // matchup with more games played (a bigger sample is the better trophy).
-  const ratedColorRows = (detail.opponent_colors ?? []).filter(
-    (row) => row.win_rate != null && row.games > 0,
-  );
-  const pickColorRow = (better: (a: OpponentColorRow, b: OpponentColorRow) => boolean) =>
-    ratedColorRows.reduce<OpponentColorRow | null>(
-      (winner, row) => (winner === null || better(row, winner) ? row : winner),
-      null,
-    );
-  const bestVsColor =
-    ratedColorRows.length >= 2
-      ? pickColorRow(
-          (a, b) =>
-            (a.win_rate ?? 0) > (b.win_rate ?? 0) ||
-            ((a.win_rate ?? 0) === (b.win_rate ?? 0) && a.games > b.games),
-        )
-      : null;
-  const worstVsColor =
-    ratedColorRows.length >= 2
-      ? pickColorRow(
-          (a, b) =>
-            (a.win_rate ?? 0) < (b.win_rate ?? 0) ||
-            ((a.win_rate ?? 0) === (b.win_rate ?? 0) && a.games > b.games),
-        )
-      : null;
-
-  const interaction = detail.interaction_profile ?? null;
-  const interactionBasis = damageBasisOf(interaction);
-  // The damage rows of the Life group say how many games they average when
-  // that is fewer than the deck's games in view.
-  const interactionDamageTitle = damageTitle(interaction, interaction?.games);
-  const withDamageTitle = (key: keyof DeckInteractionSide, cell: ReactNode): ReactNode =>
-    interactionDamageTitle && DAMAGE_KEYS.has(key) ? <span title={interactionDamageTitle}>{cell}</span> : cell;
-  /** Average cell: folds the drawn average into the played cell like the
-      game page ("1.2 (2.3 drawn)"), and a scry row's share ("1 (33%)");
-      opponent drawn averages are always null (hidden information) so their
-      cells stay plain. The words and numbers are `combatResources.ts`'. */
-  const interactionCell = (side: DeckInteractionSide | undefined, item: InteractionRow, withDrawn = true): ReactNode => {
-    const text = interactionText(side, item, withDrawn);
-    if (!text) {
-      return NO_VALUE;
-    }
-    if (text.drawn !== null) {
-      // Drawn renders as a small muted no-wrap suffix so cells stay one line.
-      return withDrawnSuffix(text.value, text.drawn);
-    }
-    if (text.share !== null) {
-      return (
-        <span className="stat-with-drawn">
-          {text.value} <span className="stat-drawn-suffix">({text.share})</span>
-        </span>
-      );
-    }
-    return text.value;
-  };
-  const interactionGroups = interactionGroupsFor(interactionBasis);
-  // Format rectangles: labels already carry the queue split (Ranked vs
-  // Unranked, Best-of-1 vs Best-of-3, Competitive vs Casual Brawl).
-  const formatCards = [...detail.formats].sort((a, b) => b.games - a.games);
 
   // Brawl decks: the commander IS the deck's face — it replaces the
   // signature card (the commander is card 100 and never appears in the
@@ -930,11 +812,19 @@ export function DeckDetailPage({
         <a className="back-link" href={backHref}>
           ← Back to dashboard
         </a>
-        <div className="deck-detail-title deck-detail-title-hero">
-          <DeckVisual deckName={detail.deck_name} size="large" visual={heroVisual} />
+        <div className="deck-detail-title deck-banner">
+          <ArtLayer
+            className="deck-banner-art"
+            previewCard={heroVisual.card_name}
+            primary={heroVisual.image_url}
+            fallback={'image_fallback_url' in heroVisual ? heroVisual.image_fallback_url : null}
+          />
           <div className="deck-detail-title-content">
             <div>
-              <h2>{detail.deck_name}</h2>
+              <div className="deck-banner-name">
+                <h2>{detail.deck_name}</h2>
+                <ColorPips colors={detail.deck_colors} size={22} />
+              </div>
               <p>
                 {commanders.length > 0 ? (
                   <>
@@ -949,16 +839,14 @@ export function DeckDetailPage({
                     ))}
                   </>
                 ) : detail.deck_visual.card_name && detail.deck_visual.source === 'local_metadata' ? (
-                  `Signature card: ${formatCardName(detail.deck_visual.card_name)}`
+                  <>
+                    Signature card:{' '}
+                    <CardLink previewOnly className="card-link" cardName={detail.deck_visual.card_name} tabIndex={0} />
+                  </>
                 ) : (
                   'No card data yet'
                 )}
               </p>
-              {detail.deck_colors ? (
-                <div className="deck-color-pips">
-                  <ColorPips colors={detail.deck_colors} size={22} />
-                </div>
-              ) : null}
               {detail.last_played ? (
                 <p className="deck-last-played">
                   Last played{' '}
@@ -968,13 +856,13 @@ export function DeckDetailPage({
               ) : null}
             </div>
           </div>
+          {deckActions}
         </div>
       </div>
       {onFiltersChange ? (
         <FilterBar
           filters={filters}
           hideDeck
-          trailing={deckActions}
           onChange={onFiltersChange}
           options={{
             decks: [],
@@ -987,18 +875,14 @@ export function DeckDetailPage({
             ),
           }}
         />
-      ) : (
-        <div className="filter-bar" role="group" aria-label="Deck actions">
-          <div className="filter-bar-trailing">{deckActions}</div>
-        </div>
-      )}
+      ) : null}
       {shareFailed ? (
         <p className="game-share-error" role="alert">
           Couldn&apos;t open Share. Reload the page and try again.
         </p>
       ) : null}
 
-      <section className="metric-grid metric-grid-deck" aria-label="Deck metrics">
+      <section className="deck-stat-line deck-totals" aria-label="Deck metrics">
         {metrics.map((metric) => (
           <MetricCard key={metric.label} icon={metric.icon} label={metric.label} value={metric.value} />
         ))}
@@ -1011,33 +895,29 @@ export function DeckDetailPage({
         </p>
       ) : null}
 
-      <Section
-        id="deck-combat"
-        title="Combat Profile"
-        description="Per-game combat and resource stats for this deck."
-      >
+      <Section id="deck-combat" title="Deck Overview">
         {detail.combat_profile || (detail.streaks?.games ?? 0) > 0 ? (
-          <section className="metric-grid metric-grid-deck" aria-label="Deck combat metrics">
+          <section className="deck-stat-line deck-profile" aria-label="Deck combat metrics">
             {detail.streaks ? (
               <>
                 <MetricCard
                   icon={<Flame />}
-                  label="Win Streak"
+                  label="Longest Win Streak"
                   value={formatNumber(detail.streaks.longest_win)}
                   detail={
                     detail.streaks.current?.kind === 'win'
-                      ? `current: ${detail.streaks.current.length} in a row`
-                      : 'longest'
+                      ? `Current streak of ${detail.streaks.current.length}`
+                      : undefined
                   }
                 />
                 <MetricCard
                   icon={<TrendingDown />}
-                  label="Losing Streak"
+                  label="Longest Losing Streak"
                   value={formatNumber(detail.streaks.longest_loss)}
                   detail={
                     detail.streaks.current?.kind === 'loss'
-                      ? `current: ${detail.streaks.current.length} in a row`
-                      : 'longest'
+                      ? `Current streak of ${detail.streaks.current.length}`
+                      : undefined
                   }
                 />
               </>
@@ -1048,7 +928,7 @@ export function DeckDetailPage({
                     this box keeps the deck-level identity and derived ratios. */}
                 <MetricCard
                   icon={<Gauge />}
-                  label="Profile"
+                  label="Playstyle"
                   value={
                     damageBasisOf(detail.combat_profile) !== 'new' ? '—' :
                     detail.combat_profile.aggression_profile &&
@@ -1075,162 +955,39 @@ export function DeckDetailPage({
         )}
       </Section>
 
-      <Section
-        id="deck-turn-timing"
-        title="Turn Timing"
-        description="Average pace across this deck's games."
-      >
-        {detail.turn_timing ? (
-          <section className="metric-grid metric-grid-deck" aria-label="Deck turn timing">
-            <MetricCard
-              icon={<Timer />}
-              label="Your Turn Time / Game"
-              value={formatDuration(detail.turn_timing.player?.avg_total_seconds ?? null)}
-            />
-            <MetricCard
-              icon={<Clock />}
-              label="Your Avg Turn"
-              value={formatTurnDuration(detail.turn_timing.player?.avg_turn_seconds ?? null)}
-            />
-            <MetricCard
-              icon={<Hourglass />}
-              label="Opponent Turn Time / Game"
-              value={formatDuration(detail.turn_timing.opponent?.avg_total_seconds ?? null)}
-            />
-            <MetricCard
-              icon={<Clock />}
-              label="Opponent Avg Turn"
-              value={formatTurnDuration(detail.turn_timing.opponent?.avg_turn_seconds ?? null)}
-            />
-          </section>
-        ) : (
-          <p className="empty-state">No turn timing recorded for this deck yet.</p>
-        )}
+      <Section id="deck-trend" title="Win Rate Trend" description="Rolling win rate across this deck's finished games.">
+        <div className="trend-wrap">
+          <TrendChart rows={detail.trend} />
+        </div>
       </Section>
 
-      <Section
-        id="deck-draw-quality"
-        title="Draw Quality"
-        description="Average cards and lands seen per game. The flood / screw / normal split lives in Land Statistics below."
-      >
-        {landProfile && landProfile.avg_cards_seen != null ? (
-          <section className="metric-grid metric-grid-deck" aria-label="Deck draw quality">
-            <MetricCard
-              label="Cards Drawn / Game"
-              value={formatNumber(landProfile.avg_cards_drawn)}
-            />
-            <MetricCard
-              label="Cards Seen / Game"
-              value={formatNumber(landProfile.avg_cards_seen)}
-            />
-            <MetricCard
-              label={landsLabel('Lands Drawn', landProfile.lands_drawn_pct)}
-              value={formatNumber(landProfile.avg_lands_drawn)}
-            />
-            <MetricCard
-              label={landsLabel('Lands Seen', landProfile.lands_seen_pct)}
-              value={formatNumber(landProfile.avg_lands_seen)}
-            />
-            <MetricCard
-              label={landsLabel(
-                'Expected Lands',
-                landProfile.expected_land_pct != null && landProfile.expected_land_pct > 0
-                  ? landProfile.expected_land_pct
-                  : null,
-              )}
-              value={formatNumber(landProfile.expected_lands_seen)}
-            />
-          </section>
-        ) : (
-          <p className="empty-state">No classified games for this deck yet.</p>
-        )}
-      </Section>
+      <ManaCurveSection curve={curve} />
 
-      <Section
-        id="deck-interaction"
-        title="Combat & Resources"
-        description="Per-seat, per-game averages for this deck."
-      >
-        {interaction ? (
-          <CombatGroupColumns
-            columns={bucketCombatGroups(
-              interactionGroups.map((group) => ({
-                title: group.title,
-                rows: [
-                  ...group.rows.map((item): [string, ReactNode, ReactNode] => [
-                    item.label,
-                    withDamageTitle(item.key, interactionCell(interaction.player, item)),
-                    // Opponent draws are hidden information — no drawn suffix.
-                    withDamageTitle(item.key, interactionCell(interaction.opponent, item, false)),
-                  ]),
-                  ...(group.title === 'Cards' ? playedManaRows : []),
-                ],
-              })),
-            )}
+      <DeckCombat profile={detail.interaction_profile} playerMana={playerManaStats} opponentMana={opponentManaStats} />
+
+      <div className="deck-consistency">
+        <Section id="deck-mulligans" title="Mulligans">
+          <SortableTable
+            fit
+            caption="Mulligan performance"
+            columns={mulliganColumns}
+            getRowKey={(row) => String(row.mulligans)}
+            rows={detail.mulligans}
           />
-        ) : (
-          <p className="empty-state">No interaction stats recorded for this deck yet.</p>
-        )}
-      </Section>
+          <BottomedCards detail={detail} returnHash={deckRouteHashWithFilters(deckName, filters)} />
+        </Section>
 
-      <Section
-        id="deck-formats"
-        title="Formats"
-        description="This deck's record in every queue it has been played in."
-      >
-        {formatCards.length > 0 ? (
-          <section className="metric-grid metric-grid-deck" aria-label="Deck format performance">
-            {formatCards.map((row) => (
-              <MetricCard
-                key={row.format_label}
-                icon={<Trophy />}
-                label={boFormatLabel(row.format_label)}
-                value={row.win_rate != null ? `${row.win_rate}%` : '—'}
-                detail={`${row.wins}-${row.losses} · ${row.games} game${
-                  row.games === 1 ? '' : 's'
-                }`}
-              />
-            ))}
-          </section>
-        ) : (
-          <p className="empty-state">No format data recorded for this deck yet.</p>
-        )}
-      </Section>
+        <DeckDrawQuality profile={landProfile} />
+        <DeckTiming timing={detail.turn_timing} />
+      </div>
 
       <OpponentsSection
+        onNameChanged={() => setNameRevision((n) => n + 1)}
         deck={deckName}
         matchups={detail.matchups ?? []}
         matchupDecks={detail.matchup_decks}
         opponentColors={detail.opponent_colors ?? []}
         filters={filters}
-        colorsSummary={
-          bestVsColor && worstVsColor ? (
-            <div className="vs-color-highlights">
-              <div className="vs-color-card vs-color-card-best">
-                <span className="vs-color-card-label">Best Against</span>
-                <span className="vs-color-card-value">
-                  <ColorPips colors={bestVsColor.colors} />
-                  <span className="vs-color-card-rate">{bestVsColor.win_rate}%</span>
-                </span>
-                <span className="vs-color-card-detail">
-                  {bestVsColor.color_label} · {bestVsColor.wins}-{bestVsColor.losses} in{' '}
-                  {bestVsColor.games} games
-                </span>
-              </div>
-              <div className="vs-color-card vs-color-card-worst">
-                <span className="vs-color-card-label">Worst Against</span>
-                <span className="vs-color-card-value">
-                  <ColorPips colors={worstVsColor.colors} />
-                  <span className="vs-color-card-rate">{worstVsColor.win_rate}%</span>
-                </span>
-                <span className="vs-color-card-detail">
-                  {worstVsColor.color_label} · {worstVsColor.wins}-{worstVsColor.losses} in{' '}
-                  {worstVsColor.games} games
-                </span>
-              </div>
-            </div>
-          ) : null
-        }
         commanders={
           (detail.faced_commanders ?? []).length > 0 ? (
             <>
@@ -1257,14 +1014,6 @@ export function DeckDetailPage({
         opponentOptions={lossOpponents(detail.matchups ?? [], detail.matchup_decks)}
         returnHash={deckRouteHashWithFilters(deckName, filters)}
       />
-
-      <Section id="deck-trend" title="Win Rate Trend" description="Rolling win rate across this deck's finished games.">
-        <div className="trend-wrap">
-          <TrendChart rows={detail.trend} />
-        </div>
-      </Section>
-
-      <ManaCurveSection curve={curve} />
 
       <Section
         id="deck-cards"
@@ -1343,73 +1092,6 @@ export function DeckDetailPage({
         ) : null}
       </Section>
 
-      <Section id="deck-mulligans" title="Mulligans">
-        <SortableTable
-          caption="Mulligan performance"
-          columns={mulliganColumns}
-          getRowKey={(row) => String(row.mulligans)}
-          rows={detail.mulligans}
-        />
-        <BottomedCards detail={detail} returnHash={deckRouteHashWithFilters(deckName, filters)} />
-      </Section>
-
-      <Section
-        id="deck-lands"
-        title={landProfile ? 'Land Statistics' : 'Land Availability'}
-        description={landProfile ? `Across ${landProfile.classified_games} classified games` : undefined}
-      >
-        {landProfile ? (
-          <>
-            <section className="metric-grid metric-grid-deck" aria-label="Land draw profile">
-              <MetricCard
-                label="Lands"
-                value={
-                  landProfile.lands !== null && landProfile.deck_size
-                    ? `${landProfile.lands} / ${landProfile.deck_size}`
-                    : '—'
-                }
-                detail={
-                  landProfile.lands !== null && landProfile.deck_size
-                    ? `${Math.round((100 * landProfile.lands) / landProfile.deck_size)}% of deck`
-                    : undefined
-                }
-              />
-              <MetricCard
-                label="Normal"
-                value={
-                  <span className="land-stat-normal">
-                    {Math.round((100 * landProfile.normal_games) / landProfile.classified_games)}%
-                  </span>
-                }
-                detail={`${landProfile.normal_games}/${landProfile.classified_games} games`}
-              />
-              <MetricCard
-                label="Flood"
-                value={
-                  <span className="land-stat-flood">
-                    {Math.round((100 * landProfile.flood_games) / landProfile.classified_games)}%
-                  </span>
-                }
-                detail={`${landProfile.flood_games}/${landProfile.classified_games} games`}
-              />
-              <MetricCard
-                label="Screw"
-                value={
-                  <span className="land-stat-screw">
-                    {Math.round((100 * landProfile.screw_games) / landProfile.classified_games)}%
-                  </span>
-                }
-                detail={`${landProfile.screw_games}/${landProfile.classified_games} games`}
-              />
-            </section>
-            <div className="section-heading">
-              <h3>Land Availability</h3>
-            </div>
-          </>
-        ) : null}
-        <LandAvailability deck={deckExport} rows={detail.mana_readiness ?? []} />
-      </Section>
-
       <VersionComparison rows={detail.versions ?? []}>
         {cutCards.length > 0 ? (
           <>
@@ -1481,6 +1163,10 @@ export function DeckDetailPage({
           </>
         ) : null}
       </VersionComparison>
+
+      <LandAvailability deck={deckExport} profile={landProfile} rows={detail.mana_readiness ?? []} />
+
+      <FormatsTable id="deck-formats" rows={detail.formats} filters={{ ...filters, deck: deckName }} />
 
       <Section id="deck-games" title="Recent Games" description="Game length and average turn pace for both players.">
         <SortableTable

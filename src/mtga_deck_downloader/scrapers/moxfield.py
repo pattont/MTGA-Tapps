@@ -4,9 +4,11 @@ import re
 from datetime import datetime
 from urllib.parse import urlparse
 
+from mtga_deck_downloader.fetching import FetchCache
 from mtga_deck_downloader.models import DeckEntry
 from mtga_deck_downloader.scrapers.common import (
     CloudflareSession,
+    SessionPool,
     ScrapeError,
     decode_response_text,
 )
@@ -27,18 +29,20 @@ class MoxfieldScraper:
                 "Moxfield scraping requires cloudscraper. Install the project's dependencies (pip install -e .)."
             ) from exc
 
-        self._session = CloudflareSession(
-            {
-                "User-Agent": (
-                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) "
-                    "AppleWebKit/537.36 (KHTML, like Gecko) "
-                    "Chrome/122.0.0.0 Safari/537.36"
-                ),
-                "Accept": "text/html,application/json;q=0.9,*/*;q=0.8",
-                "Accept-Language": "en-US,en;q=0.9",
-            }
+        self._session = SessionPool(
+            lambda: CloudflareSession(
+                {
+                    "User-Agent": (
+                        "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) "
+                        "AppleWebKit/537.36 (KHTML, like Gecko) "
+                        "Chrome/122.0.0.0 Safari/537.36"
+                    ),
+                    "Accept": "text/html,application/json;q=0.9,*/*;q=0.8",
+                    "Accept-Language": "en-US,en;q=0.9",
+                }
+            )
         )
-        self._deck_cache: dict[str, str | None] = {}
+        self._deck_cache = FetchCache()
 
     def fetch_user_decks(self, username: str, limit: int = DEFAULT_LIMIT) -> list[DeckEntry]:
         response = self._session.get(
@@ -114,8 +118,9 @@ class MoxfieldScraper:
         public_id = self._extract_public_id(public_url)
         if not public_id:
             return None
-        if public_id in self._deck_cache:
-            return self._deck_cache[public_id]
+        cached = self._deck_cache.get(public_id)
+        if cached is not None:
+            return cached
 
         response = self._session.get(
             self.DECK_DETAILS_URL.format(public_id=public_id),
@@ -124,7 +129,6 @@ class MoxfieldScraper:
         response.raise_for_status()
         payload = response.json()
         if not isinstance(payload, dict):
-            self._deck_cache[public_id] = None
             return None
 
         arena_export = self._fetch_arena_export(public_id, payload)

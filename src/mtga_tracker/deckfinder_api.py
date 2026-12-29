@@ -3,25 +3,26 @@
 The terminal Deck Finder's provider layer (mtga_deck_downloader.providers) is
 UI-agnostic; this module exposes it to the dashboard's React page. Scrapes run
 as background jobs (they take seconds and are rate-limited), results are
-TTL-cached per (provider, format, source), and everything from the
-deck-downloader package is imported lazily so the dashboard stays stdlib-only
-until the Deck Finder page is actually opened.
+cached by provider, format, source and limit. Import site clients lazily so
+the dashboard stays stdlib-only until a site is actually requested.
 
 Endpoints (all under /api/deckfinder/):
+- GET  inventory                 -> latest recorded inventory for the wildcard strip
 - GET  providers                 -> provider metadata for the picker
 - GET  sources?provider=&format= -> source list for one provider
 - POST fetch    {provider, format, source_url?, source_name?, limit?, refresh?}
                                  -> {done, decks, view} on cache hit or {job}
-- GET  job?id=                   -> {status, note?, error?, decks?, view?}
+- GET  job?id=&wait=1            -> {status, note?, error?, decks?, view?}
+- POST cancel   {job}           -> stop further requests for a superseded job
 - POST hydrate  {provider, deck} -> {deck} with deck_text resolved
 - POST variants {provider, format, deck, source_name?}
                                  -> {job} (archetype variants / event decklists)
 - POST surprise {format?}        -> {job} resolving to one random hydrated deck
-- POST card-info {deck_text}     -> {colors, card_info, crafting} from local databases
+- POST card-info {deck_text}     -> {colors, card_info} from the local card database
 
 A deck that carries its list also carries "colors" (WUBRG letters), worked out
 from the same local card DB; a deck listed without its cards carries the colors
-its site's results gave (Aetherhub and Moxfield creator lists), if any. Nothing
+its site's results gave (including event and archetype listings), if any. Nothing
 here asks a website for card data.
 
 Result payloads carry a per-site table spec ("columns" on the view plus a
@@ -36,23 +37,21 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 import random
+import sqlite3
 import threading
 import time
-import uuid
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-#: (provider_key, format, source_url, source_name) -> (monotonic_ts, decks, view)
-_CACHE: Dict[
-    Tuple[str, str, str, str], Tuple[float, List[Dict[str, Any]], Dict[str, Any]]
-] = {}
-_CACHE_TTL_SECONDS = 600.0
+from mtga_deck_downloader.fetching import FetchCache, check_cancelled
 
-_JOBS: Dict[str, Dict[str, Any]] = {}
-_JOBS_LOCK = threading.Lock()
-_JOB_MAX_AGE_SECONDS = 3600.0
+from . import deckfinder_jobs
 
+_LOG = logging.getLogger(__name__)
+_CACHE = FetchCache(capacity=64)
 _PROVIDERS: Optional[list] = None
 _PROVIDERS_LOCK = threading.Lock()
 
@@ -150,8 +149,8 @@ def _deck_colors(cards: Optional[List[Dict[str, Any]]]) -> Optional[str]:
         return None
 
 
-def _handle_card_info(payload: Dict[str, Any], db_path: Optional[Path]) -> Dict[str, Any]:
-    """The open deck's colors, mana costs, types and crafting estimate inputs.
+def _handle_card_info(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """The open deck's colors, mana costs and types.
 
     Local lookups only (the indexes Deck Manager's dialogs use, kept in
     memory), so opening a deck asks no website for anything.
@@ -162,14 +161,9 @@ def _handle_card_info(payload: Dict[str, Any], db_path: Optional[Path]) -> Dict[
     cards = _deck_cards(text)
     if not cards:
         return {"colors": None, "card_info": {}}
-    from . import crafting
     from .deck_manager_api import _card_info
 
-    return {
-        "colors": _deck_colors(cards),
-        "card_info": _card_info(cards),
-        "crafting": crafting.inputs(db_path, (card["name"] for card in cards)),
-    }
+    return {"colors": _deck_colors(cards), "card_info": _card_info(cards)}
 
 
 def _deck_from_payload(payload: Dict[str, Any]):
@@ -201,9 +195,7 @@ def _format_options(provider) -> List[str]:
     supported = provider.supported_formats
     if supported == {MatchFormat.ANY}:
         return ["any"]
-    options = [
-        fmt.value for fmt in (MatchFormat.BO1, MatchFormat.BO3) if fmt in supported
-    ]
+    options = [fmt.value for fmt in (MatchFormat.BO1, MatchFormat.BO3) if fmt in supported]
     options.append("any")
     return options
 
@@ -324,9 +316,7 @@ def _date_column_label(provider_key: str, decks) -> Optional[str]:
         return "Posted"
     if provider_key in ("magic_gg", "mtgo"):
         return "Date"
-    if provider_key == "tcgplayer" and any(
-        _note_value(deck.notes, "Created") for deck in decks
-    ):
+    if provider_key == "tcgplayer" and any(_note_value(deck.notes, "Created") for deck in decks):
         return "Created"
     return None
 
@@ -353,9 +343,7 @@ def _table_spec(
     )
     date_label = _date_column_label(provider_key, decks)
     suppress_event_names = (
-        provider_key == "tcgplayer"
-        and source_name == "Events"
-        and view.title.endswith("Top Decks")
+        provider_key == "tcgplayer" and source_name == "Events" and view.title.endswith("Top Decks")
     )
 
     columns: List[Dict[str, Any]] = [
@@ -409,62 +397,6 @@ def _table_spec(
 
 
 # --------------------------------------------------------------------------
-# Jobs
-
-
-def _prune_jobs() -> None:
-    cutoff = time.monotonic() - _JOB_MAX_AGE_SECONDS
-    with _JOBS_LOCK:
-        for job_id in [jid for jid, job in _JOBS.items() if job["created"] < cutoff]:
-            _JOBS.pop(job_id, None)
-
-
-def _start_job(runner, note: str) -> str:
-    _prune_jobs()
-    job_id = uuid.uuid4().hex
-    with _JOBS_LOCK:
-        _JOBS[job_id] = {
-            "status": "running",
-            "note": note,
-            "created": time.monotonic(),
-            "result": None,
-            "error": None,
-        }
-
-    def _run() -> None:
-        try:
-            result = runner()
-        except Exception as exc:  # surface scraper failures as readable errors
-            with _JOBS_LOCK:
-                job = _JOBS.get(job_id)
-                if job is not None:
-                    job["status"] = "error"
-                    job["error"] = f"{type(exc).__name__}: {exc}"
-            return
-        with _JOBS_LOCK:
-            job = _JOBS.get(job_id)
-            if job is not None:
-                job["status"] = "done"
-                job["result"] = result
-
-    threading.Thread(target=_run, name=f"deckfinder-{job_id[:8]}", daemon=True).start()
-    return job_id
-
-
-def _job_payload(job_id: str) -> Dict[str, Any]:
-    with _JOBS_LOCK:
-        job = _JOBS.get(job_id)
-        if job is None:
-            return {"status": "unknown"}
-        payload: Dict[str, Any] = {"status": job["status"], "note": job["note"]}
-        if job["status"] == "error":
-            payload["error"] = job["error"]
-        if job["status"] == "done":
-            payload.update(job["result"] or {})
-        return payload
-
-
-# --------------------------------------------------------------------------
 # Fetch / hydrate / variants / surprise
 
 
@@ -484,17 +416,15 @@ def _resolve_source(provider, source_url: Optional[str], source_name: str = ""):
     raise LookupError(f"Unknown source for {provider.key}: {source_name or source_url}")
 
 
-def _run_fetch(
-    provider_key: str,
-    fmt_value: str,
-    source_url: str,
-    source_name: str,
-    limit: int,
-) -> Dict[str, Any]:
-    provider = _provider_by_key(provider_key)
+def _run_fetch(key) -> Dict[str, Any]:
+    # Capture the generation when queued. A superseded fetch that finishes
+    # after Refresh cannot repopulate the current cache.
+    provider, _, fmt_value, source_url, source_name, limit = key
+    provider_key = provider.key
     fmt = _match_format(fmt_value)
     source = _resolve_source(provider, source_url or None, source_name)
     decks = provider.fetch_decks(fmt, limit=limit, source=source)
+    check_cancelled()
     view = provider.result_view_config(source)
     warnings = getattr(decks, "warnings", [])
     if warnings:
@@ -520,16 +450,12 @@ def _run_fetch(
             helper_text=f"{view.helper_text} {note}" if view.helper_text else note,
         )
     columns, cells = _table_spec(provider, decks, view, source.name if source else "")
-    serialized = [
-        {**_serialize_deck(deck), "cells": row} for deck, row in zip(decks, cells)
-    ]
+    serialized = [{**_serialize_deck(deck), "cells": row} for deck, row in zip(decks, cells)]
     view_payload = {**_serialize_view(view), "columns": columns}
-    cache_key = (provider_key, fmt_value, source_url, source_name)
+    result = {"decks": serialized, "view": view_payload}
     if getattr(decks, "cacheable", True):
-        _CACHE[cache_key] = (time.monotonic(), serialized, view_payload)
-    else:
-        _CACHE.pop(cache_key, None)
-    return {"decks": serialized, "view": view_payload}
+        _CACHE[key] = result
+    return result
 
 
 def _handle_fetch(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -540,14 +466,19 @@ def _handle_fetch(payload: Dict[str, Any]) -> Dict[str, Any]:
     limit = max(1, min(int(payload.get("limit") or 50), 100))
     refresh = bool(payload.get("refresh"))
 
-    _provider_by_key(provider_key)  # validate early, before spawning a job
-    if not refresh:
-        cached = _CACHE.get((provider_key, fmt_value, source_url, source_name))
-        if cached and time.monotonic() - cached[0] < _CACHE_TTL_SECONDS:
-            return {"done": True, "decks": cached[1], "view": cached[2]}
+    provider = _provider_by_key(provider_key)
+    if refresh:
+        _resolve_source(provider, source_url or None, source_name)
+        provider.refresh()
+    key = (provider, provider.generation, fmt_value, source_url, source_name, limit)
+    cached = _CACHE.get(key)
+    if cached is not None:
+        _LOG.debug("Deck Finder %s list cache hit", provider_key)
+        return {"done": True, **cached}
 
-    job_id = _start_job(
-        lambda: _run_fetch(provider_key, fmt_value, source_url, source_name, limit),
+    job_id = deckfinder_jobs.start_job(
+        lambda: _run_fetch(key),
+        operation=f"Deck Finder {provider_key} list",
         note=(
             "Checking the latest 15 YouTube videos for decklists…"
             if provider_key == "youtube"
@@ -566,21 +497,43 @@ def _handle_variants(payload: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("variants requires a deck payload")
     provider = _provider_by_key(provider_key)
     parent = _deck_from_payload(deck_payload)
+    key = (provider, provider.generation, fmt_value, parent, source_name, "variants")
 
     def _run() -> Dict[str, Any]:
         fmt = _match_format(fmt_value)
+        cached = _CACHE.get(key)
+        if cached is not None:
+            return cached
         variants = provider.fetch_deck_variants(parent, fmt) or []
+        check_cancelled()
+        if provider_key == "untapped":
+            # Untapped's color byte can cover the whole archetype, including
+            # splashes absent from an individual main deck. Score the encoded
+            # titles locally without opening any of the variants.
+            from .deck_colors import colors_from_title_ids
+
+            for i, deck in enumerate(variants):
+                colors = colors_from_title_ids(provider.color_title_ids(deck))
+                if colors:
+                    variants[i] = dataclasses.replace(deck, colors=colors)
         view = provider.result_view_config(None, variants=True, parent=parent)
         columns, cells = _table_spec(provider, variants, view, source_name)
-        return {
+        result = {
             "decks": [
-                {**_serialize_deck(deck), "cells": row}
-                for deck, row in zip(variants, cells)
+                {**_serialize_deck(deck), "cells": row} for deck, row in zip(variants, cells)
             ],
             "view": {**_serialize_view(view), "columns": columns},
         }
 
-    return {"job": _start_job(_run, note=f"Loading variants of {parent.name}…")}
+        if variants and getattr(variants, "cacheable", True):
+            _CACHE[key] = result
+        return result
+
+    return {
+        "job": deckfinder_jobs.start_job(
+            _run, f"Loading variants of {parent.name}…", f"Deck Finder {provider_key} variants"
+        )
+    }
 
 
 def _handle_hydrate(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -588,7 +541,11 @@ def _handle_hydrate(payload: Dict[str, Any]) -> Dict[str, Any]:
     deck_payload = payload.get("deck")
     if not isinstance(deck_payload, dict):
         raise ValueError("hydrate requires a deck payload")
+    started = time.monotonic()
     hydrated = provider.hydrate_deck(_deck_from_payload(deck_payload))
+    _LOG.debug(
+        "Deck Finder %s detail in %.0f ms", provider.key, (time.monotonic() - started) * 1000
+    )
     return {"deck": _serialize_deck(hydrated)}
 
 
@@ -597,38 +554,66 @@ def _handle_surprise(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     def _run() -> Dict[str, Any]:
         fmt = _match_format(fmt_value)
-        candidates = [
-            provider
-            for provider in _providers()
-            if fmt in provider.supported_formats or fmt.value == "any"
-        ]
-        random.shuffle(candidates)
-        last_error: Optional[str] = None
-        for provider in candidates:
-            try:
-                decks = provider.fetch_decks(fmt, limit=25)
-            except Exception as exc:
-                last_error = f"{provider.display_name}: {exc}"
+        providers = _providers()
+        # Openable rows only. An event or archetype index cannot produce deck text.
+        cached = []
+        for (site, generation, mode, *_), result in _CACHE.items():
+            if site not in providers or site.generation != generation:
                 continue
-            if not decks:
+            if fmt.value != "any" and mode != fmt.value:
                 continue
-            # A surprise without a copyable list is a dud — try a few decks
-            # from this provider before moving on (some entries only carry
-            # metadata, e.g. archetype rows or events).
-            for deck in random.sample(decks, k=min(3, len(decks))):
-                try:
-                    hydrated = provider.hydrate_deck(deck)
-                except Exception as exc:
-                    last_error = f"{provider.display_name}: {exc}"
-                    continue
-                if hydrated.deck_text:
-                    return {
-                        "provider": provider.key,
-                        "deck": _serialize_deck(hydrated),
-                    }
-        raise RuntimeError(last_error or "No provider returned a copyable deck")
+            if result["view"]["selection_action"] == "details":
+                cached.extend((site, row) for row in result["decks"])
 
-    return {"job": _start_job(_run, note="Finding you a surprise deck…")}
+        def choices():
+            for site, row in random.sample(cached, k=min(3, len(cached))):
+                yield site, _deck_from_payload(row)
+            for site in random.sample(providers, len(providers)):
+                check_cancelled()
+                if fmt.value != "any" and fmt not in site.supported_formats:
+                    continue
+                if site.result_view_config().selection_action != "details":
+                    continue
+                # One random profile/feed is enough, even for All Creators.
+                source = None
+                if site.key in ("aetherhub", "moxfield"):
+                    sources = site.list_sources(fmt)
+                    if not sources:
+                        continue
+                    source = random.choice(sources)
+                try:
+                    key = (
+                        site,
+                        site.generation,
+                        fmt.value,
+                        source.url if source else "",
+                        source.name if source else "",
+                        25,
+                    )
+                    result = _run_fetch(key)
+                    decks = result["decks"]
+                except Exception:
+                    check_cancelled()
+                    continue
+                for row in random.sample(decks, k=min(3, len(decks))):
+                    yield site, _deck_from_payload(row)
+
+        for provider, deck in choices():
+            check_cancelled()
+            try:
+                hydrated = deck if deck.deck_text else provider.hydrate_deck(deck)
+            except Exception:
+                check_cancelled()
+                continue
+            if hydrated.deck_text:
+                return {"provider": provider.key, "deck": _serialize_deck(hydrated)}
+        raise RuntimeError("No provider returned a copyable deck")
+
+    return {
+        "job": deckfinder_jobs.start_job(
+            _run, "Finding you a surprise deck…", "Deck Finder surprise"
+        )
+    }
 
 
 # --------------------------------------------------------------------------
@@ -636,10 +621,7 @@ def _handle_surprise(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _creator_list(creators) -> List[Dict[str, Any]]:
-    return [
-        {"name": creator.name, "short_name": creator.short_name}
-        for creator in creators
-    ]
+    return [{"name": creator.name, "short_name": creator.short_name} for creator in creators]
 
 
 def read_creator_config() -> Dict[str, Any]:
@@ -723,8 +705,19 @@ def write_creator_config(payload: Dict[str, Any]) -> Dict[str, Any]:
 # HTTP dispatch (called from dashboard.py; returns (status, json_dict) or None)
 
 
-def handle_get(path: str, query: Dict[str, List[str]]) -> Optional[Tuple[int, Dict[str, Any]]]:
+def handle_get(
+    path: str, query: Dict[str, List[str]], db_path: Optional[Path] = None
+) -> Optional[Tuple[int, Dict[str, Any]]]:
     try:
+        if path == "/api/deckfinder/inventory":
+            from .dashboard import _latest_inventory
+
+            if db_path is None or not db_path.is_file():
+                return 200, {"inventory": None}
+            with closing(
+                sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)
+            ) as conn:
+                return 200, {"inventory": _latest_inventory(conn)}
         if path == "/api/deckfinder/providers":
             providers = [_serialize_provider(p) for p in _providers()]
             # Providers that failed to load are swallowed by the registry so
@@ -739,7 +732,9 @@ def handle_get(path: str, query: Dict[str, List[str]]) -> Optional[Tuple[int, Di
             sources = provider.list_sources(fmt) if provider.uses_source_picker else []
             return 200, {"sources": [_serialize_source(s) for s in sources]}
         if path == "/api/deckfinder/job":
-            return 200, _job_payload(query.get("id", [""])[0])
+            return 200, deckfinder_jobs.job_payload(
+                query.get("id", [""])[0], wait=query.get("wait") == ["1"]
+            )
     except LookupError as exc:
         return 404, {"error": str(exc)}
     except Exception as exc:  # pragma: no cover - defensive surface
@@ -747,10 +742,10 @@ def handle_get(path: str, query: Dict[str, List[str]]) -> Optional[Tuple[int, Di
     return None
 
 
-def handle_post(
-    path: str, payload: Dict[str, Any], db_path: Optional[Path] = None
-) -> Optional[Tuple[int, Dict[str, Any]]]:
+def handle_post(path: str, payload: Dict[str, Any]) -> Optional[Tuple[int, Dict[str, Any]]]:
     try:
+        if path == "/api/deckfinder/cancel":
+            return 200, deckfinder_jobs.cancel_job(str(payload.get("job") or ""))
         if path == "/api/deckfinder/fetch":
             return 200, _handle_fetch(payload)
         if path == "/api/deckfinder/variants":
@@ -760,7 +755,7 @@ def handle_post(
         if path == "/api/deckfinder/surprise":
             return 200, _handle_surprise(payload)
         if path == "/api/deckfinder/card-info":
-            return 200, _handle_card_info(payload, db_path)
+            return 200, _handle_card_info(payload)
     except LookupError as exc:
         return 404, {"error": str(exc)}
     except (ValueError, TypeError) as exc:

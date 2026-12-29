@@ -62,7 +62,7 @@ def test_preview_rejects_the_tracker_database_and_its_alias(tmp_path):
 def test_preview_allows_deck_finder_reads_but_rejects_app_and_database_controls():
     allowed = preview_module["preview_write_allowed"]
     assert allowed("/api/deck-manager/native/run")
-    for action in ("fetch", "hydrate", "variants", "surprise"):
+    for action in ("fetch", "hydrate", "variants", "surprise", "cancel"):
         assert allowed("/api/deckfinder/" + action)
     for path in (
         "/api/settings",

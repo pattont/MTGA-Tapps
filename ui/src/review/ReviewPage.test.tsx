@@ -344,13 +344,13 @@ describe('Review page: writes', () => {
     const user = userEvent.setup();
     render(<ReviewPage route={ROUTE} />);
     await screen.findByText('losses reviewed in the last 7 days');
-    await user.click(within(card('Mono-Red Aggro')).getByRole('button', { name: /Your own reason/ }));
-    const box = screen.getByRole('combobox', { name: /Your own reason/ });
+    await user.click(within(card('Mono-Red Aggro')).getByRole('button', { name: /Add loss reason/ }));
+    const box = screen.getByRole('combobox', { name: /Add loss reason/ });
     await user.type(box, 'rope');
     const options = within(screen.getByRole('listbox', { name: 'Reasons' })).getAllByRole('option').map((option) => option.textContent);
     expect(options[0]).toContain('Roper');
     expect(options[0]).toContain('switched off here');
-    expect(options.at(-1)).toContain('Add "rope" as a new reason');
+    expect(options.at(-1)).toContain('Add "rope" to losses');
     await user.keyboard('{Enter}');
     // A reason switched off here is shown again first, then picked on this game.
     await waitFor(() => expect(server.posts('/api/game/reasons')).toEqual([{ game_id: 'a2', reason: 'Roper', on: true }]));
@@ -360,6 +360,45 @@ describe('Review page: writes', () => {
 });
 
 describe('Review page: What repeats', () => {
+  it('pages reasons locally, keeping their scale and the active game filter', async () => {
+    const rows = Array.from({ length: 14 }, (_, i) => ({
+      label: `Reason ${i + 1}`, own: true, hidden: false, count: i === 0 ? 2 : 1, before: 0, by_week: [i === 0 ? 2 : 1],
+    }));
+    const server = stubServer(reviewData([
+      loss('a', { reasons: rows.map((row) => row.label), reviewed: true, state: 'reason', opponent_deck: 'Golgari Food' }),
+      loss('b', { reasons: ['Reason 1'], reviewed: true, state: 'reason', opponent_deck: 'Boros Heroic' }),
+    ], { you_said: rows }));
+    const user = userEvent.setup();
+    render(<ReviewPage route={ROUTE} />);
+    const pager = within(await screen.findByRole('navigation', { name: 'Review reasons' }));
+    const previous = pager.getByRole('button', { name: 'Previous reasons' });
+    const next = pager.getByRole('button', { name: 'Next reasons' });
+    const visibleRows = () => screen.getAllByRole('button', { name: /^Reason \d+:/ });
+    expect(previous).toBeDisabled();
+    expect(pager.getByText('1–10 of 14')).toBeInTheDocument();
+    expect(visibleRows()).toHaveLength(10);
+    await user.click(next);
+    expect(next).toBeDisabled();
+    expect(pager.getByText('11–14 of 14')).toBeInTheDocument();
+    expect(visibleRows()).toHaveLength(4);
+    const last = screen.getByRole('button', { name: /^Reason 14:/ });
+    expect(last.querySelector('.review-bar i')).toHaveStyle({ width: '50%' });
+    await user.click(last);
+    await user.click(previous);
+    expect(card('Golgari Food')).toBeInTheDocument();
+    expect(screen.queryByRole('article', { name: 'Boros Heroic' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Stop showing only Reason 14' })).toBeInTheDocument();
+    await user.click(next);
+    expect(last).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: 'Show all 14' }));
+    expect(visibleRows()).toHaveLength(14);
+    expect(screen.queryByRole('navigation', { name: 'Review reasons' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Show 10 per page' }));
+    expect(screen.getByText('11–14 of 14')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Reason 14:/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(server.gets()).toBe(1);
+  });
+
   it('filters the Reviewed tab by a reason you said, and All losses by what the tracker saw', async () => {
     const data = reviewData(
       [
@@ -378,6 +417,8 @@ describe('Review page: What repeats', () => {
     const user = userEvent.setup();
     render(<ReviewPage route={ROUTE} />);
     await user.click(await screen.findByRole('button', { name: /^Misplay: 1 loss, 1 more than the 7 days before/ }));
+    expect(screen.queryByRole('navigation', { name: 'Review reasons' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show all 2' })).toBeNull();
     expect(screen.getByRole('button', { name: /Reviewed 2/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('Showing losses where you said')).toBeInTheDocument();
     expect(screen.getByRole('article', { name: cardName('Golgari Food') })).toBeInTheDocument();

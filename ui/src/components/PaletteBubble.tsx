@@ -22,8 +22,8 @@ export const PaletteChange = ({ children }: { children: ReactNode }) => (
 );
 
 /**
- * The "What Colorblind changes" bubble beside a Colors choice (Settings →
- * Appearance, the Stream Kit page). `spoken` is the sentence a screen reader
+ * The "What Colorblind changes" bubble in Stream Kit and report dialogs.
+ * `spoken` is the sentence a screen reader
  * gets after the heading; the swatches are decoration. `dark` keeps the
  * widgets' dark in both themes, for colors made for a dark background; a
  * report dialog passes its own class and colors (share/ReportPaletteBubble).

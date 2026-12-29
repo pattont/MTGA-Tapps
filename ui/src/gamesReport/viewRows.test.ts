@@ -14,3 +14,12 @@ describe('rowsInView', () => {
     expect(rowsInView(rows, { quick: 'standard', colors: 'UB' }).map((row) => row.game_id)).toEqual(['game-1']);
   });
 });
+
+it('restricts All Games and reports to the selected Formats queue, Limited group or set', () => {
+  const rows = ['Standard Best-of-1 (Unranked)', 'Standard Best-of-1 (Ranked)', 'Sealed - A',
+    'Sealed - B', 'Traditional Sealed - A'].map((format_label, i) => gameRow(i, { format_label }));
+  const selected = (queue: string) => rowsInView(rows, { quick: 'all', queue });
+  expect(selected(rows[0].format_label)).toEqual([rows[0]]);
+  expect(selected('Sealed')).toEqual(rows.slice(2, 4));
+  expect(selected('Sealed - B')).toEqual([rows[3]]);
+});

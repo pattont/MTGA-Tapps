@@ -123,7 +123,7 @@ function Row({
 
 /**
  * A Draw Status word's colour, the dashboard's badges': Flood blue, Mana screw
- * amber, Land streak a softer blue (in normal weight). Red and green are a
+ * orange, Land streak a softer blue (in normal weight). Red and green are a
  * loss's and a win's only.
  */
 function drawColor(t: ReportTheme, status: DrawStatus): string {

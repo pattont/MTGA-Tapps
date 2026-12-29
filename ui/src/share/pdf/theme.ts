@@ -57,7 +57,7 @@ export interface ReportTheme {
   unluckyBg: string;
   /**
    * Draw Status words, the dashboard's `.badge-flood` / `.badge-screw` /
-   * `.badge-streak`: Flood `--draw`, Mana screw `--accent-strong`, Land streak
+   * `.badge-streak`: Flood `--draw`, Mana screw `--mana-screw`, Land streak
    * the flood blue mixed 70/30 with `--muted`. Red and green stay for losses
    * and wins.
    */
@@ -113,7 +113,7 @@ export const THEMES: Record<ReportThemeName, ReportTheme> = {
     unlucky: '#155fd0',
     unluckyBg: '#edf3fc',
     drawFlood: '#155fd0',
-    drawScrew: '#8f5400',
+    drawScrew: '#a34700',
     drawStreak: '#235bb1',
   },
   dark: {
@@ -162,7 +162,7 @@ export const THEMES: Record<ReportThemeName, ReportTheme> = {
     unlucky: '#8ab4f8',
     unluckyBg: '#172133',
     drawFlood: '#8ab4f8',
-    drawScrew: '#f0c66c',
+    drawScrew: '#f5a052',
     drawStreak: '#8fb0e4',
   },
 };

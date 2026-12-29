@@ -1,7 +1,10 @@
 /** Transport bar: scrub bar, turn/step/play buttons, speed, pacing, go-to-turn and counters. */
 import { useState } from 'react';
+import { Scissors } from 'lucide-react';
+import type { ReplayClip } from '../hooks/useReplayClip';
+import { ClipControls } from './ClipControls';
 import type { AiReviewMoment } from '../../api';
-import type { FormEvent, RefObject } from 'react';
+import type { FormEvent, ReactNode, RefObject } from 'react';
 import { formatClock } from '../logText';
 import { PLAYBACK_SPEEDS } from '../player';
 import type { PlaybackClock, PlaybackSnapshot, PlaybackSpeed } from '../player';
@@ -19,11 +22,14 @@ interface ReplayControlsProps {
   goToTurnRef: RefObject<HTMLInputElement | null>;
   /** The game's bookmarks: pins on the bar and the Bookmark controls (absent: none). */
   bookmarks?: ReplayBookmarks;
+  notes?: ReactNode;
   locked?: boolean;
   moments?: AiReviewMoment[];
+  editor?: ReplayClip;
+  onExport?: () => void;
 }
 
-export function ReplayControls({ stream, clock, snapshot, goToTurnRef, bookmarks, locked, moments }: ReplayControlsProps) {
+export function ReplayControls({ stream, clock, snapshot, goToTurnRef, bookmarks, notes, locked, moments, editor, onExport }: ReplayControlsProps) {
   const [turnInput, setTurnInput] = useState('');
   const events = stream.events;
   // Counted from the first turn header: the opening deal is not part of playback.
@@ -47,7 +53,8 @@ export function ReplayControls({ stream, clock, snapshot, goToTurnRef, bookmarks
 
   return (
     <div className="replay-controls" inert={locked}>
-      <ScrubBar stream={stream} clock={clock} snapshot={snapshot} pins={bookmarks?.pins} onPin={bookmarks?.seekTo} moments={moments} />
+      <ScrubBar stream={stream} clock={clock} snapshot={snapshot} pins={bookmarks?.pins} onPin={bookmarks?.seekTo} moments={moments}
+        clip={editor?.editing ? editor.clip : null} onClip={editor?.select} />
       <div className="replay-controls-row">
         <div className="replay-transport" role="group" aria-label="Playback">
           <button type="button" className="replay-btn" onClick={() => clock.prevTurn()} title="Previous turn (J)">
@@ -114,19 +121,31 @@ export function ReplayControls({ stream, clock, snapshot, goToTurnRef, bookmarks
               />
             </label>
           </form>
+          {editor && (
+            <button type="button" className="replay-btn replay-clip-toggle" aria-pressed={editor.editing} onClick={editor.toggle}
+              title="Select a clip on the timeline (I for start, O for end)">
+              <Scissors size={14} aria-hidden="true" /> Clip
+            </button>
+          )}
+          {notes}
         </div>
-        {/* Beside the transport; on a narrow bar it wraps with the counters, not on a row of its own. */}
-        {bookmarks ? <BookmarkControls bookmarks={bookmarks} index={snapshot.index} /> : null}
-        <div className="replay-counters" aria-live="off">
-          <span>
-            Event {total ? snapshot.index - first + 1 : 0} / {total}
-          </span>
-          <span>
-            {formatClock(current?.t ?? 0)} / {formatClock(duration)}
-          </span>
-          <span className="replay-shortcuts">Space play · ←/→ step · J/K turn · [ ] speed · B bookmark · Wheel zoom · T options</span>
+        {/* Keep the counters and bookmarks together when the bar wraps. */}
+        <div className="replay-controls-end">
+          <div className="replay-counters" aria-live="off">
+            <span>
+              Event {total ? snapshot.index - first + 1 : 0} / {total}
+            </span>
+            <span>
+              {formatClock(current?.t ?? 0)} / {formatClock(duration)}
+            </span>
+            <span className="replay-shortcuts">Space play · ←/→ step · J/K turn · [ ] speed · B bookmark · N notes · Wheel zoom · T options</span>
+          </div>
+          {bookmarks ? <BookmarkControls bookmarks={bookmarks} index={snapshot.index} /> : null}
         </div>
       </div>
+      {editor?.editing && editor.clip && onExport && (
+        <ClipControls stream={stream} clock={clock} snapshot={snapshot} editor={editor} clip={editor.clip} onExport={onExport} />
+      )}
     </div>
   );
 }

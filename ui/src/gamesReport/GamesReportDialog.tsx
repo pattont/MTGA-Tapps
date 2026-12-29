@@ -1,8 +1,7 @@
 /**
  * The games report dialog (All Games): which games, one way or the other (a
  * period, or the newest N games of all time), which results (both, wins or
- * losses), what to include, the privacy choice and the look, then Download
- * PDF. The page's other filters (deck, format pill, opponent colors) always
+ * losses), then export those same games to PDF or CSV. The page's other filters (deck, format pill, opponent colors) always
  * apply; the report is made in the browser.
  *
  * On the page's own period the rows are the table's and nothing is asked
@@ -14,16 +13,10 @@
  * nothing in it is remembered.
  */
 import { useEffect, useId, useMemo, useState } from 'react';
-import { Download } from 'lucide-react';
 import type { AllGamesRow } from '../api';
-import { DeckModal } from '../components/DeckModal';
-import { readPalette } from '../palette';
-import type { ReportPalette } from '../share/pdf/theme';
+import { GamesReportModal } from './GamesReportModal';
 import { gamesReportFileBase, holdsMatches, listPageCount, scopeLine, selectGames, type GamesReportScope, type GamesResult } from './gamesReportModel';
 import { downloadGamesReport } from './gamesReportPdfLoader';
-import { ReportPaletteBubble } from '../share/ReportPaletteBubble';
-import '../coach/coach.css';
-import './gamesReport.css';
 
 export type GamesReportPeriodChoice = 7 | 30 | 90 | 'all' | 'range';
 
@@ -104,14 +97,7 @@ export function GamesReportDialog({
   const [result, setResult] = useState<GamesResult>(scope.result ?? 'both');
   const [summary, setSummary] = useState(true);
   const [games, setGames] = useState(true);
-  // On every time the dialog opens: never read from or written to storage.
-  const [hideNames, setHideNames] = useState(true);
-  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
-  // Starts from the dashboard's palette each time the dialog opens; never remembered.
-  const [colors, setColors] = useState<ReportPalette>(() => readPalette());
   const [answer, setAnswer] = useState<Answer | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   // The period the rows are read for: the newest N are of all time.
   const chosen = useMemo<GamesReportPeriod>(() => {
@@ -164,7 +150,6 @@ export function GamesReportDialog({
   const inView = onPagePeriod && result === 'both' && !held?.cut;
   const heldRows = held?.rows ?? [];
   const ready = held !== null;
-  const empty = ready && heldRows.length === 0;
 
   let line: string;
   if (failure) line = failure;
@@ -175,35 +160,17 @@ export function GamesReportDialog({
   const grouped = useMemo(() => holdsMatches(held?.rows ?? []), [held]);
   const nothingIncluded = !summary && !games;
 
-  async function download() {
-    if (!ready || empty || nothingIncluded) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await downloadGamesReport(heldRows, reportScope, { theme, palette: colors, hideNames, include: { summary, games }, fileBase });
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not make the PDF. Please try again.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // Null: the file's name, drawn as two lines below (the name, then where it is made).
-  let footNote: string | null;
-  if (failure) footNote = 'These games could not be read.';
-  else if (!ready) footNote = 'Reading your games…';
-  else if (empty) footNote = 'No games to put in a report.';
-  else if (nothingIncluded) footNote = 'Choose something to include.';
-  else footNote = null;
-
   return (
-    <DeckModal title="Games Report" busy={busy} onClose={onClose} returnFocus={returnFocus} className="coach-modal games-report-modal">
-      <div className="coach-form">
-        <p className={failure ? 'games-report-scope games-report-scope-failed' : 'games-report-scope'} role="status">
-          {line}
-        </p>
-
-        {/* Which games and Result share a line; the chosen way's choices sit under both. */}
+    <GamesReportModal
+      rows={heldRows}
+      fileBase={fileBase}
+      onClose={onClose}
+      returnFocus={returnFocus}
+      unavailable={failure ? 'These games could not be read.' : !ready ? 'Reading your games…' : undefined}
+      nothingIncluded={nothingIncluded}
+      downloadPdf={(settings) => downloadGamesReport(heldRows, reportScope, { ...settings, include: { summary, games }, fileBase })}
+      status={<p className={failure ? 'games-report-scope games-report-scope-failed' : 'games-report-scope'} role="status">{line}</p>}
+      filters={(busy) => (
         <div className="games-report-which">
           <div className="coach-field">
             <span className="coach-field-label" id={`${ids}-which`}>
@@ -264,100 +231,30 @@ export function GamesReportDialog({
             </div>
           )}
         </div>
-
-        <fieldset className="coach-field coach-checks" disabled={busy || !ready || empty}>
-          <legend className="coach-field-label">Include</legend>
-          <label className="coach-check">
-            <input type="checkbox" checked={summary} onChange={(event) => setSummary(event.target.checked)} />
-            <span>
-              Summary
-              <small>
-                {result === 'both'
-                  ? 'Record, play and draw, your decks, formats, opponent colors and draw quality'
-                  : 'Play and draw, mulligans, your decks, formats, opponent colors and draw quality'}
-              </small>
-            </span>
-          </label>
-          <label className="coach-check">
-            <input type="checkbox" checked={games} onChange={(event) => setGames(event.target.checked)} />
-            <span>
-              Every game
-              <small>
-                {!ready || empty
-                  ? 'One row a game, newest first'
-                  : `One row a game, newest first${grouped ? ', a Best-of-3 match together' : ''}: ${pages} page${pages === 1 ? '' : 's'}`}
-              </small>
-            </span>
-          </label>
-        </fieldset>
-
-        <fieldset className="coach-field coach-checks" disabled={busy || !ready || empty}>
-          <legend className="coach-field-label">Privacy</legend>
-          <label className="coach-check">
-            <input type="checkbox" checked={hideNames} onChange={(event) => setHideNames(event.target.checked)} />
-            <span>
-              Hide opponents&apos; names
-              <small>{hideNames ? 'No opponent is named anywhere in the report' : "The game list gets each opponent's name"}</small>
-            </span>
-          </label>
-        </fieldset>
-
-        <div className="coach-look-row">
-          <div className="coach-field">
-            <span className="coach-field-label" id={`${ids}-look`}>
-              Look
-            </span>
-            <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-look`}>
-              {(['light', 'dark'] as const).map((value) => (
-                <button key={value} type="button" aria-pressed={theme === value} disabled={busy} onClick={() => setTheme(value)}>
-                  {value === 'light' ? 'Light' : 'Dark'}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="coach-field">
-            <span className="coach-field-label" id={`${ids}-colors`}>
-              Colors
-            </span>
-            <div className="opponents-section-switch coach-segments" role="group" aria-labelledby={`${ids}-colors`}>
-              {(['standard', 'colorblind'] as const).map((value) => (
-                <button key={value} type="button" aria-pressed={colors === value} disabled={busy} onClick={() => setColors(value)}>
-                  {value === 'standard' ? 'Standard' : 'Colorblind'}
-                </button>
-              ))}
-            </div>
-          </div>
-          <ReportPaletteBubble look={theme} />
-        </div>
-      </div>
-
-      <div className="coach-foot">
-        <button
-          type="button"
-          className="deck-export-button coach-download"
-          disabled={busy || !ready || empty || nothingIncluded}
-          aria-busy={busy}
-          onClick={() => void download()}
-        >
-          {busy ? <span className="coach-spinner" aria-hidden="true" /> : <Download aria-hidden="true" />}
-          {busy ? 'Preparing PDF…' : 'Download PDF'}
-        </button>
-        <span className="coach-fine">
-          {footNote ?? (
-            <>
-              <span className="games-report-file" title={`${fileBase}.pdf`}>
-                Saved as {fileBase}.pdf
-              </span>
-              <span className="games-report-made">Made on this computer</span>
-            </>
-          )}
+      )}
+    >
+      <label className="coach-check">
+        <input type="checkbox" checked={summary} onChange={(event) => setSummary(event.target.checked)} />
+        <span>
+          Summary
+          <small>
+            {result === 'both'
+              ? 'Record, play and draw, your decks, formats, opponent colors and draw quality'
+              : 'Play and draw, mulligans, your decks, formats, opponent colors and draw quality'}
+          </small>
         </span>
-        {error ? (
-          <p className="coach-warn" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </div>
-    </DeckModal>
+      </label>
+      <label className="coach-check">
+        <input type="checkbox" checked={games} onChange={(event) => setGames(event.target.checked)} />
+        <span>
+          Every game
+          <small>
+            {!heldRows.length
+              ? 'One row a game, newest first'
+              : `One row a game, newest first${grouped ? ', a Best-of-3 match together' : ''}: ${pages} page${pages === 1 ? '' : 's'}`}
+          </small>
+        </span>
+      </label>
+    </GamesReportModal>
   );
 }

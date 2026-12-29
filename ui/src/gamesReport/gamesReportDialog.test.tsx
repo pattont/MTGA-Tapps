@@ -1,8 +1,10 @@
+import { downloadGamesCsv } from './gamesReportCsv';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { AllGamesRow } from '../api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gameRow, gameRows, matchHistory } from './testRows';
 
+vi.mock('./gamesReportCsv', () => ({ downloadGamesCsv: vi.fn() }));
 vi.mock('./gamesReportPdfLoader', () => ({ downloadGamesReport: vi.fn(async () => undefined) }));
 
 import { GamesReportDialog } from './GamesReportDialog';
@@ -42,6 +44,7 @@ describe('GamesReportDialog', () => {
   });
 
   afterEach(() => {
+    vi.mocked(downloadGamesCsv).mockClear();
     vi.unstubAllGlobals();
     vi.mocked(downloadGamesReport).mockReset();
   });
@@ -60,6 +63,27 @@ describe('GamesReportDialog', () => {
       fireEvent.click(within(group(groupName)).getByRole('button', { name: button }));
     });
   };
+
+  it('exports the filtered rows even with PDF sections off and blocks stale downloads while loading', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Summary/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Every game/ }));
+    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeDisabled();
+    await pick('File format', 'CSV');
+    await pick('Result', 'Losses');
+    const csv = () => screen.getByRole('button', { name: 'Download CSV' });
+    fireEvent.click(csv());
+    expect(downloadGamesCsv).toHaveBeenCalledWith([ROWS[0]], true, expect.stringContaining('losses'));
+    expect(downloadGamesReport).not.toHaveBeenCalled();
+    const read = deferred<AllGamesRow[]>();
+    loadRows.mockReturnValueOnce(read.promise);
+    await pick('Which games', 'Newest games');
+    expect(csv()).toBeDisabled();
+    await act(async () => { read.resolve([]); });
+    expect(csv()).toBeDisabled();
+    await pick('File format', 'PDF');
+    expect(screen.getByRole('checkbox', { name: /^Summary/ })).not.toBeChecked();
+  });
 
   it('says what it covers, starts on Dark with names hidden, and asks the dashboard for nothing', async () => {
     await open();

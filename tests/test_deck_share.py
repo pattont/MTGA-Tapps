@@ -195,7 +195,7 @@ def test_endpoint_statuses(db_path, fake_images):
 
     Handler.db_path = db_path
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     results = []
     conn = HTTPConnection("127.0.0.1", server.server_address[1])

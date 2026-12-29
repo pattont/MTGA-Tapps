@@ -20,7 +20,11 @@ function stub(losses: ReviewData, wins: ReviewData) {
     vi.fn(async (url: string, init?: RequestInit) => {
       const path = String(url);
       if (path.startsWith('/api/game/share')) return json({}, 404);
-      if (path.startsWith('/api/game?')) return json(recapDetail(new URLSearchParams(path.split('?')[1]).get('id') ?? ''));
+      if (path.startsWith('/api/game?')) {
+        const detail = recapDetail(new URLSearchParams(path.split('?')[1]).get('id') ?? '');
+        detail.game.outcome = 'win';
+        return json(detail);
+      }
       if (!init?.body) {
         gets.push(path);
         return json(path.includes('result=win') ? sides.wins : sides.losses);
@@ -81,6 +85,22 @@ afterEach(() => {
 });
 
 describe('Losses | Wins', () => {
+  it('reaches the fiftieth win reason without paging the tracker observations', async () => {
+    const rows = Array.from({ length: 50 }, (_, i) => ({
+      label: `Win reason ${i + 1}`, own: true, hidden: i === 49, count: 1, before: 0, by_week: [1],
+    }));
+    stub(LOSSES(), winData(WINS(), { you_said: rows }));
+    const user = userEvent.setup();
+    render(<ReviewPage route={{ days: 7, wins: true }} />);
+    const next = await screen.findByRole('button', { name: 'Next reasons' });
+    const tracker = screen.getByText('The tracker saw');
+    for (let i = 0; i < 4; i++) await user.click(next);
+    expect(next).toBeDisabled();
+    expect(screen.getByText('41–50 of 50')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Win reason 50: 1 win/ })).toHaveTextContent('hidden');
+    expect(screen.getByText('The tracker saw')).toBe(tracker);
+  });
+
   it('switches the page in the address and keeps the filters and the period', async () => {
     stub(LOSSES(), winData(WINS()));
     const user = userEvent.setup();
@@ -159,8 +179,8 @@ describe('the Wins list', () => {
     await waitFor(() => expect(server.posts[0]).toEqual({ path: '/api/game/reasons', body: { game_id: 'w1', reason: 'Played well', on: true } }));
     // Kept on Worth a look with Undo, like To review keeps a loss.
     expect(within(card('Azorius Lifegain')).getByText('Saved. Moves to Reviewed.')).toBeInTheDocument();
-    await user.click(within(card('Mono-Red Aggro')).getByRole('button', { name: 'Your own reason' }));
-    expect(screen.getByText('a reason you add once shows on every win')).toBeInTheDocument();
+    await user.click(within(card('Mono-Red Aggro')).getByRole('button', { name: 'Add win reason' }));
+    expect(screen.getByText('Available for wins only.')).toBeInTheDocument();
     await user.type(within(card('Mono-Red Aggro')).getByRole('combobox'), 'Read their hand{Enter}');
     await waitFor(() =>
       expect(server.posts.slice(1).map((post) => post.body)).toEqual([
@@ -205,7 +225,8 @@ describe('Game details on a win', () => {
     await screen.findByRole('article', { name: 'Azorius Lifegain' });
     await user.click(within(card('Azorius Lifegain')).getByRole('button', { name: 'Game details' }));
     const dialog = screen.getByRole('dialog', { name: 'Win over Azorius Lifegain' });
-    expect(within(dialog).getByText(/^Won with/)).toBeInTheDocument();
+    await within(dialog).findByRole('region', { name: 'Game metrics' });
+    expect(dialog.querySelector('.game-banner')).toHaveTextContent(/Win.*Golgari Midrange/);
     expect(within(dialog).getByText('Won at 3 life')).toBeInTheDocument();
     expect(within(dialog).getByText('Win 1 of 2')).toBeInTheDocument();
     expect(within(dialog).getByRole('group', { name: 'Step between wins' })).toBeInTheDocument();

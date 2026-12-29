@@ -1,7 +1,7 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { persistPalette, readPalette, type PaletteName } from '../../palette';
 import type { ThemeName } from '../../theme';
-import { PaletteBubble, PaletteChange, Swatch } from '../PaletteBubble';
+import { Swatch } from '../PaletteBubble';
 
 const THEME_CHOICES: Array<{ value: ThemeName; label: string }> = [
   { value: 'dark', label: 'Dark' },
@@ -16,7 +16,7 @@ const PALETTE_CHOICES: Array<{ value: PaletteName; label: string }> = [
 /**
  * Settings → General → Appearance, under Startup: the theme (the topbar's
  * toggle, the same state) and the palette, each a row with a small two-way
- * switch. Both are this browser's choices, saved on click.
+ * switch.
  */
 export function AppearanceSettings({
   theme,
@@ -26,6 +26,7 @@ export function AppearanceSettings({
   onThemeChange: (theme: ThemeName) => void;
 }) {
   const [palette, setPalette] = useState<PaletteName>(() => readPalette());
+  const paletteDescriptionId = useId();
 
   function choosePalette(next: PaletteName) {
     setPalette(next);
@@ -34,18 +35,22 @@ export function AppearanceSettings({
 
   return (
     <div className="feature-body appearance-body">
-      <ChoiceRow label="Theme" choices={THEME_CHOICES} value={theme} onChange={onThemeChange} />
-      <ChoiceRow label="Colors" choices={PALETTE_CHOICES} value={palette} onChange={choosePalette}>
-        {/* The swatches are this theme's own colors (styles.css, --win-standard / --win-colorblind). */}
-        <PaletteBubble spoken="wins turn from green to blue, losses stay red.">
-          <PaletteChange>
-            Wins <Swatch className="palette-swatch-win-standard" /> <b>→</b> <Swatch className="palette-swatch-win-colorblind" />
-          </PaletteChange>
-          <PaletteChange>
-            Losses stay red <Swatch className="palette-swatch-loss" />
-          </PaletteChange>
-        </PaletteBubble>
-      </ChoiceRow>
+      <ChoiceRow label="Theme" keywords="mode" choices={THEME_CHOICES} value={theme} onChange={onThemeChange} />
+      <ChoiceRow
+        label="Colors"
+        keywords="palette colourblind blind"
+        choices={PALETTE_CHOICES}
+        value={palette}
+        onChange={choosePalette}
+        descriptionId={paletteDescriptionId}
+      />
+      <p id={paletteDescriptionId} className="appearance-description">
+        Colorblind mode changes wins from{' '}
+        <span>
+          <Swatch className="palette-swatch-win-standard" />green to <Swatch className="palette-swatch-win-colorblind" />blue.
+        </span>{' '}
+        <span>Losses stay <Swatch className="palette-swatch-loss" />red.</span>
+      </p>
     </div>
   );
 }
@@ -56,16 +61,18 @@ export function AppearanceSettings({
  */
 function ChoiceRow<T extends string>({
   label,
+  keywords,
   choices,
   value,
   onChange,
-  children,
+  descriptionId,
 }: {
   label: string;
+  keywords: string;
   choices: Array<{ value: T; label: string }>;
   value: T;
   onChange: (value: T) => void;
-  children?: ReactNode;
+  descriptionId?: string;
 }) {
   const labelId = useId();
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
@@ -81,7 +88,8 @@ function ChoiceRow<T extends string>({
   }
 
   return (
-    <div className="appearance-row">
+    <div className="appearance-row" data-setting={label}
+      data-keywords={[keywords, ...choices.map((choice) => choice.label)].join(' ')}>
       <div className="appearance-row-main">
         <span className="appearance-row-label" id={labelId}>
           {label}
@@ -90,6 +98,7 @@ function ChoiceRow<T extends string>({
           className="opponents-section-switch appearance-switch"
           role="radiogroup"
           aria-labelledby={labelId}
+          aria-describedby={descriptionId}
           onKeyDown={onKeyDown}
         >
           {choices.map((choice, index) => {
@@ -112,7 +121,6 @@ function ChoiceRow<T extends string>({
           })}
         </div>
       </div>
-      {children}
     </div>
   );
 }

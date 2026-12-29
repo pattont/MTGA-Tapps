@@ -870,6 +870,32 @@ def test_deck_types_puts_the_most_played_list_first_and_counts_a_role_once():
     assert types[4:] == ["Midrange", "Control", "Ramp", "Combo", "Tempo"]
 
 
+def test_manual_types_rank_exact_colors_by_play_and_prefer_the_named_colors():
+    def edit(data):
+        old, current = _standard(data)["periods"]
+        old["decks"].append(_ladder("Golgari Elves", "BG", 50000, {"elf": 1.0}))
+        current["decks"][0]["colors"] = "WU"
+        current["decks"].extend(
+            [
+                _ladder("Mono White Lifegain", "W", 21000, {"priest": 0.8}),
+                _ladder("Mono-White auras", "W", 1000, {"armor": 0.6}),
+                _ladder("Golgari Midrange", "BG", 800, {"moss": 0.5}),
+                _ladder("Artifacts", "U", 90000, {"anvil": 0.6}),
+                _ladder("Ink-Treader Blink", "WUBRG", 400, {"blink": 1.0}),
+            ]
+        )
+
+    assert deck_names.deck_types_by_color(_variant(edit), "standard") == {
+        "W": ["Lifegain", "Auras"],
+        "UR": ["Prowess"],
+        "BG": ["Midrange"],
+        "U": ["Artifacts"],
+        "WURG": ["Blink"],
+    }
+    assert deck_names.deck_types_by_color(None, "standard") == {}
+    assert deck_names.deck_types_by_color(F, "brawl") == {}
+
+
 def test_deck_types_without_data_are_the_roles():
     assert deck_names.deck_types(F, "brawl") == list(deck_names.ROLE_TYPES)
     assert deck_names.deck_types(F, "pauper") == list(deck_names.ROLE_TYPES)

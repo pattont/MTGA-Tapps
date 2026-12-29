@@ -22,9 +22,15 @@ export interface OverlaySideCard {
 }
 
 export interface OverlayState {
+  opponent_zones?: { library?: number; size?: number; hand?: number; graveyard?: number; graveyard_mv?: number | null };
   game_active: boolean;
   /** The game ended but Arena is still on the results screen: the final library stays up. */
   game_over: boolean;
+  /** Finished game id while Arena has requested sideboarding, null outside it. */
+  sideboarding?: string | null;
+  /** Edges of the open desktop review, relative to the display. */
+  review_left?: number;
+  review_right?: number;
   mid_game_attach: boolean;
   deck_name: string | null;
   format_label: string | null;
@@ -94,16 +100,16 @@ export interface OpponentCard {
 
 /** The opponent panel's block (live_api._overlay_opponent). */
 export interface OverlayOpponent {
-  /** WUBRG letters shown so far. */
+  /** WUBRG letters shown so far, including earlier games of this match. */
   colors: string;
   /** Lands they have played. */
   lands: number;
   deck: {
     label: string | null;
-    /** Where the name came from, in the order tried: their commander(s), the deck-names
+    /** Where the name came from, in the order tried: their commander(s), a saved match name, the deck-names
         file's ladder list or rule, your Deck AI history, the file's role or makeup name,
         the colour name, or nothing yet. */
-    source: 'commander' | 'list' | 'rule' | 'history' | 'role' | 'makeup' | 'colors' | 'none';
+    source: 'commander' | 'match' | 'list' | 'rule' | 'history' | 'role' | 'makeup' | 'colors' | 'none';
     /** Cards that matched the history guess. */
     matched_cards: number | null;
     /** Brawl: the file's role or makeup name beside the commander; absent when none (and from older trackers). */
@@ -112,6 +118,8 @@ export interface OverlayOpponent {
   /** Your record against the deck line's subject; null before any. */
   record: Score | null;
   seen: OpponentCard[];
+  opponent_history?: { game: number; cards: OpponentCard[] }[];
+  opponent_revealed?: OpponentCard[];
 }
 
 /** A plan line: copies in or out, with the printed cost. */
@@ -148,6 +156,7 @@ export interface OverlaySideboardPlan {
 }
 
 export interface OverlayPayload {
+  live_bookmark?: { game_id: string; turn: number | null } | null;
   tracker: { state: 'live' | 'idle' | 'offline'; session_id: string | null };
   state: OverlayState | null;
   head_to_head: Score | null;
@@ -157,7 +166,7 @@ export interface OverlayPayload {
   opponent?: OverlayOpponent | null;
   /** The flood meter's numbers (the live game's, or the last game's between games); absent from older trackers. */
   draw_quality?: OverlayDrawQuality | null;
-  /** Between the games of a Bo3: the plan the panel shows in place of the library; absent from older trackers. */
+  /** Saved plan or previous swaps for the Bo3 sideboarding window. */
   sideboard_plan?: OverlaySideboardPlan | null;
 }
 
@@ -187,6 +196,7 @@ export interface Hotkeys {
   visibility: string;
   /** Toggles the opponent panel (registered only while it is on). */
   opponent: string;
+  bookmark?: string;
 }
 
 /** What the overlay looks like minimized: a rail on each screen edge, one small bar, or that bar as a plain black-and-white line. */
@@ -199,7 +209,7 @@ export type PanelStyle = 'full' | 'tracker';
 export type Palette = 'standard' | 'colorblind';
 
 export interface Settings {
-  /** Background slider, 0–1: only the charcoal ground (≈88 % at 1, gone at 0); text is always fully visible. */
+  /** Background slider, 0–1: only the charcoal ground (solid at 1, gone at 0); text is always fully visible. */
   opacity: number;
   /** The same, for the minimized rail on its own (it is small enough to want its own setting). */
   railOpacity: number;
@@ -210,6 +220,7 @@ export interface Settings {
   /** The panel's height cap in logical pixels (before Scale); the screen caps it too. */
   panelMaxHeight: number;
   dock: Dock;
+  opponentOnlyDock: 'left' | 'right';
   returnAfterSeconds: number;
   /** Owned by the shell (arrow, chevron, pin, hotkey); echoed here so a save round-trips it. */
   panelOpen: boolean;
@@ -233,6 +244,9 @@ export interface Settings {
   /** The opponent panel window, on the side opposite the deck panel. Chosen in the
       tracker's Settings → Panels like `deckPanel`. */
   opponentPanel: boolean;
+  opponentHistory: boolean;
+  showBookmarkIcon: boolean;
+  sideboardPopup: boolean;
   /** Owned by the shell (the opponent panel's arrow, chevron, pin, hotkey). */
   opponentOpen: boolean;
   opponentPinned: boolean;
@@ -240,6 +254,8 @@ export interface Settings {
   minimized: Minimized;
   /** The bar's shown items, left to right (`barModel.ts`); a pill not listed is hidden. Written by the bar's Customize. */
   barOrder: string[];
+  railOrder: import('./barModel').BarPillId[];
+  opponentRailOrder: import('./barModel').OppRailId[];
   panelStyle: PanelStyle;
   followArena: boolean;
   hideWhenArenaNotInFront: boolean;

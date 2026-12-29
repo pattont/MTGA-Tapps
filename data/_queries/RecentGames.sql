@@ -1,4 +1,5 @@
 select
+  g.id as game_id,
   g.started_at,
   g.ended_at,
   round(g.duration_seconds / 60.0, 1) as duration_minutes,

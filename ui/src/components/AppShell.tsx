@@ -6,6 +6,7 @@ import {
   ArrowLeftRight,
   Bot,
   CalendarClock,
+  ChartColumn,
   Coffee,
   Circle,
   ClipboardCheck,
@@ -51,6 +52,7 @@ import { REPLAY_ROUTE_HASH, REVIEW_ROUTE_HASH, STREAM_KIT_ROUTE_HASH, parseDeckF
 import type { ThemeName } from '../theme';
 import { buyMeACoffeeUrl } from '../supportLink';
 import { CardSearch } from './CardSearch';
+import { FeedbackButton } from './FeedbackButton';
 import { CollapseToggle } from './CollapseToggle';
 import { UpdateBanner, UpdateIndicator, UpdateNotices } from './UpdateIndicator';
 import { UpdateStatusContext, useUpdateStatus } from './useUpdateStatus';
@@ -62,6 +64,8 @@ interface AppShellProps {
   onToggleTheme: () => void;
   navItems?: AppNavItem[];
   heading: string;
+  pageName?: string;
+  search?: ReactNode;
   /** Small label shown after the heading, such as a Beta pill. */
   headingBadge?: ReactNode;
   /** Extra class for the main content area (e.g. the Live Log's
@@ -99,7 +103,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   'audit-summary': FileText,
   'audit-findings': AlertTriangle,
   'audit-danger': ShieldAlert,
-  'deck-combat': Swords,
+  'deck-combat': LayoutDashboard,
   'deck-turn-timing': Timer,
   'deck-draw-quality': Sparkles,
   'deck-interaction': Shield,
@@ -107,6 +111,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   'deck-opponents': Swords,
   'deck-trend': TrendingUp,
   'deck-cards': Layers,
+  'deck-mana-curve': ChartColumn,
   'deck-mulligans': Repeat,
   'deck-lands': Mountain,
   'deck-versions': GitBranch,
@@ -172,6 +177,8 @@ export function AppShell({
   onToggleTheme,
   navItems = dashboardNavItems,
   heading,
+  pageName = 'Overview',
+  search = <CardSearch />,
   headingBadge,
   mainClassName,
   children,
@@ -202,11 +209,11 @@ export function AppShell({
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
-  const [version, setVersion] = useState<string | null>(null);
+  const [build, setBuild] = useState<{ version: string; platform?: string } | null>(null);
   // Tracker-side update status, shared with Settings → Updates.
   const update = useUpdateStatus();
   const screenshotVersion = screenshotVersionParam();
-  const footerVersion = screenshotVersion ?? version;
+  const footerVersion = screenshotVersion ?? build?.version;
   // A build between releases prints "v0.7.9.dev260"; the commit and date stay in the tooltip.
   const shortVersion = displayVersion(footerVersion);
   // Green when the tracker is running (live or idle), red when it is not.
@@ -248,9 +255,9 @@ export function AppShell({
     let cancelled = false;
     fetch('/api/version')
       .then((response) => (response.ok ? response.json() : null))
-      .then((payload: { version?: string } | null) => {
+      .then((payload: { version?: string; platform?: string } | null) => {
         if (!cancelled && payload?.version) {
-          setVersion(payload.version);
+          setBuild({ version: payload.version, platform: payload.platform });
         }
       })
       .catch(() => {
@@ -292,15 +299,27 @@ export function AppShell({
 
   useEffect(() => {
     const sectionIds = navItems.filter((item) => !item.route && !item.page).map((item) => item.id);
-    const sections = sectionIds
+    if (!sectionIds.length) return;
+    const readSections = () => sectionIds
       .map((id) => document.getElementById(id))
       .filter((element): element is HTMLElement => Boolean(element));
-    if (sections.length === 0) {
-      return;
+    let sections = readSections();
+    // A deck can finish loading without rendering AppShell again. Wait only
+    // until the page replaces its loading message with the sections.
+    const main = document.getElementById('main-content');
+    let pending: MutationObserver | undefined;
+    if (!sections.length && main) {
+      pending = new MutationObserver(() => {
+        sections = readSections();
+        if (!sections.length) return;
+        pending?.disconnect();
+        updateActiveSection();
+      });
+      pending.observe(main, { childList: true });
     }
 
     function updateActiveSection() {
-      if (Date.now() < spySuppressedUntilRef.current) {
+      if (!sections.length || Date.now() < spySuppressedUntilRef.current) {
         return;
       }
       if (window.scrollY <= 1) {
@@ -330,6 +349,7 @@ export function AppShell({
     window.addEventListener('scroll', updateActiveSection, { passive: true });
     window.addEventListener('resize', updateActiveSection);
     return () => {
+      pending?.disconnect();
       window.removeEventListener('scroll', updateActiveSection);
       window.removeEventListener('resize', updateActiveSection);
     };
@@ -573,7 +593,7 @@ export function AppShell({
         <header className="topbar">
           <h2>{heading}{headingBadge ? <> {headingBadge}</> : null}</h2>
           <div className="topbar-actions">
-            <CardSearch />
+            {search}
             <button
               aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
               className="topbar-icon-link"
@@ -583,6 +603,7 @@ export function AppShell({
             >
               {theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
             </button>
+            <FeedbackButton pageName={pageName} build={build} />
             <a aria-label="Stream Kit" className="topbar-icon-link" href={STREAM_KIT_ROUTE_HASH} title="Stream Kit">
               <Radio aria-hidden="true" />
             </a>

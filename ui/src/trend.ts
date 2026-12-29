@@ -4,6 +4,8 @@ export const TREND_WINDOW = 30;
 
 export interface TrendPoint {
   rate: number;
+  games: number;
+  wins: number;
   started_at: string;
 }
 
@@ -17,7 +19,7 @@ export function rollingWinRates(rows: TrendRow[], window: number = TREND_WINDOW)
         wins += 1;
       }
     }
-    points.push({ rate: (100 * wins) / (i - start + 1), started_at: rows[i].started_at });
+    points.push({ games: i - start + 1, wins, rate: (100 * wins) / (i - start + 1), started_at: rows[i].started_at });
   }
   return points;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeQuickFilterId, quickFilterPredicate } from './quickFilters';
+import { normalizeQuickFilterId, quickFilterPredicate, recentGameSelection } from './quickFilters';
 
 const STANDARD_R1 = 'standard best-of-1 (ranked)';
 const STANDARD_U3 = 'standard best-of-3 (unranked)';
@@ -9,6 +9,13 @@ const CONSTRUCTED_EVENT = 'constructed event';
 const TRAD_SEALED = 'traditional sealed - msh';
 
 describe('format quick filters', () => {
+  it('names the recent selection without repeating standalone queue names', () => {
+    expect(recentGameSelection('brawl-standard')).toBe('Standard Brawl games');
+    expect(recentGameSelection('limited-quick-draft')).toBe('Quick Draft games');
+    expect(recentGameSelection('events')).toBe('events');
+    expect(recentGameSelection('modern-bo1')).toBe('Modern BO1 games');
+  });
+
   it('families match their ladder queues and nothing else', () => {
     expect(quickFilterPredicate('standard')(STANDARD_R1)).toBe(true);
     expect(quickFilterPredicate('standard')(HISTORIC_BRAWL)).toBe(false);

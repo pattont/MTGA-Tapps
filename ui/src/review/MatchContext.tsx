@@ -1,6 +1,6 @@
-import type { GameDetail, MatchGameRow, MatchSwaps } from '../api';
+import type { MatchGameRow, MatchSwaps } from '../api';
 import { CardLink } from '../components/CardLink';
-import { formatTurnDuration } from '../format';
+import { Section } from '../components/Section';
 import { matchGameWord, matchResultText } from '../share/matchReport';
 import type { ReviewLoss } from './reviewApi';
 import './matchContext.css';
@@ -57,73 +57,17 @@ export function Swaps({ value, totals = false }: { value: MatchSwaps | null | un
 export function MatchChanges({ games }: { games: MatchGameRow[] }) {
   const later = games.filter((g) => g.game_number != null && g.game_number > 1 && g.changes !== undefined);
   if (!later.length) return null;
-  return (
-    <div className="bo3-boarding">
-      <strong>Sideboard decisions</strong>
-      {later.map((g) => (
-        <div className="bo3-change" key={g.game_id}>
-          <strong>
-            Game {Number(g.game_number) - 1} → {g.game_number}
-          </strong>
-          <Swaps value={g.changes} />
-        </div>
-      ))}
+  const changes = later.map(g => (
+    <div className="bo3-change" key={g.game_id}>
+      <strong>
+        Game {Number(g.game_number) - 1} → {g.game_number}
+      </strong>
+      <Swaps value={g.changes} />
     </div>
-  );
-}
-
-export function MatchContext({
-  detail,
-  origin,
-  select,
-}: {
-  detail: GameDetail;
-  origin: string;
-  select: (id: string) => void;
-}) {
-  const games = detail.match_games ?? [];
-  if (detail.game.best_of !== 3 || !games.length) return null;
-  const result = matchResultText(
-    games.map((g) => g.outcome),
-    detail.game.match_result,
-  );
+  ));
   return (
-    <section className="bo3-context">
-      <div className="bo3-title">
-        <strong>
-          Best-of-3 · <span data-result={result.result}>{result.headline}</span>
-        </strong>
-        {result.note}
-        {origin !== detail.game.game_id && (
-          <button className="review-link-button" type="button" onClick={() => select(origin)}>
-            Return to Game {games.find((g) => g.game_id === origin)?.game_number} review
-          </button>
-        )}
-      </div>
-      <div className="bo3-games">
-        {games.map((g) => (
-          <button
-            key={g.game_id}
-            type="button"
-            aria-pressed={detail.game.game_id === g.game_id}
-            disabled={g.outcome !== 'win' && g.outcome !== 'loss'}
-            onClick={() => select(g.game_id)}
-          >
-            <strong>
-              Game {g.game_number ?? '?'} · <span data-result={g.outcome}>{matchGameWord(g.outcome)}</span>
-            </strong>
-            <span>
-              {g.went_first == null ? 'Order unknown' : g.went_first ? 'On the play' : 'On the draw'} ·{' '}
-              {g.total_turns ?? '–'} turns · {formatTurnDuration(g.duration_seconds)}
-            </span>
-            <span>
-              Life {g.player_life ?? '–'} / {g.opponent_life ?? '–'}
-              {g.mulligans != null ? ` · ${g.mulligans} mulligan${g.mulligans === 1 ? '' : 's'}` : ''}
-            </span>
-          </button>
-        ))}
-      </div>
-      <MatchChanges games={games} />
-    </section>
+    <Section id="game-sideboard" title="Sideboard Decisions">
+      <div className="bo3-boarding">{changes}</div>
+    </Section>
   );
 }

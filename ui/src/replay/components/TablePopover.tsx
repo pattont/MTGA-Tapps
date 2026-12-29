@@ -166,7 +166,7 @@ export function TablePopover({ prefs, hindsightAvailable, coachAvailable, onClos
         </label>
       )}
       <p className="replay-popover-shortcuts">
-        Shortcuts: Space play · ←/→ step · J/K turn · C next combat · Home/End · [ ] speed · G go to turn · B bookmark · Wheel or +/− zoom, drag to pan, 0 reset · T this panel
+        Shortcuts: Space play · ←/→ step · J/K turn · C next combat · Home/End · [ ] speed · G go to turn · B bookmark · N game notes · Wheel or +/− zoom, drag to pan, 0 reset · T this panel
       </p>
     </div>
   );

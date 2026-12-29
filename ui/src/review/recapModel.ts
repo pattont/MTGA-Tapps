@@ -5,7 +5,7 @@
  * what this returns. The timeline is the game page's own (`TimelineList`
  * over `timeline`), with both players' names taken out first.
  */
-import type { GameDetail, GameOpeningHandRow, GameShare, GameTimelineRow, OpponentVisibleCardRow } from '../api';
+import type { GameDetail, GameOpeningHandRow, GameShare, GameTimelineRow, LifePoint, OpponentVisibleCardRow } from '../api';
 import { lifeSeries } from '../ai/secondOpinion';
 import { replaceOpponentName } from '../share/names';
 
@@ -35,16 +35,10 @@ export interface RecapHand {
   label: string;
 }
 
-export interface RecapLifePoint {
-  turn: number;
-  you: number;
-  opp: number;
-}
-
 export interface GameRecap {
   hand: RecapHand | null;
-  /** Life at the start, then after each turn (the life chart). Empty without a timeline. */
-  life: RecapLifePoint[];
+  /** Recorded changes, falling back to end-of-turn totals from older timelines. */
+  life: LifePoint[];
   /** The game page's timeline rows with no player's name left in them. */
   timeline: GameTimelineRow[];
   theirCards: TheirCards;
@@ -89,13 +83,19 @@ export function timelineWithoutNames(
   }));
 }
 
+function timelineLife({ timeline, player, opponent }: GameDetail): LifePoint[] {
+  const points = lifeSeries(timeline ?? []);
+  if (!points.length) return [];
+  return [
+    { turn_number: 0, player_life: player.starting_life ?? 20, opponent_life: opponent.starting_life ?? 20 },
+    ...points.map(({ turn, you, opp }) => ({ turn_number: turn, player_life: you, opponent_life: opp })),
+  ];
+}
+
 export function gameRecap(detail: GameDetail, share: GameShare | null): GameRecap {
   const { player, opponent } = detail;
   const timeline = detail.timeline ?? [];
-  const points = lifeSeries(timeline);
-  const life: RecapLifePoint[] = points.length
-    ? [{ turn: 0, you: player.starting_life ?? 20, opp: opponent.starting_life ?? 20 }, ...points]
-    : [];
+  const life = detail.life_curve.length > 1 ? detail.life_curve : timelineLife(detail);
 
   const keptCards = [...(detail.opening_hand ?? [])]
     .filter((card) => card.display_name)

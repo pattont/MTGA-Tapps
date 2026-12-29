@@ -64,9 +64,9 @@ export function texturePriorities(
   return priorities;
 }
 
-export function useTexturePriorities(store: TextureStore, timeline: ReplayTimeline, layout: Layout, turn: number): void {
+export function useTexturePriorities(store: TextureStore, timeline: ReplayTimeline, layout: Layout, turn: number, exporting = false): void {
   const byTurn = useMemo(() => cardsByTurn(timeline.stream), [timeline]);
   useEffect(() => {
-    store.request(texturePriorities(timeline.stream, byTurn, layout, turn));
-  }, [store, timeline, byTurn, layout, turn]);
+    if (!exporting) store.request(texturePriorities(timeline.stream, byTurn, layout, turn));
+  }, [store, timeline, byTurn, layout, turn, exporting]);
 }

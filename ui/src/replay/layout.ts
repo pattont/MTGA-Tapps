@@ -43,9 +43,8 @@ export const MIN_TABLE_WIDTH = 7.2;
 /** Ultra-wide stages stop widening the felt here. */
 export const MAX_TABLE_WIDTH = 22;
 
-/** Half the gap between the two creature rows (attackers step into it). */
+/** Keep this gap clear during combat, including for raised flyers. */
 const CENTER_GAP = 0.26;
-const ATTACK_OFFSET = 0.3;
 /** Clear gap between the creature row and the lands/permanents row. */
 const BACK_ROW_GAP = 0.36;
 /** Lands and other permanents are drawn slightly smaller than creatures. */
@@ -287,7 +286,6 @@ export interface CardPlacement {
   row: PlacementRow;
   highlight: PlacementHighlight;
   tapped: boolean;
-  inferred: boolean;
   counters: Readonly<Record<string, number>>;
   power: string | null;
   toughness: string | null;
@@ -307,6 +305,7 @@ export interface CardPlacement {
   flying: boolean;
   /** On the battlefield and summoning sick: a purple sleep badge (`Zzz`) centered above its top edge. */
   sick?: boolean;
+  abilities?: string[];
   /** Removed this action: held dimmed in its battlefield slot (or, discarded, on the graveyard) with this chip. */
   removed: RemovalKind | null;
   /** The top card of a stack of identical tokens or lands: how many the stack holds (absent otherwise). */
@@ -330,6 +329,8 @@ export interface SeatMarkPlacement {
 export interface UnderCard {
   obj: ObjId;
   card: CardKey | null;
+  /** Estimated only when the wearer has no recorded ability snapshot. */
+  grants?: string[];
   /** 'exile' for a card the host exiled, else 'battlefield' for an attachment. */
   zone: Zone;
 }
@@ -459,10 +460,12 @@ interface Context {
   out: CardPlacement[];
 }
 
-/** A face-up creature with flying, printed (card `keywords`) or from a flying counter. */
-export function hasFlying(state: BoardState, object: ObjectState): boolean {
+/** A captured set overrides both printed flying and any flying counter. */
+export function hasFlying(state: BoardState, object: ObjectState, under: readonly UnderCard[] = NO_UNDER): boolean {
   if (object.faceDown) return false;
-  if (Object.keys(object.counters).some((type) => type.toLowerCase() === 'flying')) return true;
+  if (object.abilities) return object.abilities.includes('flying');
+  if (under.some(item => item.grants?.includes('flying'))) return true;
+  if (Object.entries(object.counters).some(([type, n]) => n > 0 && type.toLowerCase() === 'flying')) return true;
   return object.card ? (state.cards[object.card]?.keywords?.includes('flying') ?? false) : false;
 }
 
@@ -553,12 +556,12 @@ function placeObject(
     row,
     highlight: highlightOf(ctx, object.obj),
     tapped: object.tapped,
-    inferred: object.inferred,
     counters: object.counters,
     power: printedStat(ctx, object, 'power'),
     toughness: printedStat(ctx, object, 'toughness'),
     commander: isCommander(ctx, object),
     chosen: object.zone === 'battlefield' ? (object.chosen ?? null) : null,
+    abilities: object.abilities,
     under,
     castable: row === 'castable' ? (ctx.castable.get(object.obj) ?? null) : null,
     damage: object.zone === 'battlefield' ? marks?.damage || null : null,
@@ -739,6 +742,7 @@ function stackKey(ctx: Context, object: ObjectState, row: BattlefieldRow): strin
     object.controller,
     object.tapped,
     object.sick ?? false,
+    object.abilities ?? null,
     object.power,
     object.toughness,
     counters,
@@ -800,10 +804,20 @@ function placeGroup(
     const up = frame.opponent ? -1 : 1;
     const right = frame.opponent && frame.mirror ? -1 : 1;
     // The host slides away from its fan to keep the strips out of the next row.
-    const cardY = y + (ctx.state.attackers.has(object.obj) ? ATTACK_OFFSET : 0) - up * step.shift * scale;
-    const flying = row === 'creatures' && hasFlying(ctx.state, object);
+    const cardY = y - up * step.shift * scale;
+    const under = attachments.map((child): UnderCard => {
+      const item: UnderCard = { obj: child.obj, card: child.card, zone: child.zone };
+      // An exiled card can sit behind a creature just like an Aura.
+      // Only use actual attachments and never override Arena's set, even [].
+      if (row === 'creatures' && !object.faceDown && object.abilities === undefined &&
+          child.zone === 'battlefield' && !child.faceDown && child.card) {
+        const grants = ctx.state.cards[child.card]?.attachment_keywords;
+        if (grants?.length) item.grants = grants;
+      }
+      return item;
+    });
+    const flying = row === 'creatures' && hasFlying(ctx.state, object, under);
     const z = BASE_Z + 0.004 * (attached.length + 1) + i * 0.0005 + (flying ? FLYING_LIFT : 0);
-    const under = attachments.map((child): UnderCard => ({ obj: child.obj, card: child.card, zone: child.zone }));
     placeObject(ctx, frame, object, { x, y: cardY, z, scale }, row, object.card, frame.seat, under, flying);
     if (stack.length) ctx.out[ctx.out.length - 1].stackCount = stack.length + 1;
     if (piled) ctx.out[ctx.out.length - 1].tuckedCount = attachments.length;

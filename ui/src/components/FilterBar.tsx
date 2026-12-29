@@ -44,11 +44,14 @@ export function FilterBar({
   const hasFilters = Boolean(
     filters.deck ||
       filters.format ||
+      filters.queue ||
       filters.days ||
       filters.since ||
       filters.until ||
       filters.colors ||
-      filters.deckColors || filters.search,
+      filters.deckColors ||
+      filters.minGames ||
+      filters.search,
   );
   return (
     <div className="filter-bar" role="group" aria-label="Dashboard filters">

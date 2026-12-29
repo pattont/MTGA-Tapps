@@ -192,14 +192,14 @@ describe('AI Coach on your losses', () => {
   it('is absent while Losses review (or all AI) is off', async () => {
     const calls = stub({ status: status({ features: { game: true, sideboard: true, losses: false } }) });
     await renderSection();
-    expect(screen.queryByText(/AI Coach on your losses/u)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'AI Coach' })).not.toBeInTheDocument();
     expect(calls.map((call) => call.path)).toEqual(['/api/ai-review/status']);
   });
 
   it('is absent with fewer than 3 losses', async () => {
     stub({ lossCount: 2 });
     await renderSection();
-    expect(screen.queryByText(/AI Coach on your losses/u)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'AI Coach' })).not.toBeInTheDocument();
   });
 
   it('offers only 5, 10 and 20 losses and shows the cost before the click', async () => {
@@ -212,7 +212,9 @@ describe('AI Coach on your losses', () => {
       'Last 20 losses',
     ]);
     expect(await screen.findByText('About 0.1¢, at most 0.3¢.')).toBeInTheDocument();
-    expect(screen.getByText(/Sends short summaries of your 10 newest losses, about 1,810 tokens/u)).toBeInTheDocument();
+    expect(screen.getByText(/10 loss summaries and win statistics .*1,810 tokens/u)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Preview data' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Analyze losses' })).toBeEnabled();
     await act(async () => {
       fireEvent.change(select, { target: { value: '20' } });
     });
@@ -230,7 +232,7 @@ describe('AI Coach on your losses', () => {
       'href',
       '#/settings?section=settings-ai-group',
     );
-    expect(screen.queryByRole('button', { name: /Ask the AI Coach/u })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Analyze losses' })).not.toBeInTheDocument();
   });
 
   it('shows a saved answer, its actual cost, and lights up a pattern’s losses on hover', async () => {
@@ -239,7 +241,10 @@ describe('AI Coach on your losses', () => {
     expect(await screen.findByText('Control decks outlast you.')).toBeInTheDocument();
     expect(screen.getByText(/cost about 0\.1¢ \(OpenAI counted 1,800 tokens in, 600 out\)/u)).toBeInTheDocument();
     expect(screen.getByText(/The 3 newest of 12 losses, as short summaries\./u)).toBeInTheDocument();
-    expect(screen.getByText(/Looking again:/u)).toBeInTheDocument();
+    expect(screen.getByText('Key findings')).toBeInTheDocument();
+    expect(screen.getByText('What to try next')).toBeInTheDocument();
+    expect(screen.getByText('Games reviewed (3)').closest('details')).not.toHaveAttribute('open');
+    await userEvent.click(screen.getByText('Games reviewed (3)'));
     const chip = (letter: string) => document.querySelector(`.lr-chip[data-letter="${letter}"]`) as HTMLElement;
     expect(chip('A')).toHaveAttribute('href', '#/game/g1');
     // The first pattern is lit when the answer opens.
@@ -271,7 +276,7 @@ describe('AI Coach on your losses', () => {
     await renderSection();
     expect(await screen.findByRole('link', { name: 'Manage AI spending' })).toBeInTheDocument();
     expect(screen.getByText('Control decks outlast you.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Look again' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Analyze again' })).toBeDisabled();
   });
 
   it('the matchup variant sends its opponent deck', async () => {
@@ -299,7 +304,8 @@ describe('AI Coach on your losses', () => {
     await act(async () => {
       fireEvent.change(against, { target: { value: 'group:Lifegain' } });
     });
-    expect(screen.getByText('AI Coach on your losses to Lifegain')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'AI Coach' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Against' })).toHaveValue('group:Lifegain');
     expect(calls.filter((call) => call.path === '/api/ai-review/estimate').at(-1)?.body).toEqual({
       include_notes:false,filters:{},kind: 'losses',
       deck: 'Test Deck',

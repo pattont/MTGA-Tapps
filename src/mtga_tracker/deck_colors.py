@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import Counter
 
 from .colors import BASIC_LAND_COLORS, score_deck_colors
 
@@ -26,7 +27,7 @@ def _build():
 
         return CardDatabase().deck_color_index()
     except Exception:
-        return ({}, {})
+        return ({}, {}, {})
 
 
 def _refresh():
@@ -58,13 +59,33 @@ def warm():
     _index()
 
 
+def colors_from_title_ids(title_ids) -> str:
+    """Score an Untapped variant only when every relevant title is in Arena."""
+    if not title_ids:
+        return ""
+    index = _index()
+    names = index[2]
+    counts = Counter(title_ids)
+    if any(title_id not in names for title_id in counts):
+        return ""
+    cards = [
+        {"section": "Deck", "name": names[title_id], "quantity": qty}
+        for title_id, qty in counts.items()
+    ]
+    return _score_cards(cards, index)
+
+
 def deck_colors(cards) -> str:
     """WUBRG letters ("C" when colorless, "" when unknown) for saved-deck cards.
 
     ``cards`` are dicts with section, quantity, name and an optional arena_id;
     text imports have no arena_id and are matched by name instead.
     """
-    by_id, by_name = _index()
+    return _score_cards(cards, _index())
+
+
+def _score_cards(cards, index) -> str:
+    by_id, by_name, _ = index
     rows = []
     for card in cards:
         if card.get("section") not in COLOR_SECTIONS:

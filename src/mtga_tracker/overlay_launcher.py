@@ -7,9 +7,9 @@ lives and how to run it: the menu-bar app and the dashboard's Settings page
 both go through :class:`OverlayManager`, so "Start Overlay" in the menu bar and
 the "In-game overlay" toggle on the Settings page agree with each other.
 
-The overlay talks to the tracker only through the dashboard's
-``GET /api/overlay`` endpoint — it is launched with ``--api <dashboard url>``
-so it follows whichever port the dashboard actually bound.
+The overlay polls ``GET /api/overlay`` and sends live bookmark actions
+to the dashboard. Launching with ``--api <dashboard url>`` keeps both
+on whichever port the dashboard actually bound.
 """
 
 from __future__ import annotations

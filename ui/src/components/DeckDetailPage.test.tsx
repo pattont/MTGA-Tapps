@@ -1,4 +1,5 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeckDetail, SnapshotFilters } from '../api';
 import { fetchDeckDetail } from '../api';
@@ -91,12 +92,120 @@ describe('DeckDetailPage matchups', () => {
     return rendered;
   }
 
+  it('keeps actions in the banner without an empty filter row when filters are unavailable', async () => {
+    const { container } = await renderPage();
+    const actions = screen.getByRole('group', { name: 'Deck actions' });
+    expect(container.querySelector('.deck-banner')).toContainElement(actions);
+    expect(within(actions).getByRole('button', { name: 'Copy Deck List' })).toBeDisabled();
+    expect(container.querySelector('.filter-bar')).toBeNull();
+  });
+
+  it('keeps the deck colors directly after the deck name', async () => {
+    await renderPage({}, { ...DETAIL, deck_colors: 'WR' });
+    const name = screen.getByRole('heading', { name: 'Boros Mouse' });
+    expect(name.nextElementSibling).toBe(screen.getByRole('img', { name: 'Colors: W, R' }));
+  });
+
+  it('previews the signature card from its name and banner, leaving the backdrop decorative', async () => {
+    const user = userEvent.setup();
+    const { container } = await renderPage({}, {
+      ...DETAIL,
+      deck_visual: { ...DETAIL.deck_visual, image_url: '/art.jpg' },
+    });
+    expect(container.querySelector('.deck-art-backdrop')).toHaveAttribute('aria-hidden', 'true');
+    const line = screen.getByText('Signature card:');
+    expect(line).not.toHaveClass('card-preview-trigger');
+    const name = within(line).getByText('Mouse Mentor');
+    expect(name).toHaveClass('card-link', 'card-preview-trigger');
+    for (const trigger of [
+      name,
+      screen.getByRole('img', { name: 'Preview Mouse Mentor' }),
+    ]) {
+      await user.hover(trigger);
+      expect(await screen.findByRole('tooltip')).toHaveAttribute('data-card-name', 'Mouse Mentor');
+      await user.unhover(trigger);
+      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    }
+  });
+
+  it('keeps the deck sections and sidebar in the same order', async () => {
+    await renderPage();
+    const order = [
+      'deck-combat', 'deck-trend', 'deck-mana-curve', 'deck-interaction',
+      'deck-mulligans', 'deck-draw-quality', 'deck-turn-timing',
+      'deck-opponents', 'deck-cards', 'deck-versions', 'deck-lands',
+      'deck-formats', 'deck-games',
+    ];
+    expect(screen.getByRole('heading', { name: 'Deck Overview' })).toBeInTheDocument();
+    expect(screen.getByText('Playstyle')).toBeInTheDocument();
+    expect([...document.querySelectorAll('section.dashboard-section')].map(section => section.id)).toEqual(order);
+    expect(deckNavItems.filter(item => !item.route).map(item => item.id)).toEqual(order);
+  });
+
+  it('shows Overview format shares and keeps the deck and date filters in game links', async () => {
+    await renderPage({ days: 30 }, { ...DETAIL, formats: [{
+      format_label: 'Standard Best-of-1 (Ranked)', raw_formats: 'Ladder', games: 2, wins: 1,
+      losses: 1, win_rate: 50, duration_seconds: 240, timed_games: 1,
+    }] });
+    const formats = within(document.getElementById('deck-formats')!);
+    const toggle = within(formats.getByRole('group', { name: 'Format share by' }));
+    fireEvent.click(toggle.getByRole('button', { name: 'Time played' }));
+    expect(toggle.getByRole('button', { name: 'Time played' })).toHaveAttribute('aria-pressed', 'true');
+    const href = formats.getByRole('link', { name: /Standard/ }).getAttribute('href')!;
+    const params = new URLSearchParams(href.split('?')[1]);
+    expect(params.get('deck')).toBe('Boros Mouse');
+    expect(params.get('days')).toBe('30');
+    expect(params.get('queue')).toBe('Standard Best-of-1 (Ranked)');
+  });
+
+  it('compares per-game averages without exposing hidden draws or legacy damage', async () => {
+    await renderPage({}, {
+      ...DETAIL,
+      interaction_profile: {
+        games_tracked: 2,
+        player: { attack_steps: 1.5, damage_dealt: 15, removal_played: 1, removal_drawn: 2 },
+        opponent: { attack_steps: 3, damage_dealt: 20, removal_played: 0, removal_drawn: 7 },
+      } as DeckDetail['interaction_profile'],
+      turn_timing: {
+        player: { avg_total_seconds: 120, avg_turn_seconds: 30, turns_timed: 8, games: 2 },
+        opponent: { avg_total_seconds: 60, avg_turn_seconds: 15, turns_timed: 8, games: 2 },
+      },
+    });
+    const combat = within(document.getElementById('deck-interaction')!);
+    const attack = combat.getByText('Attack steps').closest('[role=row]')!;
+    expect(attack.querySelector('.battle-meter span')).toHaveStyle({ width: '50%' });
+    expect(combat.getByText('Damage dealt').closest('[role=row]')).toHaveTextContent('——');
+    expect(combat.getByText('2 drawn')).toBeInTheDocument();
+    expect(combat.queryByText('7 drawn')).not.toBeInTheDocument();
+    fireEvent.click(combat.getByRole('checkbox', { name: 'Comparison bars' }));
+    expect(attack.closest('.battle')).toHaveClass('plain');
+    const timing = within(screen.getByRole('table', { name: 'Deck turn timing' }));
+    expect(timing.getByRole('row', { name: 'You 2m 00s 30 sec' })).toBeInTheDocument();
+    expect(timing.getByRole('row', { name: 'Opponent 1m 00s 15 sec' })).toBeInTheDocument();
+  });
+
+  it('groups the three comparisons and aligns land counts with their percentages', async () => {
+    await renderPage({}, { ...DETAIL, land_profile: {
+      deck_size: 60, lands: 24, classified_games: 2, normal_games: 2, flood_games: 0, screw_games: 0,
+      avg_cards_drawn: 5, avg_lands_drawn: 2, lands_drawn_pct: 40,
+      avg_cards_seen: 12, avg_lands_seen: 5, lands_seen_pct: 41.7,
+      expected_lands_seen: 4.8, expected_land_pct: 40,
+    } });
+    expect([...document.querySelectorAll('.deck-consistency > section')].map(section => section.id)).toEqual([
+      'deck-mulligans', 'deck-draw-quality', 'deck-turn-timing',
+    ]);
+    const quality = within(screen.getByRole('table', { name: 'Deck draw quality' }));
+    expect(quality.getByRole('row', { name: 'Drawn 5 2 40%' })).toBeInTheDocument();
+    expect(quality.getByRole('row', { name: 'Seen 12 5 41.7%' })).toBeInTheDocument();
+    expect(quality.getByRole('row', { name: 'Expected lands 4.8 40%' })).toBeInTheDocument();
+  });
+
   it('has one Matchups section, and no Vs Opponent Colors section', async () => {
     await renderPage();
     const sections = [...document.querySelectorAll('section.dashboard-section')].map((section) => section.id);
     const opponents = sections.indexOf('deck-opponents');
     expect(opponents).toBeGreaterThanOrEqual(0);
-    expect(sections[opponents - 1]).toBe('deck-formats');
+    expect(sections[opponents - 1]).toBe('deck-turn-timing');
     expect(sections).not.toContain('deck-matchups');
     expect(sections).not.toContain('deck-opponent-colors');
     expect(screen.getAllByRole('heading', { name: 'Matchups' })).toHaveLength(1);
@@ -110,7 +219,7 @@ describe('DeckDetailPage matchups', () => {
 
   it('lists one Matchups entry in the sidebar in place of the two', () => {
     const ids = deckNavItems.map((item) => item.id);
-    expect(ids[ids.indexOf('deck-formats') + 1]).toBe('deck-opponents');
+    expect(ids[ids.indexOf('deck-turn-timing') + 1]).toBe('deck-opponents');
     expect(deckNavItems.find((item) => item.id === 'deck-opponents')?.label).toBe('Matchups');
     expect(ids).not.toContain('deck-matchups');
     expect(ids).not.toContain('deck-opponent-colors');
@@ -274,7 +383,7 @@ describe('DeckDetailPage mana curve', () => {
     window.history.replaceState(null, '', '#');
   });
 
-  it('sits before the deck list, from the newest list and the payload’s costs, the sideboard left out', async () => {
+  it('uses the newest main deck and the payload’s costs, leaving the sideboard out', async () => {
     fetchDetail.mockResolvedValue({
       ...DETAIL,
       deck_export: {
@@ -299,10 +408,6 @@ describe('DeckDetailPage mana curve', () => {
       await Promise.resolve();
     });
     await screen.findByRole('heading', { name: 'Mana Curve' });
-    const sections = [...document.querySelectorAll('section.dashboard-section')].map((section) => section.id);
-    expect(sections[sections.indexOf('deck-cards') - 1]).toBe('deck-mana-curve');
-    const ids = deckNavItems.map((item) => item.id);
-    expect(ids[ids.indexOf('deck-cards') - 1]).toBe('deck-mana-curve');
     const items = within(screen.getByRole('list', { name: 'Mana curve' })).getAllByRole('listitem');
     expect(items[1]).toHaveTextContent('1 mana: 2 cards (0 creatures, 2 other)');
     expect(items[2]).toHaveTextContent('2 mana: 4 cards (4 creatures, 0 other)');

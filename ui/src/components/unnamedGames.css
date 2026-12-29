@@ -1,0 +1,270 @@
+.deck-manager-modal.deck-manager-modal-wide.unnamed-games-modal {
+  width: min(1120px, calc(100% - 32px));
+  margin-block: 24px auto;
+}
+
+.unnamed-games-body {
+  display: grid;
+  gap: 12px;
+}
+
+.unnamed-games-body .empty-state {
+  margin: 0;
+  font-size: .88rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.unnamed-games-modal .card-preview {
+  max-width: calc(100% - 24px);
+}
+
+.unnamed-games-toolbar,
+.unnamed-games-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 0.88rem;
+}
+
+.unnamed-games-toolbar {
+  margin-top: 6px;
+}
+
+.unnamed-games-filter {
+  gap: 6px;
+  font-weight: 600;
+}
+
+.unnamed-games-filter input[type="number"] {
+  width: 66px;
+  height: 34px;
+  margin: 0;
+  padding: 6px 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.unnamed-games-filter input:hover:not(:disabled) {
+  border-color: var(--control-hover-border);
+}
+
+.unnamed-games-lands-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.unnamed-games-lands-toggle input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.unnamed-games-body .deck-name-change {
+  min-height: 34px;
+  font-size: 0.82rem;
+}
+
+.unnamed-games-body .deck-name-change:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.unnamed-games-count,
+.unnamed-games-error {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.unnamed-games-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.unnamed-games-count,
+.unnamed-game-colors > span:last-child {
+  color: var(--muted);
+}
+
+.unnamed-games-saved {
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.unnamed-games-error {
+  color: var(--danger);
+}
+
+.unnamed-games-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.unnamed-game {
+  min-width: 0;
+  padding: 12px;
+}
+
+.unnamed-game + .unnamed-game {
+  border-top: 1px solid var(--border);
+}
+
+.unnamed-game-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.88rem;
+}
+
+.unnamed-game-title,
+.unnamed-game-colors {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.unnamed-game-title {
+  margin-bottom: 4px;
+}
+
+.unnamed-game-facts small,
+.unnamed-game-actions small,
+.unnamed-game-cards {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.unnamed-game-title strong {
+  overflow-wrap: anywhere;
+}
+
+.unnamed-game-cards {
+  display: flex;
+  align-items: center;
+  margin-top: 9px;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+}
+
+.unnamed-game-cards .mulligan-card {
+  max-width: 100%;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 14px;
+  font-size: inherit;
+  line-height: 1.4;
+}
+
+[data-theme="light"] .unnamed-game-cards .mulligan-card > span {
+  color: color-mix(in srgb, currentColor 70%, var(--text));
+}
+
+.unnamed-game-lands {
+  margin-top: 6px;
+  font-size: 0.77rem;
+}
+
+.unnamed-game-lands .mulligan-card {
+  padding: 2px 8px;
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+.unnamed-game-cards .mulligan-card:hover {
+  border-color: currentColor;
+}
+
+.unnamed-game-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.unnamed-game-actions a {
+  font-size: 0.8rem;
+}
+
+.unnamed-game-editor {
+  margin-top: 12px;
+  scroll-margin-block: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  padding: 12px;
+  border-radius: 8px;
+}
+
+.unnamed-editor-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.unnamed-games-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  font-size: 0.85rem;
+}
+
+.unnamed-games-pagination button,
+.unnamed-games-error button {
+  font: inherit;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.unnamed-games-pagination button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (max-width: 650px) {
+  .deck-manager-modal.unnamed-games-modal {
+    padding: 14px;
+  }
+
+  .unnamed-games-count {
+    margin-left: 0;
+  }
+
+  .unnamed-game-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .unnamed-game-actions {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 370px) {
+  .unnamed-games-filter {
+    font-size: 0.8rem;
+  }
+
+  .unnamed-games-filter input[type="number"] {
+    width: 56px;
+    padding-inline: 4px;
+  }
+
+  .unnamed-game-editor .deck-name-editor-colors {
+    gap: 4px;
+  }
+}

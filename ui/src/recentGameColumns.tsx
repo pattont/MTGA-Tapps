@@ -7,6 +7,7 @@ import { ReplayLink } from './components/ReplayLink';
 import type { Column } from './components/SortableTable';
 import { drawStatusSortValue } from './drawStatus';
 import { formatDateTime, formatDuration, formatNumber, outcomeLabel, outcomeTone, shortFormatLabel } from './format';
+import { matchScore } from './matchResult';
 import { gameRouteHash } from './routes';
 
 /** A Recent Games row: the game, its draw numbers, and the Bo3 rollup's fields. */
@@ -39,6 +40,17 @@ export function formatLandsSeen(
   return landSeenPct === null || landSeenPct === undefined
     ? count
     : `${count} (${Math.ceil(landSeenPct)}%)`;
+}
+
+function resultLabel(row: RecentGameWithDrawQuality): string {
+  const label = outcomeLabel(row.outcome);
+  const { match_wins: wins, match_losses: losses } = row;
+  // Only a decisive game score belongs beside the result. The flyout explains early endings.
+  if (!row.match_row || wins == null || losses == null || Math.max(wins, losses) !== 2 || wins === losses) {
+    return label;
+  }
+  const { score, note } = matchScore(row);
+  return note ? label : `${label} ${score}`;
 }
 
 /**
@@ -101,7 +113,7 @@ export function makeRecentGameColumns({
     {
       key: 'outcome',
       header: 'Outcome',
-      render: (row) => <Badge tone={outcomeTone(row.outcome)}>{outcomeLabel(row.outcome)}</Badge>,
+      render: (row) => <Badge tone={outcomeTone(row.outcome)}>{resultLabel(row)}</Badge>,
       sortValue: (row) => row.outcome,
       center: true,
     },
@@ -114,7 +126,11 @@ export function makeRecentGameColumns({
     {
       key: 'is_flood',
       header: 'Draw Status',
-      render: (row) => <DrawStatusBadge row={row} />,
+      render: (row) => (
+        <span className={row.match_row ? 'match-draw-status' : undefined}>
+          <DrawStatusBadge row={row} />
+        </span>
+      ),
       sortValue: drawStatusSortValue,
       center: true,
     },
@@ -123,7 +139,9 @@ export function makeRecentGameColumns({
       header: 'Play/Draw',
       render: (row) =>
         row.went_first == null ? null : (
-          <Badge tone={row.went_first ? 'play' : 'drawside'}>{row.went_first ? 'Play' : 'Draw'}</Badge>
+          <Badge tone={row.went_first ? 'play' : 'drawside'} title={row.match_row ? 'Play/Draw in Game 1' : undefined}>
+            {row.went_first ? 'Play' : 'Draw'}
+          </Badge>
         ),
       sortValue: (row) => row.went_first ?? -1,
       center: true,
@@ -162,7 +180,7 @@ export function makeRecentGameColumns({
       sortable: false,
       // Bo3 rollups have no single game to watch; each nested game row has one.
       render: (row) =>
-        row.match_row ? null : (
+        row.match_row ? <span className="match-replay-space replay-wide-only" aria-hidden="true" /> : (
           <ReplayLink
             availability={row.replay}
             gameId={row.game_id}

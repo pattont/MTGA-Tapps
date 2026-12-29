@@ -1,0 +1,156 @@
+:is(#trend, #rank-progress, #deck-trend) > .section-heading {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+:is(#trend, #rank-progress) select {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: .82rem;
+}
+:is(#trend, #rank-progress) select:hover { border-color: var(--control-hover-border); }
+
+.trend-layout, .rank-overview {
+  padding: 8px 16px 12px;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.trend-caption, .trend-summary, .trend-summary > div, .trend-caption > span, .history-key {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--muted);
+  font-size: .78rem;
+}
+.trend-caption { justify-content: space-between; margin-bottom: 6px; }
+.trend-summary > div { gap: 5px; }
+.trend-summary strong { font-size: .95rem; color: var(--text); }
+.trend-summary > div:nth-child(2) strong, .rank-losses { color: var(--danger); }
+.trend-summary > div:nth-child(3) strong, .rank-wins { color: var(--success); }
+.trend-caption > span, .history-key { align-items: center; }
+.history-key { gap: 6px; }
+.history-key::before { content: ''; border-top: 2px dashed var(--accent); width: 24px; }
+
+.trend-chart { margin: 0; padding: 10px 6px 0 76px; }
+.win-trend { padding-inline: 46px 44px; }
+.history-plot { position: relative; height: 136px; }
+.history-plot svg {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  cursor: crosshair;
+}
+.history-plot svg:focus-visible, .rank-footer :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.history-plot svg path { pointer-events: none; stroke-linejoin: round; }
+.history-earlier { stroke-dasharray: 5 4; opacity: .7; }
+.history-tick {
+  position: absolute;
+  width: 100%;
+  border-top: 1px dashed var(--border);
+  color: var(--muted);
+  font-size: .73rem;
+}
+.history-tick.emphasis { border-color: var(--subtle); }
+.history-tick span { position: absolute; right: calc(100% + 8px); transform: translateY(-55%); white-space: nowrap; }
+.history-plot .trend-point {
+  width: 10px;
+  height: 10px;
+  position: absolute;
+  pointer-events: none;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--accent-strong);
+  border: 1.5px solid var(--panel);
+}
+.history-plot .trend-point-start { background: var(--muted); }
+.history-plot .trend-point-high { background: var(--success); }
+.history-plot .trend-point-low { background: var(--danger); }
+.history-plot .trend-point-hover { width: 12px; height: 12px; border-color: var(--text); }
+.history-plot .chart-axis-float-right {
+  position: absolute;
+  transform: translate(9px, -50%);
+  color: var(--accent-strong);
+  font-size: .8rem;
+  font-weight: 700;
+}
+.history-plot .chart-tooltip {
+  width: max-content;
+  max-width: min(100%, 260px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.history-plot .chart-tooltip b { color: var(--text); }
+.trend-chart .trend-axis { margin-top: 12px; color: var(--muted); }
+.rank-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr));
+  gap: 8px;
+  margin: 2px 0 8px;
+}
+.rank-cards > div {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--muted);
+  line-height: 1.2;
+}
+.rank-cards > .rank-current {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--card-accent-bg);
+}
+.rank-cards > div > span { font-weight: 650; text-transform: uppercase; font-size: .68rem; letter-spacing: .045em; }
+.rank-cards strong { font-size: 1.14rem; color: var(--text); }
+.rank-current strong { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; color: var(--accent-strong); }
+.rank-cards small, .rank-footer { font-size: .77rem; }
+.rank-steps { display: inline-flex; gap: 3px; transform: skewX(-14deg); }
+.rank-steps i { width: 9px; height: 6px; background: var(--border); }
+.rank-steps .filled { background: var(--accent-strong); }
+.rank-losses { margin-left: .35em; }
+.rank-footer:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  color: var(--muted);
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  margin-top: 10px;
+  padding-top: 9px;
+}
+.rank-footer summary, .rank-footer label, .rank-footer input { cursor: pointer; }
+.rank-footer b { color: var(--text); margin-inline: 8px; }
+.rank-footer input { vertical-align: middle; margin: 0 4px 0 0; accent-color: var(--accent); }
+.rank-footer :is(label, summary):hover { color: var(--accent-strong); }
+.rank-footer p { margin: 7px 0 0; }
+@container (max-width: 830px) {
+  .rank-steps { display: none; }
+}
+@container (max-width: 696px) {
+  .rank-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 480px) {
+  .rank-cards > div { padding: 7px; }
+  .trend-layout .trend-caption { gap: 6px; }
+  .rank-cards strong { font-size: 1rem; }
+  .trend-chart .trend-axis { margin-inline: -40px -4px; flex-wrap: wrap; gap: 3px; }
+  .win-trend .trend-axis { margin-right: -40px; }
+  .rank-progress-chart .trend-axis { margin-left: -70px; }
+  .trend-chart .trend-axis-record { order: 3; width: 100%; }
+  .trend-summary { flex: 1 0 100%; justify-content: space-between; column-gap: 6px; }
+  .trend-summary > div { flex-direction: column; gap: 2px; }
+}

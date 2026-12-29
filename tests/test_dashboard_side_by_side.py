@@ -310,7 +310,7 @@ def test_the_overview_is_made_ready_at_launch_for_a_long_history_only(tmp_path, 
     thread = dashboard.warm_overview(tmp_path / "." / db_path.name)
     thread.join(10)
     assert built == [1]
-    body = dashboard.snapshot_body(db_path, trend_days=30)
+    body = dashboard.snapshot_body(db_path, trend_days=30, chart_context=True)
     assert built == [1]
     assert json.loads(body)["summary"]["games"] > 0
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LiveGameRow, LivePayload } from './api';
-import { todayGames, todayView } from './liveToday';
+import { groupTodayGames, todayGames, todayMatchResult, todayView } from './liveToday';
 
 const NOW = new Date(2026, 10, 9, 21, 0, 0).getTime();
 
@@ -43,6 +43,17 @@ function payload(overrides: Partial<LivePayload> = {}): LivePayload {
 }
 
 describe('todayView', () => {
+  it('groups older tracker IDs by session and match, never declaring a one-game lead a win', () => {
+    const games = payload().games.map((row, i) => ({
+      ...row, best_of: 3, id: i < 3 ? `S2:match:4:game:${3 - i}` : 'S1:match:4:game:1',
+    }));
+    const [series, other] = groupTodayGames(games);
+    expect(series.games).toEqual(games.slice(0, 3));
+    expect(todayMatchResult(series.games).text).toBe('Won 2–1');
+    expect(todayMatchResult(other.games)).toEqual({ outcome: null, text: 'Game score 0–1' });
+    expect(todayMatchResult([{ ...games[0], match_wins: 2, match_losses: 1 }]).text).toBe('Won 2–1');
+  });
+
   it('reads today across tracker sessions: record, sides, streak and decks', () => {
     expect(todayView(payload(), NOW)).toEqual({
       wins: 2,

@@ -7,12 +7,14 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from dataclasses import dataclass
 from typing import Any, Iterator
 
 import requests
 
 from mtga_deck_downloader.config import YouTubeCreatorConfig
+from mtga_deck_downloader.fetching import FetchCache, check_cancelled
 from mtga_deck_downloader.models import DeckEntry, DeckFetchResult
 from mtga_deck_downloader.scrapers.common import ScrapeError, create_session
 from mtga_deck_downloader.scrapers.youtube_decklist import (
@@ -138,8 +140,14 @@ class YouTubeScraper:
     WORKERS = 3
     DEADLINE_SECONDS = 60
 
+    def __init__(self):
+        # Keep verified videos across normal list expiry and partial retries.
+        # An explicit Refresh replaces the scraper, including this cache.
+        self._videos = FetchCache(capacity=256, ttl=1800)
+
     @staticmethod
     def _request(session: requests.Session, method: str, url: str, deadline: float, **kwargs):
+        check_cancelled()
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise ScrapeError("YouTube lookup timed out. Please try again.")
@@ -250,6 +258,11 @@ class YouTubeScraper:
             listing = self._listing(bootstrap, creator.channel, deadline)
 
             def fetch(video_id):
+                check_cancelled()
+                key = (listing.channel_id, video_id, listing.name, creator.name, creator.short_name)
+                cached = self._videos.get(key)
+                if cached is not None:
+                    return cached
                 if blocked.is_set():
                     raise YouTubeBlocked("YouTube is limiting requests. Please try again later.")
                 if not hasattr(local, "session"):
@@ -288,7 +301,7 @@ class YouTubeScraper:
                 imported = import_deck_name(title, creator.short_name or display_name)
                 date = payload.get("microformat", {}).get("playerMicroformatRenderer", {})
                 notes = f"Creator: {display_name} | Video title: {title}"
-                return DeckEntry(
+                deck = DeckEntry(
                     name=name,
                     source_site="youtube.com",
                     source_url=f"https://www.youtube.com/watch?v={video_id}",
@@ -300,12 +313,16 @@ class YouTubeScraper:
                     notes=moxfield_note(notes, moxfield_url, imported) if moxfield_url else notes,
                 )
 
+                self._videos[key] = deck
+                return deck
+
             decks = {}
             errors = []
             try:
                 with ThreadPoolExecutor(max_workers=self.WORKERS) as pool:
                     futures = {
-                        pool.submit(fetch, video_id): video_id for video_id in listing.video_ids
+                        pool.submit(copy_context().run, fetch, video_id): video_id
+                        for video_id in listing.video_ids
                     }
                     for future in as_completed(futures):
                         try:

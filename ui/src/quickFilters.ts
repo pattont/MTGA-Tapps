@@ -132,6 +132,17 @@ export function resolveQuickFilter(
   return null;
 }
 
+/** Queue labels for Limited and Brawl already stand alone, unlike "BO3 Ranked". */
+export function recentGameSelection(id: string): string {
+  const selected = resolveQuickFilter(id);
+  if (!selected || selected.family.id === 'all') return 'games';
+  const { family, refinement } = selected;
+  if (family.id === 'events') return 'events';
+  if (!refinement) return `${family.label} games`;
+  if (family.id === 'limited' || family.id === 'brawl') return `${refinement.label} games`;
+  return `${family.label} ${refinement.label} games`;
+}
+
 /** The row filter for a selected chip id (lowercased format labels). */
 export function quickFilterPredicate(id: string): (formatLabelLower: string) => boolean {
   const resolved = resolveQuickFilter(normalizeQuickFilterId(id));

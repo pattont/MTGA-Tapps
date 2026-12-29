@@ -64,7 +64,7 @@ def fake_manager(monkeypatch):
 @pytest.fixture
 def server(tmp_path, fake_manager):
     instance = dashboard.create_dashboard_server("127.0.0.1", 0, db_path=tmp_path / "t.sqlite3")
-    thread = threading.Thread(target=instance.serve_forever, daemon=True)
+    thread = threading.Thread(target=instance.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     yield instance
     instance.shutdown()

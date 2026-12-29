@@ -1,0 +1,528 @@
+.dashboard-main:has(.game-summary) {
+  container: game-page / inline-size;
+  isolation: isolate;
+}
+
+.dashboard-main:has(.game-summary) > .deck-art-backdrop {
+  z-index: -1;
+}
+
+.game-summary > .back-link {
+  margin-bottom: 12px;
+}
+
+.game-banner,
+.game-metrics {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.game-header-row {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 14px 22px;
+  border-radius: 10px 10px 0 0;
+  background: linear-gradient(110deg, var(--panel), var(--panel-strong));
+}
+
+.game-header-row > .game-detail-actions {
+  align-self: flex-end;
+}
+
+.game-header-row:only-child {
+  border-radius: inherit;
+}
+
+.game-banner-art {
+  position: absolute;
+  z-index: -1;
+  inset: 0 34% 0 auto;
+  width: min(560px, 46%);
+  transform: translateX(50%);
+  background-size: cover;
+  background-position: center 14%;
+  border-radius: inherit;
+  mask-image: linear-gradient(90deg, transparent, #0003 20%, #000e 54%, transparent);
+}
+
+.game-header-row > .deck-detail-title {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.game-summary .game-header-row > .deck-detail-title {
+  flex: 1 1 0;
+  max-width: max(440px, 56%);
+}
+
+.game-result,
+.game-pairing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.game-result,
+.game-metadata {
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.game-pairing {
+  margin: 4px 0;
+  align-items: baseline;
+  font-size: clamp(1.2rem, 2cqi, 1.45rem);
+  letter-spacing: normal;
+}
+
+.game-pairing-deck,
+.game-pairing-opponent {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.game-pairing .color-pips { flex: none; }
+
+.game-pairing-opponent > span:first-child {
+  color: var(--muted);
+  font-size: 0.72em;
+  font-weight: 500;
+}
+
+.game-pairing-deck .deck-link {
+  color: var(--text);
+}
+
+.game-metadata {
+  display: block;
+}
+
+.game-scoreboard,
+.game-scoreboard nav {
+  display: flex;
+}
+
+.game-scoreboard {
+  background: var(--surface);
+  border-block: 1px solid var(--border);
+}
+
+.game-scoreboard:only-child {
+  border-bottom: 0;
+  border-radius: 0 0 10px 10px;
+}
+
+.game-score,
+.game-scoreboard nav > * {
+  display: flex;
+  gap: 4px 10px;
+  justify-content: center;
+  padding: 13px 16px;
+  font-size: 0.9rem;
+}
+
+.game-score {
+  flex: 0 0 20%;
+  flex-direction: column;
+  padding-left: 22px;
+}
+
+.game-score strong {
+  white-space: nowrap;
+  font-size: 1.05rem;
+}
+
+.game-scoreboard nav {
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.game-scoreboard nav > * {
+  flex: 1 1 110px;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  color: var(--text);
+  border-left: 1px solid var(--border);
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.review-gd-summary .game-scoreboard nav button {
+  container: game-tab / inline-size;
+}
+
+.game-tab-result {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.game-tab-result .badge {
+  min-height: 20px;
+  padding: 1px 7px;
+  font-size: 0.75rem;
+}
+
+@container game-tab (max-width: 280px) {
+  .game-scoreboard nav small { width: 100%; text-align: center; }
+}
+
+@container game-tab (max-width: 160px) {
+  .game-scoreboard nav strong { width: 100%; text-align: center; }
+  .game-tab-result { gap: 5px; }
+  .game-tab-result .badge { padding-inline: 5px; }
+}
+
+@container game-tab (max-width: 100px) {
+  .game-tab-divider { display: none; }
+  .game-tab-time { display: block; }
+}
+
+.game-scoreboard :is(small, .game-score span) {
+  font-size: 0.84rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.game-scoreboard [data-tone="win"] { color: var(--success); }
+.game-scoreboard [data-tone="loss"] { color: var(--danger); }
+.game-scoreboard [data-tone="draw"] { color: var(--draw); }
+
+/* On Game Detail the outcome leads, with starting order and timing below it. */
+.game-summary .game-scoreboard nav > * {
+  container: game-link / inline-size;
+  position: relative;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-content: normal;
+  gap: 5px;
+  padding: 12px 6px;
+  line-height: 1.25;
+  border: 0;
+}
+
+.game-summary .game-scoreboard nav > * + *::before {
+  content: '';
+  position: absolute;
+  inset: 24% auto 24% 0;
+  width: 1px;
+  background: var(--border);
+}
+
+.game-tab-title,
+.game-tab-details {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 10px;
+}
+
+.game-tab-title strong { font-size: 0.97rem; }
+.game-tab-title [data-tone] { font-size: 0.88rem; }
+
+.game-tab-details {
+  gap: 6px;
+  font-size: 0.81rem;
+  color: var(--muted);
+}
+
+.game-scoreboard .game-tab-details small { font-size: inherit; }
+.game-tab-details small:not(:first-child)::before { content: '·'; margin-right: 6px; }
+
+.game-scoreboard [aria-current="page"] {
+  background: color-mix(in srgb, var(--nav-active-bg) 75%, var(--panel));
+  box-shadow: inset 0 -4px var(--accent);
+}
+
+.game-scoreboard [aria-current="page"] .game-tab-title strong {
+  color: var(--accent-strong);
+}
+
+.game-scoreboard [aria-current="page"]::after {
+  content: '';
+  position: absolute;
+  bottom: 4px;
+  border-inline: 6px solid transparent;
+  border-bottom: 5px solid var(--accent);
+}
+
+@container game-link (max-width: 155px) {
+  .game-tab-title { gap: 5px; }
+  .game-tab-title strong { font-size: 0.86rem; }
+  .game-tab-title [data-tone] { font-size: 0.8rem; }
+  .game-tab-details { flex-direction: column; align-items: center; gap: 3px; }
+  .game-tab-details small:not(:first-child)::before { content: none; }
+  .game-tab-details small { text-align: center; }
+  .game-tab-time { white-space: nowrap; }
+}
+
+@container game-link (max-width: 105px) {
+  .game-tab-title { gap: 4px; }
+  .game-tab-title strong { font-size: 0.78rem; white-space: nowrap; }
+  .game-tab-title [data-tone] { font-size: 0.75rem; }
+  .game-tab-divider { display: none; }
+  .game-tab-time { display: block; }
+}
+
+.game-scoreboard a:hover {
+  background: var(--row-hover-bg);
+}
+
+.game-scoreboard a:focus-visible,
+.game-draw-help summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Keep consecutive sideboard comparisons together when there is room. */
+.game-match .bo3-boarding {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+  gap: 10px 22px;
+  padding: 0 16px 16px;
+  border: 0;
+}
+
+#game-sideboard {
+  margin: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  box-shadow: none;
+}
+
+.game-match .bo3-swaps > div {
+  position: relative;
+  padding-left: 40px;
+}
+
+.game-match .bo3-swaps b {
+  position: absolute;
+  left: 0;
+  top: 3px;
+}
+
+.game-match .bo3-change {
+  align-content: start;
+  gap: 6px 10px;
+}
+
+.game-match .bo3-swaps > div > span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.game-match .bo3-swaps .card-link {
+  white-space: normal;
+}
+
+.game-metrics {
+  overflow: clip;
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: 2fr 1fr 1.55fr 1fr 1fr 1.1fr;
+  gap: 1px;
+  background: var(--border);
+}
+
+.game-metrics:has(.deck-name-edit-card) {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.game-metrics .metric-card,
+.draw-quality-grid .metric-card {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  min-width: 0;
+  min-height: 0;
+  gap: 4px 8px;
+  grid-template-areas: 'label icon' 'value value';
+  padding: 14px 16px;
+}
+
+.game-metrics .metric-card-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.game-metrics .metric-card strong {
+  font-size: 1.2rem;
+}
+
+.game-metrics .text-play,
+.game-metrics .text-drawside,
+.game-metrics .deck-type-name {
+  font-weight: inherit;
+}
+
+:is(#game-draws, #game-played, #game-opponent-cards) tfoot td {
+  border-bottom: 0;
+}
+
+.game-insights {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 12px;
+}
+
+.game-insights .dashboard-section-collapsed {
+  align-self: start;
+}
+
+.game-pace {
+  display: grid;
+  gap: 14px;
+  padding: 0 16px 14px;
+  font-size: 0.82rem;
+}
+
+.game-pace-values {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 6px;
+}
+
+.game-pace-values strong {
+  margin-left: auto;
+  font-size: 1rem;
+}
+
+.game-pace-track {
+  height: 6px;
+  border-radius: 4px;
+  background: var(--border);
+}
+
+.game-pace-track > div {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--life-you);
+}
+
+.game-pace > div:nth-child(2) .game-pace-track > div {
+  background: var(--life-opp);
+}
+
+.game-pace p,
+.game-pace-values span:last-child,
+.game-draw-help {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.draw-quality-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0 16px 14px;
+}
+
+.draw-quality-grid .metric-card {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'label' 'value';
+  padding: 0;
+  align-content: space-between;
+  background: transparent;
+}
+
+.draw-quality-grid .metric-card strong {
+  font-size: 1.1rem;
+}
+
+.game-draw-help {
+  padding: 0 16px 12px;
+}
+
+.game-draw-help summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.game-draw-help summary:hover {
+  color: var(--text);
+}
+
+.game-draw-help p {
+  margin: 6px 0 0;
+}
+
+@container game-page (max-width: 1100px) {
+  .game-metrics .metric-card-icon { display: none; }
+  .game-metrics .metric-card { padding-inline: 12px; }
+  .game-banner-art { opacity: 0.65; }
+}
+
+@container game-page (max-width: 960px) {
+  .game-insights {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .game-metrics,
+  .game-metrics:has(.deck-name-edit-card) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .game-metrics:has(.deck-name-edit-card) .metric-card:last-child {
+    grid-column: span 2;
+  }
+}
+
+@container game-page (max-width: 650px) {
+  .game-header-row { padding-inline: 16px; }
+  .game-banner-art {
+    width: 100%;
+    right: 0;
+    transform: none;
+    opacity: 0.25;
+    mask-image: linear-gradient(90deg, transparent, black);
+  }
+  .game-summary .game-header-row > .deck-detail-title { max-width: none; }
+  .game-scoreboard { flex-direction: column; }
+  .game-score { flex-flow: row wrap; align-items: baseline; padding: 10px; }
+  .game-scoreboard nav { border-top: 1px solid var(--border); }
+  .game-scoreboard nav > * { flex-basis: 80px; }
+  .review-gd-summary .game-scoreboard nav > * { gap: 3px 6px; padding: 10px 4px; }
+  .game-scoreboard nav > :first-child { border-left: 0; }
+  .game-scoreboard nav small { font-size: 0.72rem; }
+  .game-match .bo3-boarding { padding: 0 12px 12px; }
+  .game-match .bo3-swaps > div { gap: 5px; }
+  .draw-quality-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container game-page (max-width: 560px) {
+  .game-summary .game-header-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 10px;
+  }
+
+  /* Keep the full width for both names. Share sits beside the metadata. */
+  .game-header-row > .deck-detail-title,
+  .game-summary .game-header-row h2 { display: contents; }
+  .game-summary :is(.game-result, .game-pairing) { grid-column: 1 / -1; }
+  .game-summary .game-metadata { overflow-wrap: anywhere; }
+
+  .game-metrics,
+  .game-metrics:has(.deck-name-edit-card) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

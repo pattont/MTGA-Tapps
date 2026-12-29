@@ -5,8 +5,14 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import urljoin
 
+from mtga_deck_downloader.fetching import FetchCache, check_cancelled
 from mtga_deck_downloader.models import DeckEntry
-from mtga_deck_downloader.scrapers.common import ScrapeError, create_session
+from mtga_deck_downloader.scrapers.common import (
+    ScrapeError,
+    SessionPool,
+    create_session,
+    listing_color_letters,
+)
 
 
 class TCGPlayerScraper:
@@ -26,10 +32,14 @@ class TCGPlayerScraper:
     MAX_EVENT_DECK_PAGES = 5
 
     def __init__(self) -> None:
-        self._session = create_session()
-        self._session.headers.update({"Accept-Language": "en-US,en;q=0.9"})
-        self._deck_payload_cache: dict[str, dict[str, Any] | None] = {}
-        self._event_decks_cache: dict[tuple[str, str], list[DeckEntry]] = {}
+        def new_session():
+            session = create_session()
+            session.headers.update({"Accept-Language": "en-US,en;q=0.9"})
+            return session
+
+        self._session = SessionPool(new_session, size=2)
+        self._deck_payload_cache = FetchCache()
+        self._event_decks_cache = FetchCache()
 
     def fetch_trending_decks(self, limit: int = DEFAULT_DECK_LIMIT) -> list[DeckEntry]:
         payload = self._get_json(
@@ -121,9 +131,10 @@ class TCGPlayerScraper:
         if not event.event_date:
             raise ScrapeError("Selected TCGPlayer event did not include an event date.")
 
-        cache_key = (event.name, event.event_date)
-        if cache_key in self._event_decks_cache:
-            return list(self._event_decks_cache[cache_key][:limit])
+        cache_key = (event.name, event.event_date, limit)
+        cached = self._event_decks_cache.get(cache_key)
+        if cached is not None:
+            return list(cached[:limit])
 
         results: list[DeckEntry] = []
         seen_urls: set[str] = set()
@@ -131,6 +142,7 @@ class TCGPlayerScraper:
         event_date = event.event_date.strip()
 
         for page_index in range(self.MAX_EVENT_DECK_PAGES):
+            check_cancelled()
             offset = page_index * self.EVENT_DECK_PAGE_SIZE
             payload = self._get_json(
                 self.SEARCH_URL,
@@ -154,7 +166,16 @@ class TCGPlayerScraper:
                 entry = self._parse_latest_row(row)
                 if entry is None or entry.source_url in seen_urls:
                     continue
-                detailed = self._hydrate_from_payload(entry)
+                # The search date is the post date. Only deckData.eventDate
+                # identifies the tournament, which can recur under the same name.
+                check_cancelled()
+                if entry.event_name and entry.event_name != event_name:
+                    continue
+                if entry.event_date and entry.event_date != event_date:
+                    continue
+                detailed = entry
+                if not entry.event_name or not entry.event_date:
+                    detailed = self._hydrate_from_payload(entry)
                 if detailed.event_name != event_name or detailed.event_date != event_date:
                     continue
                 matched_this_page += 1
@@ -169,7 +190,8 @@ class TCGPlayerScraper:
                 break
 
         results.sort(key=self._placement_sort_key)
-        self._event_decks_cache[cache_key] = list(results)
+        if results:
+            self._event_decks_cache[cache_key] = list(results)
         return results[:limit]
 
     def fetch_deck_text(self, deck_url: str) -> str | None:
@@ -196,8 +218,9 @@ class TCGPlayerScraper:
     def _get_deck_payload(self, deck_id: str) -> dict[str, Any] | None:
         if not deck_id:
             return None
-        if deck_id in self._deck_payload_cache:
-            return self._deck_payload_cache[deck_id]
+        cached = self._deck_payload_cache.get(deck_id)
+        if cached is not None:
+            return cached
 
         payload = self._get_json(
             self.DECK_URL.format(deck_id=deck_id),
@@ -205,11 +228,17 @@ class TCGPlayerScraper:
         )
         result = payload.get("result") if isinstance(payload, dict) else None
         if not isinstance(result, dict):
-            self._deck_payload_cache[deck_id] = None
             return None
 
-        self._deck_payload_cache[deck_id] = result
+        if result.get("cards") and result.get("deck"):
+            self._deck_payload_cache[deck_id] = result
         return result
+
+    @staticmethod
+    def _stats_colors(deck: dict) -> str | None:
+        stats = deck.get("stats")
+        colors = stats.get("colors") if isinstance(stats, dict) else None
+        return listing_color_letters(colors.get("color")) if isinstance(colors, dict) else None
 
     def _parse_trending_row(self, row: Any) -> DeckEntry | None:
         if not isinstance(row, dict):
@@ -232,6 +261,7 @@ class TCGPlayerScraper:
             source_site="tcgplayer.com",
             source_url=urljoin(self.BASE_URL, canonical),
             format_label=self._format_label(str(deck.get("format") or "standard")),
+            colors=self._stats_colors(deck),
             player_name=self._clean_text(deck.get("playerName")),
             placing=self._clean_text(deck.get("eventRank")),
             event_name=self._clean_text(deck.get("eventName")),
@@ -272,6 +302,7 @@ class TCGPlayerScraper:
             source_site="tcgplayer.com",
             source_url=urljoin(self.BASE_URL, canonical),
             format_label=self._format_label(str(deck_data.get("format") or "standard")),
+            colors=listing_color_letters(deck_data.get("colors")),
             player_name=self._clean_text(deck_data.get("playerName")),
             placing=self._clean_text(deck_data.get("eventRank")),
             event_name=self._clean_text(deck_data.get("eventName")),
@@ -331,6 +362,7 @@ class TCGPlayerScraper:
             name=str(deck_meta.get("name") or deck.name).strip() or deck.name,
             source_url=source_url,
             format_label=self._format_label(str(deck_meta.get("format") or deck.format_label)),
+            colors=self._stats_colors(deck_meta) or deck.colors,
             player_name=self._clean_text(deck_meta.get("playerName")) or deck.player_name,
             placing=self._clean_text(deck_meta.get("eventRank")) or deck.placing,
             event_name=self._clean_text(deck_meta.get("eventName")) or deck.event_name,

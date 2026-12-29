@@ -42,9 +42,8 @@ describe('Settings → Appearance', () => {
     expect(screen.getByRole('radio', { name: 'Light' })).not.toBeChecked();
     expect(screen.getByRole('radio', { name: 'Standard' })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'Colorblind' })).not.toBeChecked();
-    // What the choice changes: a bubble with swatches, its sentence for screen readers.
-    expect(screen.getByText('What Colorblind changes').parentElement).toHaveTextContent(
-      'What Colorblind changes: wins turn from green to blue, losses stay red.',
+    expect(colorsGroup).toHaveAccessibleDescription(
+      'Colorblind mode changes wins from green to blue. Losses stay red.',
     );
     expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
   });

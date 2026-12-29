@@ -1,6 +1,6 @@
 /**
  * Page-wide replay shortcuts: Space play/pause, ←/→ step, J/K turn,
- * Home/End, [ ] speed, G go-to-turn, C next combat, T Replay Options popover, B bookmark,
+ * Home/End, [ ] speed, G go-to-turn, C next combat, T Replay Options popover, B bookmark, N game notes,
  * +/- and 0 table zoom. Ignored while typing
  * and when a modifier key is held.
  */
@@ -13,10 +13,13 @@ export interface KeyboardActions {
   focusGoToTurn: () => void;
   toggleTable: () => void;
   nextCombat?: () => void;
+  markClip?: (edge: 'fromIndex' | 'toIndex') => void;
+  exitClip?: () => void;
   /** Table zoom; the zoom keys are not handled without it. */
   zoom?: (direction: 'in' | 'out' | 'reset') => void;
   /** Bookmark the moment on screen; B is not handled without it (no table, a video export open). */
   bookmark?: () => void;
+  notes?: () => void;
 }
 
 export function isTypingTarget(target: EventTarget | null): boolean {
@@ -74,6 +77,15 @@ export function handleReplayKey(key: string, clock: PlaybackClock, actions: Keyb
     case 'C':
       actions.nextCombat?.();
       return actions.nextCombat !== undefined;
+    case 'i':
+    case 'I':
+    case 'o':
+    case 'O':
+      actions.markClip?.(key.toLowerCase() === 'i' ? 'fromIndex' : 'toIndex');
+      return actions.markClip !== undefined;
+    case 'Escape':
+      actions.exitClip?.();
+      return actions.exitClip !== undefined;
     case 't':
     case 'T':
       actions.toggleTable();
@@ -89,6 +101,10 @@ export function handleReplayKey(key: string, clock: PlaybackClock, actions: Keyb
     case '0':
       actions.zoom?.('reset');
       return actions.zoom !== undefined;
+    case 'n':
+    case 'N':
+      actions.notes?.();
+      return actions.notes !== undefined;
     case 'b':
     case 'B':
       actions.bookmark?.();

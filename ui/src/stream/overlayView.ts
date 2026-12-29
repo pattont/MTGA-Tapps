@@ -9,14 +9,9 @@ import { deckSections, isSingleton, type DeckRow } from './deckRows';
 import type { DeckSort } from './options';
 import type { OverlayPayload, OverlaySideboardPlan, OverlayState, PlanCard } from './types';
 
-/**
- * The overlay's background slider (0–100) → charcoal alpha. Tops out at 88 %
- * so the board still shows through a little, and keeps the default (60)
- * reasonably dark. Text is never faded.
- */
+/** Literal background opacity, matching the in-game overlay. */
 export function tintAlpha(slider: number): number {
-  const v = Math.max(0, Math.min(1, slider / 100));
-  return Math.round(0.88 * Math.pow(v, 0.4) * 1000) / 1000;
+  return Math.max(0, Math.min(1, slider / 100));
 }
 
 /** "Std. Ranked": abbreviated so the header line fits. */
@@ -84,7 +79,7 @@ export function unseenCount(state: Pick<OverlayState, 'unseen'>): number {
 export function libraryNotice(state: Pick<OverlayState, 'unseen' | 'log_gap'>): string | null {
   const unseen = unseenCount(state);
   if (unseen > 0) {
-    return `${unseen} card${unseen === 1 ? '' : 's'} left your library and Arena's log didn't name ${unseen === 1 ? 'it' : 'them'}. Counts show the most that can be left.`;
+    return `${unseen} ${unseen === 1 ? 'card is' : 'cards are'} unaccounted for. ≤3 means up to 3 copies remain.`;
   }
   if (state.log_gap) return "Arena's log skipped a large move. Counts may be out of date until your next draw.";
   return null;

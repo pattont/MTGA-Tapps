@@ -6,7 +6,6 @@ import { countColorOptions, hasColors } from '../colorOptions';
 import {
   columnSortLabel,
   DECK_SORT_OPTIONS,
-  deckColumnsFor,
   deckSortOptionId,
   readDeckSort,
   storeDeckSort,
@@ -17,13 +16,14 @@ import { fetchDeckList, type DeckListResponse, type DeleteResult } from '../dele
 import { deleteResultText, keepListed, pickAll, plural } from '../editSelection';
 import { normalizeQuickFilterId, quickFilterFormats } from '../quickFilters';
 import { decksRouteHash } from '../routes';
+import { DeckMinimumGames } from './DeckMinimumGames';
 import { ColorSelect } from './ColorSelect';
 import { DeleteDecksDialog } from './DeleteDialogs';
 import { EditButton, SelectionBar } from './EditSelection';
 import { FilterBar } from './FilterBar';
 import { FormatQuickFilters } from './FormatQuickFilters';
 import { Section } from './Section';
-import { SortableTable } from './SortableTable';
+import { DeckTable } from './DeckTable';
 
 type LoadState =
   | { status: 'loading' }
@@ -58,6 +58,7 @@ export function AllDecksPage({
   const [sort, setSort] = useState<DeckSort>(readDeckSort);
   const [coachOpener, setCoachOpener] = useState<HTMLElement | null>(null);
   const quick = normalizeQuickFilterId(filters.quick);
+  const { days, format, season, since, until, minGames = 0 } = filters;
   const [editing, setEditing] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [pageRows, setPageRows] = useState<DeckWithCombatRow[]>([]);
@@ -65,14 +66,15 @@ export function AllDecksPage({
   const [result, setResult] = useState('');
 
   useEffect(() => {
+    const scope = { days, format, season, since, until };
     let ignore = false;
     const controller = new AbortController();
     const load = async () => {
       if (quick !== 'all' && knownFormats === null) {
         // A link that opens on a pill: learn the formats on record first.
-        knownFormats = (await fetchDeckList(filters, controller.signal)).filter_options.formats;
+        knownFormats = (await fetchDeckList(scope, controller.signal)).filter_options.formats;
       }
-      const response = await fetchDeckList(filters, controller.signal, quickFilterFormats(quick, knownFormats ?? []));
+      const response = await fetchDeckList(scope, controller.signal, quickFilterFormats(quick, knownFormats ?? []));
       knownFormats = response.filter_options.formats;
       return response;
     };
@@ -91,14 +93,13 @@ export function AllDecksPage({
       ignore = true;
       controller.abort();
     };
-  }, [filters, quick, retryToken]);
+  }, [days, format, season, since, until, quick, retryToken]);
 
   const changeSort = (next: DeckSort) => {
     setSort(next);
     storeDeckSort(next);
   };
   const sortId = deckSortOptionId(sort);
-  const columns = useMemo(() => deckColumnsFor(sort.key), [sort.key]);
   const decks = useMemo(
     () => (loadState.status === 'loaded' ? (loadState.response.decks as DeckWithCombatRow[]) : []),
     [loadState],
@@ -108,8 +109,9 @@ export function AllDecksPage({
   // A picked combination no deck in view has any more is no filter.
   const pickedColors = colorChoices.some((option) => option.value === filters.deckColors) ? (filters.deckColors ?? '') : '';
   const shown = useMemo(
-    () => decks.filter((row) => (!filters.deck || row.deck_name === filters.deck) && hasColors(row.colors, pickedColors)),
-    [decks, filters.deck, pickedColors],
+    () => decks.filter((row) => row.games >= minGames && (!filters.deck || row.deck_name === filters.deck)
+      && hasColors(row.colors, pickedColors)),
+    [decks, filters.deck, minGames, pickedColors],
   );
   const deckNames = useMemo(
     () => decks.map((row) => row.deck_name).sort((a, b) => a.localeCompare(b)),
@@ -155,7 +157,9 @@ export function AllDecksPage({
       ) : null}
       <Section
         id="all-decks-list"
-        description={`Every deck you have games with (${plural(response.total, 'deck')}), with its record and combat stats.`}
+        description={shown.length < response.total || minGames
+          ? `Showing ${shown.length} of ${plural(response.total, 'deck')}.`
+          : `Compare records, playstyles, and combat stats for ${plural(response.total, 'deck')}.`}
       >
         {editing ? null : (
           <FilterBar
@@ -193,6 +197,10 @@ export function AllDecksPage({
                     </option>
                   ) : null}
                 </select>
+                <DeckMinimumGames
+                  value={minGames}
+                  onChange={(minimum) => onFiltersChange?.({ ...filters, minGames: minimum || undefined })}
+                />
               </>
             }
           />
@@ -269,15 +277,11 @@ export function AllDecksPage({
           />
         ) : null}
         {shown.length ? (
-          <SortableTable
+          <DeckTable
             caption="All decks"
-            fit
-            columns={columns}
-            getRowKey={(row) => row.deck_name}
             sort={sort}
             onSortChange={changeSort}
             pageSize={PAGE_SIZE}
-            paginationControls="full"
             paginationKey={`${decksRouteHash(filters)}:${pickedColors}:${sortId}`}
             rows={shown}
             onPageRowsChange={setPageRows}
@@ -298,7 +302,8 @@ export function AllDecksPage({
           />
         ) : (
           <p className="state-panel">
-            {filters.deck && decks.length ? `No games with ${filters.deck} in view.` : 'No games with any deck in view.'}
+            {minGames ? 'No decks match these filters. Try a lower minimum.'
+              : filters.deck && decks.length ? `No games with ${filters.deck} in view.` : 'No games with any deck in view.'}
           </p>
         )}
       </Section>

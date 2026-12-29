@@ -4,6 +4,7 @@ from dataclasses import replace
 from datetime import datetime
 
 from mtga_deck_downloader.config import MoxfieldCreator, load_config
+from mtga_deck_downloader.fetching import parallel_reads
 from mtga_deck_downloader.models import DeckEntry, DeckSource, MatchFormat
 from mtga_deck_downloader.providers.base import DeckProvider
 
@@ -53,8 +54,12 @@ class MoxfieldProvider(DeckProvider):
     ) -> list[DeckEntry]:
         sources = [source] if source is not None else self.sources
         decks: list[DeckEntry] = []
-        for item in sources:
-            decks.extend(self._scraper.fetch_user_decks(item.name, limit=min(limit, 15)))
+
+        def read(item):
+            return self._scraper.fetch_user_decks(item.name, limit=min(limit, 15))
+
+        for profile in parallel_reads(read, sources, workers=2):
+            decks.extend(profile)
         # All creators: a later profile may have the newest deck. Apply
         # the combined limit only after comparing each profile's results.
         if len(sources) > 1:

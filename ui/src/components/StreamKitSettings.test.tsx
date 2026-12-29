@@ -16,6 +16,16 @@ beforeEach(() => {
 });
 
 describe('StreamKitSettings', () => {
+  it('links to desktop review separately from the public Game result source', () => {
+    render(<StreamKitSettings origin={ORIGIN} />);
+    const result = screen.getByRole('article', { name: 'Game result' });
+    expect(within(result).getByRole('link', { name: 'Post-game review' })).toHaveAttribute(
+      'href',
+      '#/settings?section=settings-post-game-review',
+    );
+    expect(link('Game result').value).toBe(`${ORIGIN}/stream.html?widget=result`);
+  });
+
   it('groups the widgets under the sidebar’s headings', () => {
     render(<StreamKitSettings origin={ORIGIN} />);
     const groups = screen.getAllByRole('heading', { level: 2 }).map((node) => node.textContent);
@@ -148,6 +158,11 @@ describe('StreamKitSettings', () => {
     fireEvent.click(within(opponent).getByLabelText('Card art'));
     fireEvent.change(within(opponent).getByLabelText('Lands'), { target: { value: 'all' } });
     expect(link('What they’re on').value).toBe(`${ORIGIN}/stream.html?widget=opponent&lands=all&hide=art`);
+
+    for (const label of ['Lands played', 'Library count', 'Hand size', 'Graveyard count', 'Graveyard mana value', 'Previous games (Bo3)']) {
+      fireEvent.click(within(opponent).getByLabelText(label));
+    }
+    expect(new URL(link('What they’re on').value).searchParams.get('hide')).toBe('art,landPlays,library,hand,graveyard,graveyardMV,history');
 
     const intermission = screen.getByRole('article', { name: 'Intermission' });
     fireEvent.change(within(intermission).getByLabelText('Title'), { target: { value: 'Back soon!' } });

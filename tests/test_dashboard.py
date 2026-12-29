@@ -575,10 +575,20 @@ def test_fallback_recent_games_combines_lands_seen_with_ceiling_percentage(tmp_p
     assert "Total Turns" in html
 
 
+def test_version_gives_feedback_the_tracker_platform_without_a_database(monkeypatch):
+    from mtga_tracker import __version__, paths
+
+    monkeypatch.setattr(paths, "current_platform_key", lambda: "win32")
+    send = Mock()
+    monkeypatch.setattr(dashboard, "_send_bytes", send)
+    DashboardHandler.do_GET(SimpleNamespace(path="/api/version"))
+    assert json.loads(send.call_args.args[2]) == {"version": __version__, "platform": "win32"}
+
+
 def test_dashboard_handler_serves_snapshot_json(tmp_path):
     db_path = _sample_dashboard_db(tmp_path)
     server = ThreadingHTTPServer(("127.0.0.1", 0), _dashboard_handler_for(db_path))
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     conn = None
     thread.start()
     try:
@@ -586,6 +596,17 @@ def test_dashboard_handler_serves_snapshot_json(tmp_path):
         conn.request("GET", "/api/snapshot")
         response = conn.getresponse()
         body = response.read().decode("utf-8")
+        tag = response.getheader("ETag")
+        assert tag
+        conn.request("GET", "/api/snapshot", headers={"If-None-Match": tag})
+        same = conn.getresponse()
+        assert same.status == 304 and same.read() == b""
+        assert same.getheader("ETag") == tag
+        assert same.getheader("Cache-Control") == "no-store"
+        conn.request("GET", "/api/snapshot?deck=missing", headers={"If-None-Match": tag})
+        changed = conn.getresponse()
+        assert changed.status == 200 and changed.getheader("ETag") != tag
+        assert json.loads(changed.read())["summary"]["games"] == 0
     finally:
         if conn is not None:
             conn.close()
@@ -624,7 +645,7 @@ def test_dashboard_handler_treats_a_dropped_keep_alive_connection_as_a_close(tmp
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     errors = []
     server.handle_error = lambda request, address: errors.append(address)
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     thread.start()
     try:
         client = socket.create_connection(server.server_address)
@@ -652,7 +673,7 @@ def test_dashboard_handler_serves_opponents_list(tmp_path):
     with sqlite3.connect(db_path) as db:
         db.execute("update participants set display_name = 'RealPerson' where id = 'opponent-1'")
     server = ThreadingHTTPServer(("127.0.0.1", 0), _dashboard_handler_for(db_path))
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     conn = None
     thread.start()
     try:
@@ -678,7 +699,7 @@ def test_dashboard_handler_serves_opponents_list(tmp_path):
 def test_dashboard_handler_reports_missing_snapshot_db(tmp_path):
     db_path = tmp_path / "missing.sqlite3"
     server = ThreadingHTTPServer(("127.0.0.1", 0), _dashboard_handler_for(db_path))
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     conn = None
     thread.start()
     try:
@@ -712,7 +733,7 @@ def test_dashboard_handler_serves_built_frontend_index(tmp_path):
     )
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     conn = None
     thread.start()
     try:
@@ -745,7 +766,7 @@ def test_dashboard_handler_blocks_static_path_escape(tmp_path):
     )
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     conn = None
     thread.start()
     try:
@@ -782,7 +803,7 @@ def test_dashboard_handler_blocks_symlinked_static_directory_index_escape(tmp_pa
     )
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     conn = None
     thread.start()
     try:
@@ -880,6 +901,47 @@ def test_dashboard_snapshot_supports_deck_and_format_filters(tmp_path):
 
     combined = dashboard_snapshot(db_path, deck="Boros Mouse", fmt="Constructed_BestOf3")
     assert combined["summary"]["games"] == 0
+
+
+def test_overview_formats_count_only_timed_games_in_the_selected_period(tmp_path):
+    db_path = _sample_dashboard_db(tmp_path)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            "UPDATE games SET started_at = '2026-06-05T00:00:00', duration_seconds = NULL "
+            "WHERE id = 'game-2'"
+        )
+    row, = dashboard_snapshot(db_path, deck="Boros Mouse")["formats"]
+    assert deck_detail(db_path, "Boros Mouse")["formats"] == [row]
+    assert (row["games"], row["timed_games"], row["duration_seconds"]) == (2, 1, 240)
+    row, = dashboard_snapshot(db_path, until="2026-06-04")["formats"]
+    assert (row["games"], row["timed_games"], row["duration_seconds"]) == (1, 1, 240)
+    row, = dashboard_snapshot(db_path, since="2026-06-05", fmt="Play")["formats"]
+    assert (row["games"], row["timed_games"], row["duration_seconds"]) == (1, 0, None)
+
+
+def test_overview_formats_keep_every_queue_before_grouping_sets(tmp_path):
+    db_path = _sample_dashboard_db(tmp_path)
+    with sqlite3.connect(db_path) as conn:
+        for index in range(22):
+            conn.execute(
+                "INSERT INTO matches (id, session_id, format, best_of) VALUES (?, 'session-1', ?, 1)",
+                (f"event-{index}", f"TestEvent_{index}_20260604"),
+            )
+            conn.execute(
+                "INSERT INTO games (id, session_id, match_id, started_at, outcome, duration_seconds) "
+                "VALUES (?, 'session-1', ?, '2026-06-04T02:00:00', 'draw', 60)",
+                (f"draw-{index}", f"event-{index}"),
+            )
+            conn.execute(
+                "INSERT INTO participants (id, game_id, role, deck_name) "
+                "VALUES (?, ?, 'player', 'Boros Mouse')",
+                (f"draw-player-{index}", f"draw-{index}"),
+            )
+    rows = dashboard_snapshot(db_path)["formats"]
+    assert len(rows) == 23
+    assert deck_detail(db_path, "Boros Mouse")["formats"] == rows
+    assert sum(row["games"] for row in rows) == 24
+    assert sum(row["duration_seconds"] for row in rows) == 540 + 22 * 60
 
 
 def test_dashboard_snapshot_groups_formats_and_excludes_jump_in(tmp_path):
@@ -1129,7 +1191,7 @@ def test_sending_response_ignores_client_disconnect(disconnect):
 def test_dashboard_handler_applies_snapshot_query_filters(tmp_path):
     db_path = _sample_dashboard_db(tmp_path)
     server = ThreadingHTTPServer(("127.0.0.1", 0), _dashboard_handler_for(db_path))
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     conn = None
     thread.start()
     try:
@@ -2241,7 +2303,7 @@ def test_game_detail_rejects_unknown_game(tmp_path):
 def test_dashboard_handler_serves_game_detail(tmp_path):
     db_path = _sample_dashboard_db(tmp_path)
     server = ThreadingHTTPServer(("127.0.0.1", 0), _dashboard_handler_for(db_path))
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     conn = None
     thread.start()
     try:
@@ -2472,7 +2534,7 @@ def test_dashboard_handler_serves_card_search(tmp_path):
             """
         )
     server = ThreadingHTTPServer(("127.0.0.1", 0), _dashboard_handler_for(db_path))
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     conn = None
     thread.start()
     try:
@@ -2508,7 +2570,7 @@ def test_dashboard_handler_serves_card_detail(tmp_path):
             """
         )
     server = ThreadingHTTPServer(("127.0.0.1", 0), _dashboard_handler_for(db_path))
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     conn = None
     thread.start()
     try:
@@ -2543,7 +2605,7 @@ def test_dashboard_handler_serves_card_detail(tmp_path):
 def test_dashboard_handler_serves_deck_detail(tmp_path):
     db_path = _sample_dashboard_db(tmp_path)
     server = ThreadingHTTPServer(("127.0.0.1", 0), _dashboard_handler_for(db_path))
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     conn = None
     thread.start()
     try:
@@ -3195,7 +3257,7 @@ def test_global_search_returns_cards_decks_and_opponents(tmp_path):
 def test_search_endpoint_serves_global_results(tmp_path):
     db_path = _sample_dashboard_db(tmp_path)
     server = ThreadingHTTPServer(("127.0.0.1", 0), _dashboard_handler_for(db_path))
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     conn = None
     thread.start()
     try:
@@ -3240,7 +3302,7 @@ def test_game_annotation_round_trip(tmp_path):
 def test_annotation_post_endpoint(tmp_path):
     db_path = _sample_dashboard_db(tmp_path)
     server = ThreadingHTTPServer(("127.0.0.1", 0), _dashboard_handler_for(db_path))
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     conn = None
     thread.start()
     try:
@@ -3715,6 +3777,9 @@ def test_game_lists_use_each_games_submitted_deck_colors(tmp_path):
     recent = {row["game_id"]: row for row in dashboard_snapshot(db_path)["recent"]}
     assert recent["game-1"]["deck_colors"] == "R"
     assert recent["game-2"]["deck_colors"] == "U"
+
+    assert game_detail(db_path, "game-1")["player"]["colors"] == "R"
+    assert game_detail(db_path, "game-2")["player"]["colors"] == "U"
 
     history = {row["game_id"]: row for row in all_games(db_path)["games"]}
     assert history["game-1"]["deck_colors"] == "R"
@@ -4743,7 +4808,7 @@ def test_dashboard_static_files_are_cached_and_connections_reused(tmp_path):
     )
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     conn = None
     thread.start()
     try:
@@ -5787,11 +5852,15 @@ def test_matchup_detail_lists_nonland_cards_by_games_played(tmp_path):
             for letter in "ABCDEFGHIJ"
         ),
     ]
-    # Faced twice: too few games for the list.
-    assert dashboard.matchup_detail(db_path, "Dimir Midrange")["cards"] == []
-    # Three games under a filter are enough; two are not.
+    # Observed cards and art are useful even on the first encounter.
+    dimir = dashboard.matchup_detail(db_path, "Dimir Midrange", deck="Izzet Spells")
+    assert dimir["games"] == 1
+    assert dimir["cards"] == [{"display_name": "Dimir Card", "type_category": "Creature", "games": 1}]
+    assert dimir["art"]["card_name"] == "Dimir Card"
     assert dashboard.matchup_detail(db_path, "Mono-Red Aggro", deck="Boros Mouse")["cards"] == cards
-    assert dashboard.matchup_detail(db_path, "Mono-Red Aggro", since="2026-06-05")["cards"] == []
+    filtered = dashboard.matchup_detail(db_path, "Mono-Red Aggro", since="2026-06-05")
+    assert len(filtered["cards"]) == 12
+    assert filtered["cards"][0]["games"] == 1
 
 
 def test_matchup_detail_recent_is_the_newest_thirty_as_all_games_rows(tmp_path):
@@ -5850,8 +5919,8 @@ def test_matchup_detail_recent_rows_of_a_group_name_each_game(tmp_path, monkeypa
 
 def test_matchup_detail_art_is_the_most_played_card(tmp_path):
     db_path = _lifegain_db(tmp_path)
-    # Under three games there is no card list, so no art.
-    assert dashboard.matchup_detail(db_path, "Selesnya lifegain")["art"] is None
+    # Even a single game can supply art.
+    assert dashboard.matchup_detail(db_path, "Selesnya lifegain")["art"]["card_name"] == "Test G Spell"
     with sqlite3.connect(db_path) as conn:
         cursor = conn.execute(
             "insert into cards (name, arena_id, primary_type, color_identity, first_seen_at) "
@@ -5995,6 +6064,8 @@ def test_matchup_detail_of_one_name_only_gains_names(tmp_path):
         "recent",
         "names",
         "decks",
+        "plan_group",
+        "insights",
     ]
     assert detail["group"] is None
     with pytest.raises(LookupError):
@@ -6042,6 +6113,10 @@ def test_matchup_detail_of_a_group_is_the_detail_of_its_names(tmp_path):
         "Mono-White Lifegain",
         "Selesnya lifegain",
     ]
+    for key in ("games", "wins", "losses"):
+        assert sum(entry[key] for entry in detail["names"]) == detail[key]
+        for entry in detail["names"]:
+            assert entry[key] == dashboard.matchup_detail(db_path, entry["name"])[key]
     # A group is asked for by its name alone: names beside it are not read.
     assert dashboard.matchup_detail(db_path, "Mono-Red Aggro", group=" Lifegain ") == detail
     # The filters choose the names: under Boros Mouse, only two have games.
@@ -6312,7 +6387,7 @@ def test_matchup_route_answers_an_awkward_name(tmp_path):
     with sqlite3.connect(db_path) as conn:
         conn.execute("update participants set deck_match = ? where id = 'o-a3'", (awkward,))
     server = ThreadingHTTPServer(("127.0.0.1", 0), _dashboard_handler_for(db_path))
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     replies = []
     thread.start()
     try:
@@ -6347,7 +6422,7 @@ def test_matchup_route_answers_an_awkward_name(tmp_path):
 def _get_all(db_path, paths):
     """(status, Cache-Control, body) for each GET of ``paths`` from a dashboard."""
     server = ThreadingHTTPServer(("127.0.0.1", 0), _dashboard_handler_for(db_path))
-    thread = Thread(target=server.serve_forever, daemon=True)
+    thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
     replies = []
     thread.start()
     try:
@@ -6405,7 +6480,7 @@ def test_deck_types_route(tmp_path, monkeypatch):
     db_path = _matchup_db(tmp_path)
     paths = [
         "/api/deck-types?format=Ladder",
-        "/api/deck-types?format=Traditional_Ladder",
+        "/api/deck-types?format=Traditional_Ladder&by_color=1",
         "/api/deck-types?format=QuickDraft_FDN_20260101",
         "/api/deck-types",
     ]
@@ -6417,10 +6492,38 @@ def test_deck_types_route(tmp_path, monkeypatch):
     standard = ["Auras", "Prowess", "Energy", *deck_names.ROLE_TYPES]
     assert [json.loads(body) for _status, _cache, body in with_file] == [
         {"types": standard},
-        {"types": standard},
+        {"types": standard, "by_color": {"W": ["Auras"], "UR": ["Prowess"]}},
         {"types": []},  # a format with no deck pool
         {"types": []},
     ]
     assert {(status, cache) for status, cache, _body in with_file} == {(200, "no-store")}
     # No file: the six roles.
     assert json.loads(without_file[0][2]) == {"types": list(deck_names.ROLE_TYPES)}
+
+
+def test_chart_context_keeps_an_earlier_prefix_and_the_match_result(tmp_path):
+    db_path = _sample_dashboard_db(tmp_path)
+    today = dashboard.datetime.now().date().isoformat()
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE games SET started_at='2025-01-01T00:00:00' WHERE id='game-2'")
+        conn.execute("UPDATE matches SET best_of=3, match_result='loss'")
+        conn.execute("UPDATE games SET started_at=? WHERE id='game-1'", (today + "T00:00:00",))
+        conn.executemany(
+            """INSERT INTO games (id, session_id, match_id, started_at, outcome)
+               VALUES (?, 'session-1', 'match-1', '2025-01-01T00:00:00', 'win')""",
+            [(f"extra-{index:02d}",) for index in range(75)],
+        )
+    for options, count in [({"trend_days": 1}, 1), ({"trend_games": 10}, 10)]:
+        args = dict(options, chart_context=True, days=7)
+        body = json.loads(dashboard.snapshot_body(db_path, **args))
+        assert body == dashboard_snapshot(db_path, **args)
+        assert len(body["trend"]) == 59 + count
+        assert all(row.get("before_range") for row in body["trend"][:-count])
+        assert all("before_range" not in row for row in body["trend"][-count:])
+        assert body["trend"][-1]["game_id"] == "game-1"
+        assert body["rank_progress"][0]["match_result"] == "loss"
+        assert body["rank_progress"][0]["outcome"] == "win"
+    scoped = dashboard.snapshot_trend(db_path, "Boros Mouse", "Play", 1, chart_context=True)
+    assert {row["game_id"] for row in scoped} <= {"game-1", "game-2"}
+    assert not dashboard.snapshot_trend(db_path, fmt="Draft", trend_days=1, chart_context=True)
+    assert len(json.loads(dashboard.snapshot_body(db_path, trend_days=1))["trend"]) == 1

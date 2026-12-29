@@ -34,7 +34,13 @@ from typing import (
     Tuple,
 )
 
-from .colors import COLOR_NAMES, color_combo_label, normalize_colors
+from .colors import (
+    COLOR_NAMES,
+    color_combo_label,
+    colors_from_label,
+    colors_in_name,
+    normalize_colors,
+)
 
 SCHEMA = 1
 MAX_FILE_BYTES = 8 * 1024 * 1024
@@ -114,12 +120,24 @@ class Makeup:
     provisional: bool
 
 
+LADDER_RANKS = ("Bronze", "Silver", "Gold", "Platinum")
+
+
+@dataclass(frozen=True)
+class LadderSample:
+    best_of: int
+    start: str
+    through: str
+    counts: Mapping[str, Tuple[int, ...]]  # LADDER_RANKS order, "" for unclassified
+
+
 @dataclass(frozen=True)
 class FormatData:
     rules: Tuple[Rule, ...]
     roles: Mapping[str, FrozenSet[str]]
     makeup: Optional[Makeup]
     periods: Tuple[Period, ...]
+    ladder: Tuple[LadderSample, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -454,6 +472,32 @@ def compose_name(colors: Optional[str], type_text: Optional[str]) -> str:
     return f"{colour_word(colors)} {str(type_text or '').strip()}".strip()
 
 
+def _newest_decks(fmt: FormatData) -> Iterable[LadderDeck]:
+    if fmt.periods:
+        newest = max(fmt.periods, key=lambda period: _when(period.start))
+        for deck in sorted(newest.decks, key=lambda deck: -deck.played):
+            if not deck.plain:
+                yield deck
+
+
+def deck_types_by_color(deck_file: Optional[DeckFile], pool: Optional[str]) -> Dict[str, List[str]]:
+    """Rank types within each colour combination for manual naming only."""
+    fmt = deck_file.formats.get(pool) if deck_file is not None and pool else None
+    if fmt is None:
+        return {}
+    groups: Dict[str, Dict[str, str]] = {}
+    for deck in _newest_decks(fmt):
+        word, kind = split_name(deck.name, "list")
+        # Trust the archetype name over incidental splash colours in the list.
+        # Mono-White Auras, for instance, can have WU in its card data.
+        label = _COLOUR_WORDS.get((word or "").casefold(), word or "")
+        colors = colors_in_name(label) or colors_from_label(label.split("-")[0])
+        colors = colors or normalize_colors(deck.colours)
+        if colors and kind:
+            groups.setdefault(colors, {}).setdefault(kind.casefold(), kind)
+    return {colors: list(types.values()) for colors, types in groups.items()}
+
+
 def deck_types(deck_file: Optional[DeckFile], pool: Optional[str]) -> List[str]:
     """The types a deck of ``pool`` can be named with, each once (without regard
     to case): the type parts of its newest period's ladder list names, most
@@ -466,11 +510,8 @@ def deck_types(deck_file: Optional[DeckFile], pool: Optional[str]) -> List[str]:
 
     fmt = deck_file.formats.get(pool) if deck_file is not None and pool else None
     if fmt is not None:
-        if fmt.periods:
-            newest = max(fmt.periods, key=lambda period: _when(period.start))
-            for deck in sorted(newest.decks, key=lambda deck: -deck.played):
-                if not deck.plain:
-                    add(split_name(deck.name, "list")[1])
+        for deck in _newest_decks(fmt):
+            add(split_name(deck.name, "list")[1])
         for rule in fmt.rules:
             add(split_name(rule.name, "rule")[1])
     for role in ROLE_TYPES:
@@ -549,7 +590,33 @@ def _format(value: Any, where: str) -> FormatData:
     ids = [period.id for period in periods]
     if len(set(ids)) != len(ids):
         raise DeckFileError(f"{where}.periods: period ids repeat: {ids}")
-    return FormatData(rules=rules, roles=MappingProxyType(roles), makeup=makeup, periods=periods)
+    samples = _list(fmt.get("ladder", []), f"{where}.ladder", 2)
+    ladder = tuple(_sample(item, f"{where}.ladder[{i}]") for i, item in enumerate(samples))
+    if len({item.best_of for item in ladder}) != len(ladder):
+        raise DeckFileError(f"{where}.ladder: duplicate match type")
+    return FormatData(rules, MappingProxyType(roles), makeup, periods, ladder)
+
+
+def _sample(value: Any, where: str) -> LadderSample:
+    raw = _dict(value, where)
+    size = raw.get("best_of")
+    if not _is_int(size) or size not in (1, 3):
+        raise DeckFileError(f"{where}: invalid match type")
+    start = _moment(raw.get("start"), where)
+    through = _moment(raw.get("through"), where)
+    if _when(start) >= _when(through):
+        raise DeckFileError(f"{where}: invalid sample dates")
+    counts = {}
+    for name, values in _dict(raw.get("counts"), where, MAX_DECKS).items():
+        if name != "":
+            _text(name, where, MAX_NAME)
+        ranks = _list(values, where, len(LADDER_RANKS))
+        if len(ranks) != len(LADDER_RANKS) or any(
+            not _is_int(n) or not 0 <= n <= 1_000_000_000 for n in ranks
+        ):
+            raise DeckFileError(f"{where}: invalid rank counts")
+        counts[name] = tuple(ranks)
+    return LadderSample(size, start, through, MappingProxyType(counts))
 
 
 def _rule(value: Any, where: str) -> Rule:

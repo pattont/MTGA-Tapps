@@ -114,8 +114,21 @@ export function opponentBlock(): NonNullable<OverlayPayload['opponent']> {
 const example = inGamePayload();
 export const previewGame: OverlayPayload = {
   ...example,
-  state: { ...example.state!, deck_name: 'Preview · Mono-Red', opponent_name: 'Sample opponent' },
-  opponent: opponentBlock(),
+  state: { ...example.state!, format_label: 'Standard Best-of-3 (Ranked)', match_type: 'best_of_3', opponent_zones: { library: 48, size: 60, hand: 4, graveyard: 3, graveyard_mv: 5 }, deck_name: 'Preview · Mono-Red', opponent_name: 'Sample opponent' },
+  opponent: {
+    ...opponentBlock(),
+    opponent_history: [
+      { game: 1, cards: [
+        { name: 'Duress', type: 'Sorcery', mana_cost: '{B}', mana_value: 1, count: 2 },
+        { name: 'Swamp', type: 'Land', mana_cost: null, mana_value: 0, count: 3 },
+        { name: 'Abrade', type: 'Instant', mana_cost: '{1}{R}', mana_value: 2, count: 0 },
+      ] },
+      { game: 2, cards: [
+        { name: 'Go for the Throat', type: 'Instant', mana_cost: '{1}{B}', mana_value: 2, count: 1 },
+        { name: 'Mountain', type: 'Land', mana_cost: null, mana_value: 0, count: 2 },
+      ] },
+    ],
+  },
   today: todayRecord(),
   draw_quality: drawQuality(),
 };

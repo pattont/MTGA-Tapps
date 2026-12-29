@@ -20,6 +20,7 @@ export interface ManagedDeck {
   source: string;
   completeness: string;
   main_count: number;
+  commanders?: string[];
   art_card: string | null;
   collection_id?: string | null;
   native_restorable?: boolean;
@@ -83,8 +84,31 @@ export const importManagedDeck = (text: string, name: string, format_name: strin
 export const updateManagedDeck = (id: string, fields: { notes?: string; tags?: string[]; trashed?: boolean }) =>
   request<{ ok: boolean }>('/update', { id, ...fields });
 export const deleteManagedDeck = (id: string) => request<{ ok: boolean }>('/delete', { id, confirm: 'DELETE' });
-export const removeManagedDecks = (ids: string[], action: 'trash' | 'delete') =>
-  request<{ ok: boolean; count: number }>('/remove-selected', { ids, action, confirm: action.toUpperCase() });
+export interface DuplicateDeck { id: string; name: string; version: string }
+export interface DuplicateResults {
+  checked: number;
+  pairs: { left: DuplicateDeck; right: DuplicateDeck; kind: 'exact' | 'similar' | 'name'; percent: number }[];
+}
+export const fetchDuplicates = (scope: 'arena' | 'saved', signal: AbortSignal) =>
+  request<DuplicateResults>(`/duplicates?scope=${scope}`, undefined, signal);
+
+export interface CleanupDeck {
+  id: string;
+  name: string;
+  format_name: string;
+  collection: string | null;
+  played: string;
+  source: string;
+  modified: string | null;
+  idle_days: number;
+  cleanup_key: string;
+}
+
+export const fetchCleanupDecks = (scope: 'arena' | 'saved', signal?: AbortSignal) =>
+  request<{ decks: CleanupDeck[] }>(`/cleanup?scope=${scope}`, undefined, signal);
+
+export const removeManagedDecks = (ids: string[], action: 'trash' | 'delete', cleanup_keys?: Record<string, string>, duplicate_pair?: Record<string, string>) =>
+  request<{ ok: boolean; count: number }>('/remove-selected', { ids, action, cleanup_keys, duplicate_pair, confirm: action.toUpperCase() });
 export const captureArenaDecks = () => request<{ captured: number; rejected: number; note: string }>('/capture', {});
 export const exportManagedDeck = (id: string, revision: string, format: 'backup' | 'arena') =>
   request<{ text: string; name: string; extension: string; note?: string }>(`/export?${new URLSearchParams({ id, revision, format })}`);
@@ -94,6 +118,7 @@ export interface ArenaDeck {
   name: string;
   format_name: string;
   main_count: number;
+  commanders?: string[];
   art_card?: string | null;
   art_card_id?: number | null;
   colors?: string;
@@ -110,6 +135,7 @@ export interface NativeDeckStatus {
   in_game?: boolean;
   connected: boolean;
   busy: boolean;
+  roster_omitted?: boolean;
   active_job?: string | null;
   decks: ArenaDeck[];
   limit: number | null;
@@ -119,8 +145,9 @@ export interface NativeDeckStatus {
   refreshed_at?: string;
   pending_transfers?: { id: string; action: string; phase: string; deck_id: string }[];
 }
-export type NativeDeckAction = 'connect' | 'backup' | 'store' | 'restore' | 'reconcile' | 'add' | 'favorite';
+export type NativeDeckAction = 'connect' | 'backup' | 'backup_changed' | 'store' | 'delete_arena' | 'restore' | 'reconcile' | 'add' | 'favorite';
 export interface NativeDeckJob {
+  waited?: boolean;
   state: 'running' | 'done' | 'error';
   detail: string;
   progress?: { completed: number; total: number | null };
@@ -128,7 +155,9 @@ export interface NativeDeckJob {
   cancel?: boolean;
   result?: { count: number; action: NativeDeckAction; cancelled?: boolean; favorite?: boolean };
 }
-export const fetchNativeDeckStatus = (signal?: AbortSignal) => request<NativeDeckStatus>('/native', undefined, signal);
+export const fetchNativeDeckStatus = (signal?: AbortSignal, previous?: NativeDeckStatus | 'summary') =>
+  request<NativeDeckStatus>('/native' + (previous === 'summary' ? '?summary=1' :
+    previous?.refreshed_at ? `?since=${encodeURIComponent(previous.refreshed_at)}` : ''), undefined, signal);
 /** One Arena deck's cards from the last time Deck Manager read Arena; never contacts Arena. */
 export interface ArenaDeckCards { id: string; name: string; format_name: string; refreshed_at?: string; cards: ManagedCard[]; card_info?: Record<string, CardFacts> }
 export const fetchArenaDeck = (id: string, signal?: AbortSignal) =>
@@ -137,14 +166,15 @@ export const fetchArenaDeck = (id: string, signal?: AbortSignal) =>
  * `collection_id` is where a store (move out of Arena) saves the decks; null is Unsorted.
  * `trash` sends each verified backup to Trash once Arena has removed the deck.
  */
-export const startNativeDeckJob = (action: NativeDeckAction, decks: { id: string; revision?: string; favorite?: boolean }[] = [], collection_id?: string | null, options: { trash?: boolean } = {}) =>
+export const startNativeDeckJob = (action: NativeDeckAction, decks: { id: string; revision?: string; favorite?: boolean; cleanup_key?: string; duplicate_pair?: Record<string, string> }[] = [], collection_id?: string | null, options: { trash?: boolean } = {}) =>
   request<{ job_id: string }>('/native/run', {
     action, decks, request_id: crypto.randomUUID(), ...(action === 'store' ? { confirm: 'MOVE' } : {}),
+    ...(action === 'delete_arena' ? { confirm: 'DELETE_WITHOUT_BACKUP' } : {}),
     ...(action === 'store' && collection_id !== undefined ? { collection_id } : {}),
     ...(action === 'store' && options.trash ? { trash: true } : {}),
   });
 export const cancelNativeDeckJob = (job_id: string) => request<{ state: string; cancel: boolean }>('/native/cancel', { job_id });
-export const fetchNativeDeckJob = (id: string, signal?: AbortSignal) => request<NativeDeckJob>(`/native/job?${new URLSearchParams({ id })}`, undefined, signal);
+export const fetchNativeDeckJob = (id: string, signal?: AbortSignal) => request<NativeDeckJob>(`/native/job?${new URLSearchParams({ id, wait: '1' })}`, undefined, signal);
 /** `renameIfTaken` numbers the name ("Name (1)") when Arena already has a deck called that. */
 export const addDeckToArena = (text: string, name: string, format_name: string, saved_deck_id?: string, collection_id?: string, options: { renameIfTaken?: boolean } = {}) =>
   request<{ job_id: string }>('/native/run', { action: 'add', decks: [], request_id: crypto.randomUUID(), import: {

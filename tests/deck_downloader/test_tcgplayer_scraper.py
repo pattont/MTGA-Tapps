@@ -17,6 +17,17 @@ class RecordingTCGPlayerScraper(TCGPlayerScraper):
 
 
 class TCGPlayerScraperTests(unittest.TestCase):
+    def test_trending_and_latest_rows_already_have_colors(self):
+        trending = {"name": "Tokens", "stats": {"colors": {"color": "R,B,W"}}}
+        latest = {"deckID": "2", "deckData": {"deckName": "Frogs", "colors": "G,U"}}
+        scraper = RecordingTCGPlayerScraper(
+            [{"result": [{"id": 1, "deck": trending}]}, {"result": [latest]}]
+        )
+        decks = scraper.fetch_trending_decks() + scraper.fetch_latest_decks()
+        self.assertEqual([d.colors for d in decks], ["WBR", "UG"])
+        self.assertTrue(all(d.deck_text is None for d in decks))
+        self.assertEqual(len(scraper.requests), 2)
+
     def test_deck_listings_keep_publication_and_event_dates_separate(self) -> None:
         trending = {
             "id": 123,
@@ -42,6 +53,7 @@ class TCGPlayerScraperTests(unittest.TestCase):
                             "date": "7/17/2026",
                             "deckData": {
                                 "deckName": "Esper Goryo's",
+                                "colors": "B,U,W",
                                 "format": "modern",
                                 "playerName": "Arne Huschenbeth",
                             },
@@ -89,6 +101,7 @@ class TCGPlayerScraperTests(unittest.TestCase):
             "https://www.tcgplayer.com/magic-the-gathering/deck/Jeskai-Lessons/546993",
         )
         self.assertEqual(decks[0].format_label, "Modern")
+        self.assertEqual(decks[0].colors, "WUB")
         self.assertEqual(decks[1].format_label, "Standard")
         self.assertEqual(decks[1].player_name, "Arne Huschenbeth")
         self.assertEqual(decks[1].event_date, "06/12/2026")

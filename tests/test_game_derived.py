@@ -178,12 +178,13 @@ def test_a_game_that_borrows_a_decklist_is_never_answered_from_storage(tmp_path)
 
 def _land_sections(conn):
     """The Overview sections answered from the summary columns."""
+    rows, profile = dashboard._land_statistics(conn, "1 = 1", [])
     return json.loads(
         json.dumps(
             {
-                "readiness": dashboard._mana_readiness_rows(conn, "1 = 1", []),
+                "readiness": rows,
                 "opener": dashboard._opener_land_rows(conn, "1 = 1", []),
-                "profile": dashboard._deck_land_profile(conn, "1 = 1", []),
+                "profile": profile,
             }
         )
     )
@@ -243,6 +244,36 @@ def test_summary_columns_equal_the_dict_and_the_card_rows(tmp_path):
             "select land_draw_turns from game_derived where participant_id = 'player-b'"
         ).fetchone()[0]
     assert text == "1,2,4,5,6,7,?"
+
+
+def test_land_distribution_uses_only_the_milestone_games(tmp_path):
+    db_path = _history_db(tmp_path)
+    for change in (
+        "delete from game_opening_hand_cards where participant_id = 'player-b'",
+        "update game_drawn_cards set turn_number = NULL where participant_id = 'player-b'",
+        "update games set outcome = 'draw' where id = 'game-b'",
+    ):
+        with sqlite3.connect(db_path) as conn:
+            conn.execute("begin")
+            conn.execute(change)
+            for stored in (False, True):
+                if stored:
+                    game_derived.store(conn, [pid for pid, _ in _players(conn)])
+                rows, profile = dashboard._land_statistics(conn, "1 = 1", [])
+                assert rows and all(
+                    row["games"] == sum(profile["with_turns"].values()) for row in rows
+                )
+                rows, profile = dashboard._land_statistics(conn, "g.id = 'game-b'", [])
+                assert not rows
+                assert profile["with_turns"] == {
+                    "normal_games": 0,
+                    "flood_games": 0,
+                    "screw_games": 0,
+                }
+                # The game still has seven land draws. Draw Quality keeps those.
+                assert profile["flood_games"] == 1
+                assert profile["avg_lands_drawn"] == 7
+            conn.rollback()
 
 
 def test_land_draw_turns_keep_every_draw():
@@ -537,7 +568,7 @@ def test_canonical_letters_keep_what_colour_normalisation_reads():
 
 
 #: draw_quality_metrics' answers for the fixed games below, at RULES_VERSION.
-EXPECTED_RULES_DIGEST = "ee339fce73d28576"
+EXPECTED_RULES_DIGEST = "f9180bb26cd48b42"
 
 
 def test_rules_version_is_bumped_when_draw_quality_changes():
@@ -581,3 +612,31 @@ def test_rules_version_is_bumped_when_draw_quality_changes():
         json.dumps([game_derived.RULES_VERSION, answers], sort_keys=True).encode()
     ).hexdigest()[:16]
     assert digest == EXPECTED_RULES_DIGEST
+
+
+def test_borrowed_lists_break_time_ties_by_participant_id(tmp_path):
+    with sqlite3.connect(_history_db(tmp_path)) as conn:
+        for suffix, quantity in [("z", 25), ("a", 20)]:
+            conn.execute(
+                "INSERT INTO games (id, session_id, match_id, game_number, started_at, outcome) "
+                "VALUES (?, 'session-1', 'match-1', 1, '2026-06-06T00:01:00', 'win')",
+                (suffix,),
+            )
+            conn.execute(
+                "INSERT INTO participants (id, game_id, seat_id, role, display_name, deck_name) "
+                "VALUES (?, ?, 1, 'player', 'Tapps', 'Listless Deck')",
+                (suffix, suffix),
+            )
+            conn.execute(
+                "INSERT INTO game_deck_cards "
+                "(game_id, participant_id, arena_id, display_name, type_category, deck_zone, quantity) "
+                "VALUES (?, ?, 70911, 'Forest', 'Land', 'deck', ?)",
+                (suffix, suffix, quantity),
+            )
+
+        def lands():
+            return dashboard._draw_quality_batch(conn, [("player-c", 60)])["player-c"]["deck_lands"]
+
+        assert lands() == 25  # Last list at the game's time.
+        conn.execute("UPDATE games SET started_at='2026-06-05T00:00:00' WHERE id='game-c'")
+        assert lands() == 20  # First future list.

@@ -420,7 +420,7 @@ export function SharePdfPreview({
           <div className="share-pdf-sheet">
             <MatchSheet game={game} match={match} names={names} />
           </div>
-          <figcaption>Summary{match.coach ? ' · AI Coach' : ''}</figcaption>
+          <figcaption>Summary{match.coach ? ' · Review' : ''}</figcaption>
         </figure>
         {match.games.map((entry, index) => (
           <figure key={entry.number}>
@@ -429,7 +429,7 @@ export function SharePdfPreview({
             </div>
             <figcaption>
               Game {entry.number}
-              {entry.review ? ' · AI Coach' : ''}
+              {entry.review ? ' · Review' : ''}
             </figcaption>
           </figure>
         ))}

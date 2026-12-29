@@ -12,6 +12,7 @@ import { formatCardName } from '../../format';
 import type { LogItem, LogPart } from '../logText';
 import { formatClock } from '../logText';
 import { sceneArrowShape } from '../scene/arrows';
+import { abilityIcons, iconWidth, type Ability } from '../scene/abilities';
 import type { LabelTone } from '../scene/labels';
 import { stackCardWidth } from '../scene/stackView';
 
@@ -52,6 +53,7 @@ export interface FrameHud {
 }
 
 export interface FrameLabel {
+  abilities?: Ability[];
   x: number;
   y: number;
   text: string;
@@ -189,9 +191,9 @@ function drawPill(
   border: string,
   color: string,
   radius: number,
+  padX = px * 0.6,
 ): void {
   ctx.font = `${weight} ${px}px ${FONT}`;
-  const padX = px * 0.6;
   const w = ctx.measureText(text).width + padX * 2;
   const h = px * 1.5;
   roundRect(ctx, cx - w / 2, cy - h / 2, w, h, radius);
@@ -304,8 +306,26 @@ function drawLabels(ctx: CanvasRenderingContext2D, layout: FrameLayout, labels: 
   const s = layout.scale;
   for (const label of labels) {
     const cx = label.x * s;
-    const cy = layout.band + label.y * s;
-    if (label.tone === 'pile') {
+    // Counter chips use the top of the artwork as their top edge in the DOM.
+    const chip = label.tone === 'counters' || label.tone === 'commander' || label.tone in LAND_TYPE_PILLS;
+    const cy = layout.band + (label.y + (chip ? 8 : 0)) * s;
+    if (label.abilities) {
+      const icons = abilityIcons(label.abilities);
+      const width = iconWidth(icons.length);
+      roundRect(ctx, cx, cy - 9.5 * s, (width * icons.length + 4) * s, 19 * s, 6 * s);
+      ctx.fillStyle = 'rgba(8,12,16,0.94)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(220,235,255,0.35)';
+      ctx.lineWidth = s;
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      icons.forEach(({ glyph, color }, i) => {
+        ctx.fillStyle = color;
+        ctx.font = glyph.startsWith('+') ? `700 ${10 * s}px ${FONT}` : `${(width === 11 ? 10 : 14) * s}px Mana`;
+        ctx.fillText(glyph, cx + (2 + width * (i + 0.5)) * s, cy);
+      });
+    } else if (label.tone === 'pile') {
       drawPill(ctx, cx, cy, label.text, 10.5 * s, 600, 'rgba(8,12,16,0.62)', 'rgba(255,255,255,0.1)', COLORS.pileText, 999);
     } else if (label.tone === 'tucked') {
       drawPill(ctx, cx, cy, label.text, 10 * s, 600, 'rgba(8,12,16,0.88)', 'rgba(43,179,163,0.6)', '#c9f5ee', 999);
@@ -347,6 +367,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, layout: FrameLayout, labels: 
         emphasis ? COLORS.goldBorder : COLORS.pillBorder,
         emphasis ? COLORS.gold : COLORS.text,
         999,
+        6 * s,
       );
     }
   }
@@ -786,10 +807,9 @@ function drawLogRow(ctx: CanvasRenderingContext2D, item: LogItem, y: number, pan
   });
 }
 
-function drawLog(ctx: CanvasRenderingContext2D, layout: FrameLayout, log: FrameLog): void {
+function drawLog(ctx: CanvasRenderingContext2D, layout: FrameLayout, log: FrameLog, panelX = layout.width - layout.logWidth): void {
   const { scale, logWidth, height } = layout;
   if (!logWidth) return;
-  const panelX = layout.width - logWidth;
   const panelWidth = logWidth / scale;
   const panelHeight = height / scale;
   ctx.save();
@@ -843,8 +863,27 @@ function drawLog(ctx: CanvasRenderingContext2D, layout: FrameLayout, log: FrameL
   ctx.restore();
 }
 
+/** A single video keeps its own rasterized log until the highlighted row
+ * changes. Paint at output resolution so text never needs resampling. */
+export function createLogLayer(layout: FrameLayout) {
+  if (!layout.logWidth) return undefined;
+  const canvas = document.createElement('canvas');
+  canvas.width = layout.logWidth;
+  canvas.height = layout.height;
+  const layer = canvas.getContext('2d');
+  if (!layer) return undefined;
+  let last: FrameLog | null = null;
+  return (ctx: CanvasRenderingContext2D, log: FrameLog) => {
+    if (!last || last.items !== log.items || last.activeIndex !== log.activeIndex || last.playerSeat !== log.playerSeat) {
+      drawLog(layer, layout, log, 0);
+      last = log;
+    }
+    ctx.drawImage(canvas, layout.width - layout.logWidth, 0);
+  };
+}
+
 /** Paints the whole frame into `ctx` (a canvas of `layout.width` × `layout.height`). */
-export function composeFrame(ctx: CanvasRenderingContext2D, layout: FrameLayout, input: FrameInput): void {
+export function composeFrame(ctx: CanvasRenderingContext2D, layout: FrameLayout, input: FrameInput, logLayer?: ReturnType<typeof createLogLayer>): void {
   const { width, height, band, scale, sceneWidth, sceneHeight } = layout;
   ctx.save();
   ctx.globalAlpha = 1;
@@ -862,6 +901,9 @@ export function composeFrame(ctx: CanvasRenderingContext2D, layout: FrameLayout,
   if (input.ending) drawEnding(ctx, layout, input.ending);
   drawHud(ctx, layout, input.hud, input.colors);
   drawCaption(ctx, layout, input.caption, input.colors);
-  if (input.log && layout.logWidth) drawLog(ctx, layout, input.log);
+  if (input.log && layout.logWidth) {
+    if (logLayer) logLayer(ctx, input.log);
+    else drawLog(ctx, layout, input.log);
+  }
   ctx.restore();
 }
