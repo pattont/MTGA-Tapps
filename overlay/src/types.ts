@@ -272,8 +272,8 @@ export interface Settings {
     /** Where the bar was dropped; null until it has been dragged. */
     barX?: number | null;
     barY?: number | null;
-    /** Dropped against the right / the bottom edge: it stays on it whatever its size becomes. */
-    barRight?: boolean;
+    /** Dropped against the top / the bottom edge: it stays on it whatever its size becomes. */
+    barTop?: boolean;
     barBottom?: boolean;
   };
   monitor: string | null;

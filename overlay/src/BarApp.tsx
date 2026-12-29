@@ -23,7 +23,7 @@ export function measureBar(shell: HTMLElement): { width: number; height: number;
 }
 
 /**
- * The bar window: the overlay minimized as one small floating strip in
+ * The bar window: the overlay minimized as one small top or bottom strip in
  * place of both rails (the tracker's Settings → In-game overlay → When
  * minimized). Like the opponent window it never polls in the app: the deck
  * page shares each `/api/overlay` body through the shell, and null once the

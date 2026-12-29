@@ -4,7 +4,8 @@ import { previewGame } from '../preview';
 import { Flyout, restoredDefaults } from '../components/Flyout';
 import { OpponentPanel, headLine } from '../components/OpponentPanel';
 import { OpponentRail } from '../components/OpponentRail';
-import { OpponentApp, opponentPanelHeight } from '../OpponentApp';
+import { panelContentHeight } from '../panelHeight';
+import { OpponentApp } from '../OpponentApp';
 import { bandText, colorLetters, deckLine, freshPlays, groupSeen, landsText, opponentOf, railTitle } from '../opponentModel';
 import { __setShell, defaultSettings } from '../tauri';
 import { idlePayload, offlinePayload, opponentBlock, opponentPayload } from './fixtures';
@@ -227,7 +228,7 @@ describe('OpponentPanel', () => {
     list.className = 'list';
     list.appendChild(block('list-body', 120));
     panel.append(block('head', 40), block('lands opp-band', 40), list);
-    expect(opponentPanelHeight(panel)).toBe(200);
+    expect(panelContentHeight(panel)).toBe(200);
   });
 });
 

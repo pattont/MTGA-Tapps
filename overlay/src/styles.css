@@ -1404,7 +1404,9 @@ img {
 }
 
 .empty {
-  flex: 1;
+  /* Stay centered without measuring spare window space as content. */
+  flex: none;
+  margin-block: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3124,10 +3126,8 @@ img {
 
 /* ------------------------------------------------ bar: on a screen edge */
 
-/* Within a few pixels of a screen edge the shell attaches the bar to it,
-   flush (dock::bar_frame, BarInfo.attached), and the corners on that side
-   are square, as a docked rail's are. These rules come last so they win
-   over each look's own corners. */
+/* Square the corners that actually touch the display. Only top and
+   bottom snap. The side classes also align a wider Customize tray. */
 .bar-shell.at-top {
   --bar-tl: 0px;
   --bar-tr: 0px;

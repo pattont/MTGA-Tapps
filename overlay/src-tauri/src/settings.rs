@@ -172,10 +172,9 @@ pub struct Positions {
     /// corner (`dock::bar_frame`).
     pub bar_x: Option<i32>,
     pub bar_y: Option<i32>,
-    /// It was dropped against the right / the bottom edge and stays on it
-    /// whatever its size becomes (`dock::BarAnchor`).
+    /// A legacy floating bar has neither flag. Ignore its old barRight setting.
     #[serde(default)]
-    pub bar_right: bool,
+    pub bar_top: bool,
     #[serde(default)]
     pub bar_bottom: bool,
 }
@@ -514,12 +513,12 @@ mod tests {
 
     #[test]
     fn the_edge_the_bar_is_attached_to_is_remembered() {
-        // A file from before the bar attached to edges: a corner only.
-        let old: Settings = serde_json::from_str(r#"{"positions": {"barX": 16, "barY": 900}}"#).unwrap();
-        assert_eq!((old.positions.bar_right, old.positions.bar_bottom), (false, false));
-        let s = Settings { positions: Positions { bar_x: Some(1500), bar_y: Some(1042), bar_right: true, bar_bottom: true, ..Positions::default() }, ..Settings::default() };
+        // A legacy right-side placement carries no explicit top or bottom edge.
+        let old: Settings = serde_json::from_str(r#"{"positions": {"barX": 16, "barY": 900, "barRight": true}}"#).unwrap();
+        assert_eq!((old.positions.bar_top, old.positions.bar_bottom), (false, false));
+        let s = Settings { positions: Positions { bar_x: Some(1500), bar_y: Some(1042), bar_top: false, bar_bottom: true, ..Positions::default() }, ..Settings::default() };
         let json = serde_json::to_string(&s).unwrap();
-        assert!(json.contains(r#""barRight":true"#));
+        assert!(json.contains(r#""barTop":false"#));
         assert!(json.contains(r#""barBottom":true"#));
         let back: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(back.positions, s.positions);

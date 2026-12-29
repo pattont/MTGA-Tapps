@@ -17,13 +17,13 @@ const CHOICES: Array<{ value: OverlayMinimized; label: string; note: string; pic
   {
     value: 'bar',
     label: 'Bar',
-    note: 'One small bar along the bottom or top of the screen, or anywhere you drag it. Its gear opens Customize to pick and reorder what it shows.',
+    note: 'Drag the logo to place the bar along the top or bottom edge. Open Customize with the gear to choose and reorder items.',
     picture: 'minimized-bar.png',
   },
   {
     value: 'minimal',
     label: 'Minimal',
-    note: 'One line of white text on a dark strip. Customize it just like Bar.',
+    note: 'One line of white text on a dark strip. Drag and customize it just like Bar.',
     picture: 'minimized-minimal.png',
   },
 ];

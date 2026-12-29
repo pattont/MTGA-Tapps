@@ -3,6 +3,7 @@ import { CardTooltip } from './components/CardTooltip';
 import { previewGame } from './preview';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { RAIL_BOOST, rootLook } from './App';
+import { panelContentHeight } from './panelHeight';
 import { OpponentPanel } from './components/OpponentPanel';
 import { OpponentRail } from './components/OpponentRail';
 import { opponentOf } from './opponentModel';
@@ -13,28 +14,6 @@ import type { LayoutInfo, OpponentCard, OverlayPayload, Settings } from './types
 import { FRESH_MS, useFreshPlays } from './useFreshPlays';
 
 export { FRESH_MS };
-
-/** The panel's natural height: every block at its own height and the card
-    list unscrolled. The panel itself fills the window, so (unlike the deck
-    panel's) its height says nothing; summing the blocks lets a short list,
-    or nothing played yet, shrink the window. */
-export function opponentPanelHeight(panel: HTMLElement): number {
-  let total = 0;
-  for (const child of Array.from(panel.children) as HTMLElement[]) {
-    if (child.classList.contains('list')) {
-      const body = child.querySelector<HTMLElement>('.list-body');
-      let padding = 0;
-      if (typeof getComputedStyle === 'function') {
-        const style = getComputedStyle(child);
-        padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
-      }
-      total += (body ? body.offsetHeight : child.scrollHeight) + padding;
-    } else {
-      total += child.offsetHeight;
-    }
-  }
-  return Math.ceil(total);
-}
 
 interface HoverCard {
   card: OpponentCard;
@@ -128,7 +107,7 @@ export function OpponentApp() {
     const report = () => {
       const panel = root.querySelector<HTMLElement>('.panel');
       if (!panel) return;
-      const height = opponentPanelHeight(panel);
+      const height = panelContentHeight(panel);
       if (height !== lastHeight.current) {
         lastHeight.current = height;
         void tauri.invoke('set_content_height', { height });

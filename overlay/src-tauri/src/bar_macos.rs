@@ -5,7 +5,8 @@ use objc2::{define_class, msg_send};
 use objc2_app_kit::{NSPanel, NSScreen, NSWindow};
 use objc2_foundation::{NSPoint, NSRect};
 
-use crate::dock::BAR_VERTICAL_SNAP;
+// Allow for AppKit moving the window just below the menu bar.
+const MENU_BAR_GAP_LIMIT: i32 = 40;
 
 fn max_y(rect: NSRect) -> f64 {
     rect.origin.y + rect.size.height
@@ -59,7 +60,7 @@ pub(super) fn track_drag(
 
 fn aligned_frame(mut frame: NSRect, top: f64, expected_x: i32) -> Option<NSRect> {
     let gap = top - max_y(frame);
-    if gap <= 0.5 || gap > f64::from(BAR_VERTICAL_SNAP) {
+    if gap <= 0.5 || gap > f64::from(MENU_BAR_GAP_LIMIT) {
         return None;
     }
     frame.origin = NSPoint::new(expected_x.into(), top - frame.size.height);

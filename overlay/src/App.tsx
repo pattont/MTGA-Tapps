@@ -3,6 +3,7 @@ import { CardTooltip } from './components/CardTooltip';
 import { previewGame } from './preview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Flyout } from './components/Flyout';
+import { panelContentHeight } from './panelHeight';
 import { Panel } from './components/Panel';
 import { Rail } from './components/Rail';
 import { formatPct, typeClass, type Row } from './model';
@@ -13,7 +14,6 @@ import { showsPlan } from './sideboardPlan';
 import { log, tauri } from './tauri';
 import type { Link, LayoutInfo, OverlayPayload, Settings, SortKey } from './types';
 
-/** Dwell on the rail before the panel flies out. */
 /** Panel chrome (header + strip + tools) never scrolls; the list does. */
 const PANEL_MIN_HEIGHT = 160;
 
@@ -25,16 +25,6 @@ interface HoverCard {
 
 /** The minimised rail draws a step larger than the panel at the same Scale setting. */
 export const RAIL_BOOST = 1.2;
-
-function verticalPadding(element: HTMLElement | null): number {
-  if (!element || typeof getComputedStyle !== 'function') return 0;
-  try {
-    const style = getComputedStyle(element);
-    return (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
-  } catch {
-    return 0;
-  }
-}
 
 /** Literal background opacity. The shell migrates the old curved values. */
 export function tintAlpha(slider: number): number {
@@ -70,14 +60,8 @@ export function hoverSide(dock: Settings['dock']): 'left' | 'right' {
  * Natural height of the panel: chrome plus the full (unscrolled) list — or,
  * while the settings flyout is open, enough for the flyout to show whole.
  */
-export function measureContentHeight(panel: HTMLElement, list: HTMLElement | null, flyout: HTMLElement | null = null): number {
-  const listVisible = list ? list.clientHeight : 0;
-  // The list's own scrollHeight is never smaller than its visible height,
-  // so a window that opened tall would never shrink; measure the rows.
-  const body = list?.querySelector<HTMLElement>('.list-body') ?? null;
-  const listFull = body ? body.offsetHeight + verticalPadding(list) : list ? list.scrollHeight : 0;
-  const chrome = panel.offsetHeight - listVisible;
-  const natural = Math.ceil(chrome + listFull);
+export function measureContentHeight(panel: HTMLElement, flyout: HTMLElement | null = null): number {
+  const natural = panelContentHeight(panel);
   const forFlyout = flyout ? Math.ceil(flyout.offsetTop + flyout.scrollHeight + 10) : 0;
   return Math.max(PANEL_MIN_HEIGHT, natural, forFlyout);
 }
@@ -233,7 +217,7 @@ export function App() {
     const root = rootRef.current;
     const panel = root?.querySelector<HTMLElement>('.panel');
     if (!panel) return null;
-    return measureContentHeight(panel, panel.querySelector<HTMLElement>('.list'), root?.querySelector<HTMLElement>('.fly') ?? null);
+    return measureContentHeight(panel, root?.querySelector<HTMLElement>('.fly') ?? null);
   }, []);
 
   /** Open the panel. The player's doing (arrow, gear) turns the panel "on";

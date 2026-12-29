@@ -108,8 +108,7 @@ windows stay up, transparent, and let every click through
 (`dock::draws_nothing`), exactly as the deck window does with its panel
 off. The bar is its content and nothing more: the page measures itself and
 the shell sizes the window to it (`set_bar_size`), it always takes the
-mouse, stays where it was dropped (`positions.barX` / `barY`; dragged by
-its logo) and gets each `/api/overlay` body from the deck page like the
+mouse and gets each `/api/overlay` body from the deck page like the
 opponent window does.
 
 Switching to Rail hides the bar for reuse. On macOS destroying its NSPanel
@@ -117,16 +116,15 @@ during a switch can crash WebKit. Both bar styles show just the logo and gear
 at startup and on Home. Customize remains available, and game controls stay
 through the result screen and sideboarding.
 
-Within 40 px of the top or bottom, or 16 px of either side, the bar attaches
-flush, the way a rail lives in its edge: top or bottom, left or right, or
-two of them in a corner. It starts attached in the bottom-left corner.
-`dock::bar_frame` decides this wherever the bar is placed (a drop, a saved
-spot, the default) and the page squares the corners on the attached sides
-(`BarInfo.attached`, the `.at-*` classes). The right and bottom edges are
-remembered as such (`positions.barRight` / `barBottom`), because the saved
-corner alone would let go of them when the bar changes size (a deck name,
-the minimal look, Scale); attached to the right, the bar's right end is
-what stays put.
+Drag the logo and release to place Bar or Minimal along the nearest top
+or bottom edge. The bar starts at the bottom left and keeps the horizontal
+position you choose as long as it fits. Customize opens toward the middle
+of the screen. Windows waits for the mouse button to be released, even if
+you pause during a drag.
+
+Both expanded panels measure their fixed sections and full card list
+directly. Rounding only the total keeps the panel still when Windows
+display scaling puts a section boundary between pixels.
 
 On macOS the overlay moves the bar with the pointer while you hold its
 logo and snaps from the pointer position when you let go. This lets the

@@ -65,11 +65,11 @@ describe('OverlayMinimizedChooser', () => {
     expect(screen.getByText('A slim strip on the left or right edge for each panel. Open Customize rails in overlay settings to choose and reorder stats for each side.')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'One small bar along the bottom or top of the screen, or anywhere you drag it. Its gear opens Customize to pick and reorder what it shows.',
+        'Drag the logo to place the bar along the top or bottom edge. Open Customize with the gear to choose and reorder items.',
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('One line of white text on a dark strip. Customize it just like Bar.'),
+      screen.getByText('One line of white text on a dark strip. Drag and customize it just like Bar.'),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('radio', { name: /^Bar/ }));

@@ -175,6 +175,10 @@ Repo layout:
   Deck, Opponent, Turn, Land. OpponentPanel keeps type sorting and colors,
   omits the group headings and uses CardTooltip without children for image-only
   previews. Stream Kit retains its own headings. A short screen scrolls the rail.
+  Both expanded panels use `panelHeight.ts` to sum the fractional heights
+  of fixed blocks and the full list body with padding before rounding once.
+  Never subtract rounded viewport and flex-list heights. At fractional
+  Windows scaling those readings can drive a one-pixel resize loop.
   The opponent window reserves up to 382 scaled px for a borderless card
   preview on short lists. Keep the visible panel content-sized and pass clicks
   below it through in watch_pane.
@@ -220,8 +224,8 @@ Repo layout:
   opening in the deck window. Hovering does not unfold a panel in bar style. The bar
   window is exactly its content (the page measures `.bar-shell` and calls
   `set_bar_size`; nothing in its CSS may depend on the window's width), always takes
-  the mouse, follows Scale, the rail opacity and the accessibility looks, floats where
-  it was dropped (`positions.barX` / `barY`; until then it sits attached in the
+  the mouse, follows Scale, the rail opacity and the accessibility looks, keeps the
+  horizontal drop position (`positions.barX`; until then it sits attached in the
   monitor's bottom-left corner; never write the clamped spot back) and gets each body through `share_payload`
   (the deck page shares while the opponent panel or the bar exists). Its page is
   `BarApp.tsx` / `components/Bar.tsx`, its rules `barModel.ts`: the logo (drag handle,
@@ -268,13 +272,12 @@ Repo layout:
   receive payloads. Switching to Rail ends Customize. Outside a game both bar
   styles keep just the logo and gear unless Customize is open. Keep controls
   for game_active, game_over (results) and sideboard_plan.
-  The bar attaches to screen edges: within 40 px of the top or bottom
-  (`dock::BAR_VERTICAL_SNAP`, allowing for the macOS menu bar) or 16 px of the left or right of the work area its own row snaps flush (`dock::bar_frame`,
-  at every placement: a drop, a saved spot, the default), and the page squares the
-  corners on those sides (`BarInfo.attached`, `.at-top` / `.at-bottom` / `.at-left` /
-  `.at-right`). At the top edge, both Bar and Minimal put Customize below the
-  bar. Check the dropped window's top before adding an open tray's height
-  in `bar_anchor_from_drop`. On macOS `start_bar_drag` tracks the pointer
+  Bar and Minimal always snap to the nearer top or bottom edge on release.
+  Use the visible row for the midpoint calculation, accounting for Customize
+  above it. Clamp x only to keep the bar on screen. Left and right in
+  `BarInfo.attached` are visual contact flags for corners and tray alignment.
+  On Windows only the logo initiates bar movement. Wait for the primary
+  mouse button to be released even if movement pauses. On macOS `start_bar_drag` tracks the pointer
   from the logo grab until release. Disable system dragging for this panel
   and ignore its Moved events. A native drag can stall at the menu bar
   and leave the window constrained after release. Use the pointer drop for
@@ -285,11 +288,10 @@ Repo layout:
   full NSScreen frame. Keep `set_pane_always_on_top` off for the Mac bar
   on setup and show. Tao's queued level 5 overrides the shielding level
   and forces a menu-bar gap even on a borderless panel. Verify the settled
-  level in `check_bar_top` before moving. Never correct a drag in progress or a floating bar.
-  The right and bottom edges are saved as such (`positions.barRight` /
-  `barBottom`, `dock::BarAnchor`), since the saved corner would let go of them when
-  the bar changes size; attached to the right, the bar's right end stays put
-  (`.bar-root.at-right`, and Customize's wider window grows to the left). The page
+  level in `check_bar_top` before moving. Never correct a drag in progress.
+  Remember `positions.barTop` / `barBottom` across monitor and size changes.
+  Legacy positions with neither edge use the nearest edge from barY.
+  Ignore old barRight. The page
   reports its own row's width and height (`set_bar_size` `rowWidth` / `rowHeight`).
   Every bar rule in styles.css sits under `.bar-shell`: the rail's deck meter is a
   `.bar` too (a test reads the sheet for a bare `.bar` selector).

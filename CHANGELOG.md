@@ -110,10 +110,11 @@
 
 ### In-game overlay and Stream Kit
 
-- Choose **Rail**, **Bar** or **Minimal** under **Settings → In-game overlay**. Preview a sample game without opening Arena, reorder or hide statistics and adjust background opacity separately for minimized and open panels. Bar and Minimal snap to screen edges. On macOS, both close the gap left by the menu bar when snapped to the top. At the top edge, Customize opens below the bar, even if you drag it there with Customize already open. The bookmark shortcut works even if you hide the icon.
+- Choose **Rail**, **Bar** or **Minimal** under **Settings → In-game overlay**. Preview a sample game without opening Arena, reorder or hide statistics and adjust background opacity separately for minimized and open panels. Drag the Bar or Minimal logo and release to snap to the nearest top or bottom edge. On macOS, both close the gap left by the menu bar when snapped to the top. At the top edge, Customize opens below the bar, even if you drag it there with Customize already open. The bookmark shortcut works even if you hide the icon.
 - **Deck tracker** offers a compact list with copies left, cost and draw odds. The opponent panel groups library, hand, graveyard and land counts with card names colored by type. Switch games to review earlier plays and reveals in a Best-of-3. Stream Kit supports the same history in **What they’re on** through OBS Interact.
 - The **Sideboard popup** shows a saved matchup plan or prior swaps between games, including play and draw advice. Drag or minimize it while you sideboard. It closes on submission or match exit. Fixed stale counts after equal-size swaps and false warnings after drawing a card put back during a mulligan.
 - Choose colorblind colors separately for the dashboard, overlay, Stream Kit and reports. High contrast makes both overlay panels solid. Copy updated widget links into OBS after changing Stream Kit colors. The Game result widget keeps private review notes and reasons off stream.
+- Fixed a one-pixel shake in the expanded deck list at some Windows display scales. Pausing during a drag on Windows keeps the bar under the pointer until you release it.
 - Fixed clipped card previews, panels moving after a settings change and a Mac crash when switching to Rail or disabling the opponent panel.
 - Settings stays available when the overlay status check fails. With `--no-gui`, the overlay uses the actual dashboard port even after a fallback. Thanks to [@sabbg](https://github.com/sabbg) for both fixes in [#71](https://github.com/pattont/MTGA-Tapps/issues/71).
 

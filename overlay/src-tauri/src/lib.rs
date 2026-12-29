@@ -6,7 +6,7 @@
 //! (`opponent`, shown only while Settings → Opponent panel is on, docked on the
 //! other edge) and the bar (`bar`, shown only while the tracker's "Minimized appearance"
 //! choice is the bar or its minimal look: one small window in place of both
-//! rails, floating or attached to a screen edge).
+//! rails, attached to the top or bottom).
 //! The page (Preact) owns everything that is drawn; this side owns the
 //! windows, the global hotkeys, the Arena poll, and the settings file.
 
@@ -204,8 +204,7 @@ struct PaneRuntime {
     placed_when: Option<std::time::Instant>,
     /// A drag in progress: the last position the window was seen at and
     /// when. Windows delivers Moved continuously while the mouse button is
-    /// down, so the snap to the edge waits until the stream has gone quiet
-    /// (the button was released) rather than fighting the drag.
+    /// down. Wait for both a quiet stream and a released button.
     drag: Option<((i32, i32), std::time::Instant)>,
     /// The page's ⚙ flyout is open: an unpinned panel must not fold away.
     flyout_open: bool,
@@ -602,7 +601,12 @@ fn apply_bar_geometry(app: &AppHandle) {
 fn saved_bar_anchor(settings: &Settings) -> Option<dock::BarAnchor> {
     let positions = &settings.positions;
     match (positions.bar_x, positions.bar_y) {
-        (Some(x), Some(y)) => Some(dock::BarAnchor { x, y, right: positions.bar_right, bottom: positions.bar_bottom }),
+        (Some(x), Some(y)) => Some(dock::BarAnchor {
+            x, y,
+            // A previous version could float anywhere or snap to a side.
+            // Choose its nearer edge until the player makes a new drop.
+            bottom: if positions.bar_bottom { Some(true) } else if positions.bar_top { Some(false) } else { None },
+        }),
         _ => None,
     }
 }
@@ -1582,6 +1586,16 @@ fn start_bar_drag(window: WebviewWindow, x: f64, y: f64) {
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (x, y);
+        // Mark the native drag before the first move. A quick grab can
+        // happen within PLACEMENT_SETTLE, and a width change while held
+        // must not move the bar back to its last saved position.
+        #[cfg(target_os = "windows")]
+        {
+            let state = window.state::<AppState>();
+            let mut runtime = state.runtime.lock().unwrap();
+            let bar = &mut runtime.bar;
+            bar.drag = bar.placed_at.map(|pos| (pos, std::time::Instant::now()));
+        }
         let _ = window.start_dragging();
     }
     #[cfg(target_os = "macos")]
@@ -2119,8 +2133,17 @@ fn on_moved(app: &AppHandle, pane: Pane, physical_x: i32, physical_y: i32) {
     let scale = window.scale_factor().unwrap_or(1.0);
     let logical = tauri::PhysicalPosition::new(physical_x, physical_y).to_logical::<i32>(scale);
     {
-        let runtime = state.runtime.lock().unwrap();
-        let own = runtime.pane(pane);
+        let mut runtime = state.runtime.lock().unwrap();
+        let own = runtime.pane_mut(pane);
+        #[cfg(target_os = "windows")]
+        if pane == Pane::Bar {
+            // Only the logo starts a bar drag. Ignore native resize and
+            // placement notifications outside it, even delayed ones.
+            if own.drag.is_some() {
+                own.drag = Some(((logical.x, logical.y), std::time::Instant::now()));
+            }
+            return;
+        }
         if let Some((px, py)) = own.placed_at {
             // Allow a pixel of rounding between logical and physical.
             if (px - logical.x).abs() <= 1 && (py - logical.y).abs() <= 1 {
@@ -2133,14 +2156,28 @@ fn on_moved(app: &AppHandle, pane: Pane, physical_x: i32, physical_y: i32) {
                 return;
             }
         }
+        own.drag = Some(((logical.x, logical.y), std::time::Instant::now()));
     }
-    // A drag: remember where it is now; finish_drag snaps and saves once
-    // the Moved events stop coming (see PaneRuntime::drag).
-    state.runtime.lock().unwrap().pane_mut(pane).drag = Some(((logical.x, logical.y), std::time::Instant::now()));
 }
 
 /// How long after the last Moved event a drag counts as finished.
 const DRAG_SETTLE: Duration = Duration::from_millis(150);
+
+/// A pause while holding the primary button is still part of the drag.
+/// GetAsyncKeyState checks physical buttons, including on a left-handed PC.
+#[cfg(target_os = "windows")]
+fn primary_button_held() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
+    unsafe {
+        let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        GetAsyncKeyState(i32::from(button.0)) < 0
+    }
+}
+
+fn drag_finished(quiet: Duration, held: bool) -> bool {
+    !held && quiet >= DRAG_SETTLE
+}
 
 /// Called from the cursor watch: once a drag has been quiet for
 /// DRAG_SETTLE, put the window back on its edge (docked: x is the edge, only
@@ -2152,11 +2189,18 @@ fn finish_drag(app: &AppHandle, pane: Pane) {
     }
     let Some(window) = app.get_webview_window(pane.label()) else { return };
     let state = app.state::<AppState>();
+    #[cfg(target_os = "windows")]
+    let held = {
+        let dragging = state.runtime.lock().unwrap().pane(pane).drag.is_some();
+        dragging && primary_button_held()
+    };
+    #[cfg(not(target_os = "windows"))]
+    let held = false;
     let dropped = {
         let mut runtime = state.runtime.lock().unwrap();
         let own = runtime.pane_mut(pane);
         match own.drag {
-            Some((pos, when)) if when.elapsed() >= DRAG_SETTLE => {
+            Some((pos, when)) if drag_finished(when.elapsed(), held) => {
                 own.drag = None;
                 Some(pos)
             }
@@ -2213,13 +2257,12 @@ fn finish_bar_drag(app: &AppHandle, window: &WebviewWindow, dropped: (i32, i32))
         let mut settings = state.settings.lock().unwrap();
         let runtime = state.runtime.lock().unwrap();
         let (row, size) = bar_sizes(&settings, &runtime, &area);
-        let (x, y) = dock::bar_anchor_from_drop(dropped, runtime.bar_tray_above, runtime.bar_edges.right, row, size, &area);
-        // The row alone, kept on the screen and snapped to an edge it is
-        // near: that is the spot, and the edges, to remember.
-        let kept = dock::bar_frame(Some(dock::BarAnchor { x, y, right: false, bottom: false }), row, row, &area);
+        let (x, y) = dock::bar_anchor_from_drop(dropped, runtime.bar_tray_above, runtime.bar_edges.right, row, size);
+        // Decide the nearer edge from the row alone, regardless of tray size.
+        let kept = dock::bar_frame(Some(dock::BarAnchor { x, y, bottom: None }), row, row, &area);
         settings.positions.bar_x = Some(kept.row_x);
         settings.positions.bar_y = Some(kept.row_y);
-        settings.positions.bar_right = kept.edges.right;
+        settings.positions.bar_top = kept.edges.top;
         settings.positions.bar_bottom = kept.edges.bottom;
         diag::log(format!("drag bar: dropped at {dropped:?}, its row kept at ({}, {}) edges={:?}", kept.row_x, kept.row_y, kept.edges));
     }
@@ -2230,6 +2273,13 @@ fn finish_bar_drag(app: &AppHandle, window: &WebviewWindow, dropped: (i32, i32))
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dragging_can_pause_until_the_player_releases_the_button() {
+        assert!(!drag_finished(Duration::from_secs(2), true));
+        assert!(!drag_finished(Duration::ZERO, false));
+        assert!(drag_finished(DRAG_SETTLE, false));
+    }
 
     #[test]
     fn opponent_only_docks_right_independently_of_deck() {

@@ -403,21 +403,36 @@ describe('App helpers', () => {
     expect(hoverSide('float')).toBe('left');
   });
 
-  it('measures the natural panel height from chrome plus the full list', () => {
-    const panel = { offsetHeight: 400 } as HTMLElement;
-    const list = { clientHeight: 300, scrollHeight: 520, querySelector: () => null } as unknown as HTMLElement;
-    expect(measureContentHeight(panel, list)).toBe(620);
-    // A window that opened tall: the list's scrollHeight equals its (large)
-    // visible height, but the rows are short — the rows win, so it shrinks.
-    const tall = { offsetHeight: 620 } as HTMLElement;
-    const shortList = {
-      clientHeight: 500,
-      scrollHeight: 500,
-      querySelector: () => ({ offsetHeight: 210 }),
-    } as unknown as HTMLElement;
-    expect(measureContentHeight(tall, shortList)).toBe(330);
-    expect(measureContentHeight({ offsetHeight: 90 } as HTMLElement, null)).toBe(160);
-    expect(measureContentHeight({ offsetHeight: 90 } as HTMLElement, null, { offsetTop: 34, scrollHeight: 300 } as HTMLElement)).toBe(344);
+  it('keeps the same natural height across the two rounded window sizes at 150% display scaling', () => {
+    const panel = document.createElement('div');
+    panel.innerHTML = `
+      <div style="height: 39px"></div><div style="height: 39.546875px"></div>
+      <div style="height: 25px"></div>
+      <div class="list" style="padding-bottom: 2px"><div class="list-body" style="height: 560px"></div></div>
+      <div style="height: 55px"></div><div style="height: 72px"></div>`;
+    const list = panel.querySelector<HTMLElement>('.list')!;
+    const rows = list.querySelector<HTMLElement>('.list-body')!;
+    document.body.append(panel);
+    Object.defineProperty(rows, 'offsetHeight', { get: () => parseInt(rows.style.height) });
+    // Chromium rounds the panel and its flexed list independently. Subtracting
+    // these readings used to resize 793 to 792 and then 792 back to 793.
+    for (const [windowHeight, visible] of [[793, 563], [792, 561], [620, 389], [900, 669]]) {
+      Object.defineProperty(panel, 'offsetHeight', { value: windowHeight, configurable: true });
+      Object.defineProperty(list, 'clientHeight', { value: visible, configurable: true });
+      expect(measureContentHeight(panel)).toBe(793);
+    }
+    rows.style.height = '561px';
+    expect(measureContentHeight(panel)).toBe(794);
+    rows.style.height = '100px';
+    expect(measureContentHeight(panel)).toBe(333);
+    panel.remove();
+  });
+
+  it('respects the minimum height and space for settings beside the panel', () => {
+    const panel = document.createElement('div');
+    panel.innerHTML = '<div style="height: 90px"></div>';
+    expect(measureContentHeight(panel, null)).toBe(160);
+    expect(measureContentHeight(panel, { offsetTop: 34, scrollHeight: 300 } as HTMLElement)).toBe(344);
   });
 });
 
