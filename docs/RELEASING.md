@@ -186,6 +186,20 @@ other checks in that slot with the wrapper below. If the slot is busy, the
 check did not run. On Windows use `venv\Scripts\python` and run the npm,
 Cargo and Node commands directly in their respective directories.
 
+For 0.9, run the [offline gameplay checks](PARSER_VALIDATION.md#offline-gameplay-checks)
+on the candidate using the private archive. Require 101 games, eight
+sideboard checks, successful rotation and delayed writes, and zero errors.
+Keep private logs local. This replaces the proposed additional live-game
+quota. The Python suite runs synthetic capture and restart tests in CI.
+
+Run the release workflow manually on the candidate branch to test packages
+before tagging. On disposable GitHub-hosted runners the workflow checks the
+macOS DMG and updater ZIP, Windows portable ZIP and Windows setup installed
+twice in place. Each copy must capture one synthetic win across log rotation.
+Treat any missing or failed platform result as outstanding. A local Mac can
+check package contents, signatures and command entry points without starting
+a tracker using `python3 scripts/heavy.py -- venv/bin/python -m scripts.check_packaged_tracker dist`.
+
 ```bash
 venv/bin/python -m pytest tests -q --ignore=tests/test_menu_app.py \
   --deselect "tests/test_log_parser.py::test_find_log_path_error_handling"

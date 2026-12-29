@@ -1,4 +1,45 @@
-# Play with both parsers
+# Validate gameplay capture
+
+## Offline gameplay checks
+
+From the repository root, use a folder of complete, stable Arena `.log`
+files for saved modes. Keep the files on this machine and outside git.
+The 0.9 check uses the existing 16-session archive. It needs no Arena
+session or tracker restart.
+
+macOS
+
+```bash
+python3 scripts/heavy.py --loopback -- venv/bin/python -m scripts.simulate_gameplay .claude/log-watch/archive --min-games 101 --min-sideboards 8
+```
+
+Windows
+
+```powershell
+venv\Scripts\python -m scripts.simulate_gameplay "<archive-folder>" --min-games 101 --min-sideboards 8
+```
+
+Each session gets a temporary Player.log, database, settings and diagnostic
+file. The writer splits bytes, pauses during an incomplete write and replaces
+the file once when it finds a suitable in-game update after a turn begins.
+It adds Unity diagnostic lines immediately before replacement. The production
+reader acknowledges each batch. A loopback client polls Live Feed and overlay
+while the game runs. At each save the check compares the frozen feed and
+details to Game Detail, validates the replay and checks for missing games.
+It also checks independent Arena evidence, compares eleven tables with
+whole-file ingestion and runs SQLite quick_check.
+
+Require exit code zero. Review the final counts and any incomplete archive
+tail. Missing coverage, repeated match/game pairs across archives and
+mismatches fail the command. To investigate a
+failure, pass a single log in place of the folder and omit the minimums.
+Use `--normal-poll` for the usual tracker cadence or `--no-rotation` to
+isolate replacement failures. The default accelerates polling. The Python
+suite also restarts a disposable reader midway through a turn-one write.
+No simulation counts toward the live comparison history. It cannot check
+future Arena log changes, the desktop experience or machine stability.
+
+## Play with both parsers
 
 This development tool runs alongside the usual Tapps Tracker. Play once in
 Arena. Your usual tracker handles your overlay, history and reviews. A second

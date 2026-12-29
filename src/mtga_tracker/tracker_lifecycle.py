@@ -619,7 +619,29 @@ class TrackerLifecycleMixin:
             wins[self.game_state.winner_seat] += 1
         return wins[1] < 2 and wins[2] < 2
 
-    def _prepare_next_match_game(self) -> None:
+    def _confirmed_continuation_seat(self, line: str) -> Optional[int]:
+        """A rotated log can lack the room when the next game ends before the deal."""
+        g = self.game_state
+        if g.player_seat_id not in (1, 2) or not g.arena_match_id:
+            return None
+        for message in self._extract_gre_messages(line):
+            state = message.get("gameStateMessage")
+            if not isinstance(state, dict) or state.get("type") != "GameStateType_Full":
+                continue
+            info = state.get("gameInfo") or {}
+            if (
+                isinstance(info, dict)
+                and info.get("stage") == "GameStage_Start"
+                and info.get("matchID") == g.arena_match_id
+                and info.get("gameNumber") == (g.game_number or 1) + 1
+            ):
+                seats = message.get("systemSeatIds")
+                if seats == [g.player_seat_id] and type(seats[0]) is int:
+                    return g.player_seat_id
+                return None
+        return None
+
+    def _prepare_next_match_game(self, *, confirmed_seat: Optional[int] = None) -> None:
         """Reset state when another game starts in the same match."""
         was_best_of_three = self.game_state.match_type == "best_of_3"
         next_game_number = int(self.game_state.game_number or 1) + 1
@@ -638,6 +660,7 @@ class TrackerLifecycleMixin:
         # its metadata backfill, so freshly detected data still wins.
         continuation = {
             "game_number": next_game_number,
+            "confirmed_seat": confirmed_seat,
             "format_str": self.game_state.format_str,
             "authoritative_event_id": self.game_state.authoritative_event_id,
             "opponent_display_name": self.game_state.opponent_display_name,
@@ -770,6 +793,15 @@ class TrackerLifecycleMixin:
                 )
             if self.game_state.arena_match_id is None:
                 self.game_state.arena_match_id = continuation.get("arena_match_id")
+            confirmed = continuation.get("confirmed_seat")
+            if (
+                confirmed is not None
+                and self.game_state.player_seat_id is None
+                and not self.game_state._reserved_players
+                and self.game_state.arena_match_id == continuation.get("arena_match_id")
+            ):
+                self.game_state.player_seat_id = confirmed
+                self.game_state.opponent_seat_id = 3 - confirmed
             if not self.game_state.opponent_display_name:
                 self.game_state.opponent_display_name = continuation.get(
                     "opponent_display_name"
@@ -858,7 +890,9 @@ class TrackerLifecycleMixin:
                 # the event-name heuristics concluded about the match type.
                 if incoming_match_id == previous_match_id:
                     self.game_state.match_type = "best_of_3"
-                    self._prepare_next_match_game()
+                    self._prepare_next_match_game(
+                        confirmed_seat=self._confirmed_continuation_seat(line)
+                    )
                 else:
                     self._finish_completed_best_of_one_before_new_start()
             elif self.game_state.match_type == "best_of_3":

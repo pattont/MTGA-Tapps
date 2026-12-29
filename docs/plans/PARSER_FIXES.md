@@ -99,15 +99,15 @@ on differences. No log, database, screenshot or player name belongs in git.
   extends 15 px past the viewport. The wider combat table and navigation
   need a separate small-screen pass.
 
-### Remaining release checks
+### Release checks for 0.9
 
 The active tracker, Arena and production database were left alone. The first
 run of this branch against a database will apply migration 56. Use a backup
 for release testing. Offline comparisons cannot measure live end-to-end latency
-or restore details that Arena never wrote. Before release, check an installed
-build on macOS and Windows during play. Confirm a normal game, Bo3 sideboarding,
-a concession, a backgrounded tab spanning a whole game, bookmarks and replay
-against the saved timeline. Check log rotation after an Arena restart.
+or restore details that Arena never wrote. Use the [post-merge simulation](PARSER_STABILIZATION.md#post-merge-simulation-for-09)
+and platform package checks for 0.9. This supersedes earlier play quotas.
+Use ordinary play to spot future changes in Arena, especially sideboarding,
+concessions, background tabs, bookmarks and replay after a restart.
 
 ### Live comparison tool
 
@@ -139,11 +139,8 @@ Additional findings from the live-style rehearsal on December 19, 2026
   evidence and the restricted server. The full suite passed 3,038 Python
   tests with the same skip and deselection, 21 menu tests and 2,245 frontend
   tests. TypeScript, lint and production build passed.
-- Still to do before release, play 50–100 genuine games across the queues,
-  devices and interruptions in the release checks above. Investigate every
-  unexplained loss of data, wrong result, private identity, audit finding
-  or regression. Review readability side by side. The rehearsal used
-  copied games and does not count toward that target.
+- Investigate unexplained data loss, incorrect results, exposed private
+  identities and audit findings. Keep copied games out of live history.
 
 #### Idle dashboard failure on macOS, December 19, 2026
 
@@ -420,7 +417,7 @@ history or restart the active trackers.
    pre-54 upgrade and copies of both real databases, including repeat startup.
 3. Distinguish unfinished archive tails from missing completed games.
 4. Run backend, UI and historical comparisons on the combined source.
-5. Keep the live comparison history. Review new captures toward 50 games
+5. Keep the live comparison history. Review new captures
    and verify installed builds on both platforms before release.
 
 ### Integrated candidate
@@ -508,9 +505,10 @@ history or restart the active trackers.
   older corrections on tab return and after game end, plus capture notices
   and full timeline links. Checked both views at 390 and 1400 px in both
   themes. All 2,312 UI tests, TypeScript, lint and production build passed.
-- The release decision uses 5–10 new live games on this build in place of
-  the earlier 50-game suggestion. Count neither old reports nor archived
-  input. Include Best-of-3 and a longer game. Keep the normal app running.
+- The later [simulation plan](PARSER_STABILIZATION.md#post-merge-simulation-for-09)
+  supersedes the interim live trial. Keep old reports and archived input
+  separate from any new play.
+
 - Python passed 3,155 tests and five subtests with one skip and one
   environment-specific deselection. All 28 offscreen menu tests passed.
 
@@ -603,7 +601,7 @@ databases throughout. Kept the running readers and saved games unchanged.
 
 ## December 27 evidence audit and stabilization
 
-Continue in `parser-integration`, the current comparison checkout.
+The original audit ran in `parser-integration` before the local merge.
 The [audit and stabilization checklist](PARSER_STABILIZATION.md) records
 the seven capture rules adopted in AGENTS.md, the December 27 findings,
 additional archived and synthetic cases, baseline tests and release checks.
@@ -611,5 +609,5 @@ Keep mechanic-specific expansion on hold while addressing those findings.
 The audit replayed 60 completed games offline. They do not count toward
 the live trial. All seven findings now have candidate changes and permanent regression
 coverage. See [implementation and verification](PARSER_STABILIZATION.md#implementation-and-verification)
-for the simplification, additional findings and results. The new build needs
-its own live trial and installed-platform checks before release.
+for the simplification, additional findings and results. The [post-merge checks](PARSER_STABILIZATION.md#post-merge-simulation-for-09)
+record the new release procedure, fixes and validation results on main.

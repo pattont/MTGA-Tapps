@@ -15,6 +15,8 @@ from typing import List, Optional
 
 from .log_timestamp import extract_entry_timestamp
 
+_DECODER = json.JSONDecoder()
+
 
 @dataclass(frozen=True)
 class LogEntry:
@@ -73,15 +75,29 @@ class LineBuffer:
 
     def drain_ready(self) -> List[LogEntry]:
         """A poll boundary is not an entry boundary. Only release complete JSON."""
-        if not self._header or not self._lines[-1].rstrip().endswith(("}", "]")):
+        if not self._header:
+            return []
+        # Unity can append a diagnostic stack trace without an entry header.
+        # A complete GRE message before it must reach the tracker on this poll,
+        # even if the next poll sees a replacement file.
+        if not self._lines[-1].rstrip().endswith(("}", "]")) and not any(
+            line.rstrip().endswith("}") for line in self._lines[:-1]
+        ):
             return []
         body = "\n".join(self._lines)
         start = body.find("{")
         if start < 0:
             return []
         try:
-            json.loads(body[start:])
+            value, end = _DECODER.raw_decode(body, start)
         except (ValueError, RecursionError):
+            return []
+        tail = body[end:].lstrip(" \t")
+        if tail.strip() and not (
+            tail.startswith("\n")
+            and isinstance(value, dict)
+            and isinstance(value.get("greToClientEvent"), dict)
+        ):
             return []
         return self.flush()
 

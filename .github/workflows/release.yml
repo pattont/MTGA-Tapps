@@ -159,6 +159,11 @@ jobs:
       - name: Build installer
         run: ${{ matrix.build }}
 
+      - name: Check both packages with simulated gameplay
+        env:
+          TAPPS_RUNNER: ${{ runner.environment }}
+        run: python -m scripts.check_packaged_tracker dist --ci
+
       - name: Remove macOS signing keychain
         if: always() && runner.os == 'macOS'
         shell: bash

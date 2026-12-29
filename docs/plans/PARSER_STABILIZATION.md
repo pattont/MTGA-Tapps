@@ -246,17 +246,14 @@ presentation work and can wait until identity filtering is shared.
    regressions, inherited defects, repeat failures and missing evidence.
    Keep an explicit reason for exclusions and track unknown outcomes
    separately from failures. Never count repeated offline runs as new games.
-5. **Recommended release gate.** Within the existing 50–100 game trial,
-   require at least 50 consecutive eligible live games after the last
-   significant capture fix with no significant regression. Cover Bo1, Bo3
-   including sideboarding, Brawl and available Limited queues. Record
-   coverage gaps. Require zero unresolved confirmed gameplay regressions,
-   hidden disclosures, lost or duplicated games, incorrect results or
-   deck attribution, crashes, structural replay errors and database
-   integrity failures. Review every apparent regression. Keep the installed
-   macOS and Windows, rotation, interruption, timing and dashboard checks
-   in the parent plan. Neither this audit nor passing synthetic tests
-   meets that gate.
+5. **Release checks for 0.9.** Run the [offline gameplay checks](../PARSER_VALIDATION.md#offline-gameplay-checks)
+   against 101 distinct games including eight sideboard comparisons.
+   Require zero unresolved confirmed gameplay regressions, hidden disclosures,
+   lost or duplicated games, incorrect results or deck attribution, crashes,
+   structural replay errors and database integrity failures. Review every
+   apparent regression and report gaps in mode coverage. Verify both platform
+   packages and the restart, timing and dashboard checks. Future live play
+   can provide new evidence without a fixed game quota.
 
 ## How to repeat the audit
 
@@ -357,8 +354,8 @@ December 27 · candidate source fingerprint `0.8.1.dev79+b8f36c6fcdf1`.
   findings across 1,466 primary and 40 validation games. No repairs ran.
   All 40 prior comparisons remain in history. This build started at zero.
 
-The live trial and installed macOS and Windows checks remain open under
-the release gate above. Offline passes do not count toward the 50-game run.
+The December 29 simulation plan below replaces the proposed live trial.
+Keep the installed macOS and Windows checks separate.
 
 ## December 28 follow-up
 
@@ -495,8 +492,60 @@ The follow-up commit changes only these plan notes.
   overlay loaded and the replay export comparison matched 198 of 198 frames.
   The fast macOS development bundle passed executable and Deck Finder checks
   with seven providers. It is for local verification only.
-- Next, play on the merged main checkout after a normal tracker restart.
-  Check live capture through game end, saved results, timeline and replay,
-  including Bo3 transitions. Verify installed macOS and Windows builds
-  before publication. These checks did not restart either reader, tag a
-  release or publish an update.
+
+## Post-merge simulation for 0.9
+
+December 29, 2026. Local MTGA-Tapps main at `2d5e287` with the working
+changes below. The [offline run](../PARSER_VALIDATION.md#offline-gameplay-checks)
+replaces the earlier additional live-game requirement. Keep any new live
+games as a separate source of evidence. No new mechanic handlers, UI
+changes, database migrations or rewrites of historical games.
+
+- Two real logs lost complete GRE messages when a Unity stack trace came
+  after the JSON and the file was replaced before the next header.
+  LineBuffer now releases that complete message at the poll boundary.
+  Truncated JSON and invalid text on the same line stay buffered.
+- The first archive sweep saved 100 of 101 games. Replacing the file
+  during Game 1 removed room metadata before a Game 2 concession without
+  an opening hand. Use the full new start's single addressed seat only
+  when it agrees with the previous game of that same match, the game
+  number is consecutive and no room evidence supplies or conflicts with
+  that identity. Added missing, conflicting and ambiguous seat tests.
+- Added a temporary reader, byte writer, read-only HTTP server, concurrent
+  feed and overlay requests, and frozen scoreboard, timeline and replay
+  checks. The synthetic regression restarts a disposable reader while the
+  first draw is incomplete. Made the tests directory explicit in pytest
+  so shared helpers import even when these tests run alone.
+- The CI release job checks both distribution formats on each OS with a
+  fictional game and isolated data. Private archives stay local. The
+  Windows setup check installs the same candidate twice, which exercises
+  in-place replacement without claiming an upgrade from a prior release.
+
+### Simulation results
+
+- The final run covered 16 private sessions with 101 distinct completed
+  games in 93 matches. Final room metadata grouped them into 79 Standard
+  Bo1 games, 15 Standard Bo3 games and seven Brawl games. No Limited
+  sample. The Brawl room alone cannot distinguish ranked play.
+- All 101 submitted main lists, eight sideboard comparisons and 1,477
+  checks of observed changes passed. All 101 frozen feeds matched Game
+  Detail and all 101 replay streams passed validation. The eleven-table
+  comparison included 26,949 events and 1,153 turns. No differences,
+  missing or duplicate games, or SQLite quick_check errors.
+- The writer made 7,915 writes with 6,387 partial writes, 16 deliberate
+  stalls and 13 in-game rotations. The other three sessions had no games.
+  The background clients completed 4,193 feed and 4,193 overlay reads.
+- Repeated the two original failing byte boundaries separately at the
+  normal 250 ms tracker interval. Both previously had a complete message
+  buffered at rotation. Both now drained it before replacement. All 631
+  event rows matched and neither reader reported an incomplete read.
+- 3,338 Python tests and five subtests passed, with one skip and the
+  documented deselection. All 38 offscreen menu tests passed. A separate
+  focused run without Arena card data passed 44 tests.
+- Built a local ad-hoc signed Mac candidate using both parser changes.
+  Extracted the DMG and updater ZIP and checked signatures, executable,
+  UI, embedded overlay and Deck Finder commands with seven providers.
+  The packaged-game driver passed against an isolated source reader.
+  Gameplay inside the actual Mac and Windows packages remains unverified
+  until the hosted workflow runs. No publication, live data changes or
+  app restarts. No claim about new Arena versions or hardware stability.

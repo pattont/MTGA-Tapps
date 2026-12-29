@@ -3829,6 +3829,21 @@ See docs/plans/PARSER_STABILIZATION.md for the audit and current exceptions.
 
 ### Parallel parser validation
 
+For the 0.9 release run
+`python3 scripts/heavy.py --loopback -- venv/bin/python -m scripts.simulate_gameplay .claude/log-watch/archive --min-games 101 --min-sideboards 8`
+on macOS. See docs/PARSER_VALIDATION.md for Windows and coverage. The
+simulator writes disposable copies, polls a read-only loopback dashboard
+and runs the real tracker loop. Keep it separate from live trial counts.
+The release workflow runs `python -m scripts.check_packaged_tracker dist --ci`
+only on disposable GitHub-hosted machines. Never run installation or
+packaged gameplay checks against a user's active app or database.
+
+Drain a complete GRE envelope even if Unity appends unheaded diagnostic
+lines before rotation. Keep partial JSON buffered. If rotation removed
+the room before a pre-deal concession, accept a seat only for the exact
+next game in that match when the full start message addresses the previous
+seat alone and fresh room evidence is absent. Never guess from game order.
+
 `scripts/parser_shadow.py` and `scripts/parser_validation/` are source-only.
 See `docs/PARSER_VALIDATION.md`. Keep the primary SQLite handle read-only,
 the candidate store and diagnostics isolated under `.parser-shadow/`, the

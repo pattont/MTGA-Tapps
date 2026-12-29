@@ -43,6 +43,8 @@
 
 ### Gameplay capture, Live Feed and Timeline
 
+- The tracker keeps the last complete game update when Arena writes diagnostics and replaces Player.log.
+- A Best-of-3 game conceded before the opening hand can still be saved after log rotation when Arena confirms your seat.
 - Discards, sacrifices, exiles and returns during resolution no longer appear as casting costs. Forced sacrifices count toward removal again.
 - Starting during the opening hand or first turn can recover the current game from Player.log. If the opening is missing, the tracker waits for the next game.
 

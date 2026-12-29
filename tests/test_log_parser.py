@@ -216,6 +216,39 @@ def test_byte_tail_keeps_split_headers_unicode_crlf_and_multiple_messages(tmp_pa
     assert not parser.incomplete_reads
 
 
+@pytest.mark.parametrize("replace", [True, False])
+def test_completed_gre_before_unheaded_diagnostics_survives_rotation(tmp_path, replace):
+    path = tmp_path / "Player.log"
+    parser = MTGALogParser(str(path))
+    first = (
+        b"[Client GRE] greToClientEvent\n"
+        b'{"greToClientEvent":{"greToClientMessages":[\n'
+        b'{"type":"GREMessageType_GameStateMessage","gameStateMessage":{"id":1}}]}}  \r\n'
+        b"Unity diagnostic\n  at frame()\n\n"
+    )
+    path.write_bytes(first)
+    entries = list(parser.read_new_entries())
+    assert len(entries) == 1
+    assert parser.entry_end == len(first)
+    assert parser.extract_game_state_events(entries[0].body)[0]["data"]["id"] == 1
+    assert not list(parser.read_new_entries())
+    next_file = tmp_path / "replacement" if replace else path
+    next_file.write_bytes(b'[Client GRE] next\n{"gameStateMessage":{"id":2}}\n')
+    if replace:
+        next_file.replace(path)
+    (entry,) = parser.read_new_entries()
+    assert parser.extract_game_state_events(entry.body)[0]["data"]["id"] == 2
+    assert parser.incomplete_reads == 0
+
+
+@pytest.mark.parametrize("ending", [b"", b"} invalid", b"} {"])
+def test_diagnostic_tail_never_completes_a_partial_or_invalid_gre(tmp_path, ending):
+    path = tmp_path / "Player.log"
+    parser = MTGALogParser(str(path))
+    path.write_bytes(b'[Client GRE] event\n{"greToClientEvent":{}' + ending + b"\nextra\n")
+    assert not list(parser.read_new_entries())
+
+
 def test_truncated_message_resync_and_equal_size_rotation(tmp_path, monkeypatch):
     path = tmp_path / "Player.log"
     parser = MTGALogParser(str(path))
