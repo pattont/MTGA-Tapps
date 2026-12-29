@@ -15,7 +15,7 @@ const only = process.argv.slice(2);
 // `bar` the bar from another state (window.__TAPPS_BAR__: Customize's row above it, a panel open).
 async function shot(name, fixture, size, steps, path = '/', settings = null, bar = null) {
   if (only.length && !only.some((part) => name.includes(part))) return;
-  const ctx = await browser.newContext({ viewport: size, deviceScaleFactor: 2 });
+  const ctx = await browser.newContext({ viewport: size, deviceScaleFactor: name === 'panel-fit' ? 1 : 2 });
   const page = await ctx.newPage();
   if (path === '/?view=sideboard') await page.addInitScript(plan => {
     window.__TAPPS_SIDEBOARD__ = { id: 'example', plan, scale: 100, palette: 'standard', highContrast: false };
@@ -161,6 +161,31 @@ await shot('rail-warn', 'game', { width: 58, height: 305 }, async (page) => { aw
 await shot('rail-low', 'game', { width: 58, height: 305 }, async (page) => { await page.evaluate(() => { const b = document.querySelector('.rail .bar'); b.className = 'bar low'; b.firstElementChild.style.width = '18%'; document.querySelector('.rail .v.lib b').textContent = '11'; }); });
 await shot('panel-rail-rank', 'game', { width: 583, height: 740 }, openPanel, '/', { sessionRecord: 'off' });
 await shot('panel-game', 'game', { width: 583, height: 560 }, openPanel);
+await shot('panel-fit', 'game', { width: 496, height: 850 }, async (page) => {
+  await openPanel(page);
+  await page.evaluate(() => document.fonts.ready);
+  const list = page.locator('.panel .list');
+  const height = await list.evaluate(el => {
+    const panel = el.closest('.panel');
+    const scale = parseFloat(getComputedStyle(panel).getPropertyValue('--scale'));
+    // Use the room the list has to spare when it fits to find the first
+    // whole window height that should fit all rows, including padding.
+    const extra = el.getBoundingClientRect().bottom - el.firstElementChild.getBoundingClientRect().bottom;
+    return Math.ceil(innerHeight - extra + parseFloat(getComputedStyle(el).paddingBottom) * scale);
+  });
+  await page.setViewportSize({ width: 496, height });
+  if (await list.evaluate(el => el.scrollHeight > el.clientHeight)) throw new Error('Unnecessary deck scrollbar');
+  // Compare the actual glyphs to the unclipped version of this short name.
+  const label = page.getByText('Emberheart Challenger', { exact: true });
+  const body = label.locator('..');
+  const regular = await body.screenshot();
+  await label.evaluate(el => { el.style.overflow = 'visible'; });
+  if (!regular.equals(await body.screenshot())) throw new Error('Clipped descender in Emberheart Challenger');
+  await label.evaluate(el => { el.style.removeProperty('overflow'); });
+  await page.setViewportSize({ width: 496, height: height - 40 });
+  if (await list.evaluate(el => el.scrollHeight <= el.clientHeight)) throw new Error('Long deck cannot scroll');
+  await page.setViewportSize({ width: 496, height });
+}, '/', { scale: 85, dock: 'left' });
 await shot('panel-hover', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); await page.hover('.list-body .row:nth-of-type(4)'); });
 await shot('panel-sideboard', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); await page.click('.land-row'); await page.click('.side-row'); await page.mouse.move(10, 10); });
 await shot('panel-left-hover', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); await page.click('button[aria-label="Settings"]'); await page.click('[aria-label="Dock"] button:has-text("Left")'); await page.click('button[aria-label="Close settings"]'); await page.hover('.list-body .row:nth-of-type(4)'); });

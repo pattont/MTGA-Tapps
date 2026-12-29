@@ -79,16 +79,21 @@ const EDGE_MARGIN: i32 = 8;
 /// panel's gutter and grows tall enough for the flyout (`content_height`
 /// is then the flyout's measurement).
 pub fn size_for(layout: Layout, content_height: i32, work_area: &Rect, max_height: u32, scale_pct: u32, flyout_open: bool) -> Size {
-    let scaled = |v: i32| (v as i64 * scale_pct.clamp(50, 200) as i64 / 100) as i32;
+    let scale = i64::from(scale_pct.clamp(50, 200));
+    let scaled = |v: i32| (i64::from(v) * scale / 100) as i32;
+    // A fractional height rounded down can leave the list one pixel short,
+    // even when the maximum is well above the whole deck. Round up before
+    // applying either cap. Keep rail and gutter widths unchanged.
+    let content = ((i64::from(content_height) * scale + 99) / 100) as i32;
     match layout {
         Layout::Rail if flyout_open => Size {
             width: scaled(RAIL_WIDTH + RAIL_GUTTER),
-            height: fit_height(scaled(content_height).max(scaled(RAIL_HEIGHT)), work_area, u32::MAX),
+            height: fit_height(content.max(scaled(RAIL_HEIGHT)), work_area, u32::MAX),
         },
         Layout::Rail => Size { width: scaled(RAIL_WIDTH), height: scaled(RAIL_HEIGHT) },
         Layout::Panel => Size {
             width: scaled(PANEL_WIDTH + PANEL_GUTTER),
-            height: fit_height(scaled(content_height), work_area, max_height),
+            height: fit_height(content, work_area, max_height),
         },
     }
 }
@@ -396,6 +401,21 @@ mod tests {
         assert_eq!(size_for(Layout::Panel, 500, &WORK, 800, 100, false).height, 500);
         // Never below the minimum.
         assert_eq!(size_for(Layout::Panel, 10, &WORK, 800, 100, false).height, PANEL_MIN_HEIGHT);
+    }
+
+    #[test]
+    fn panel_heights_round_up_before_the_user_and_screen_caps() {
+        for scale in 50..=200 {
+            let height = size_for(Layout::Panel, 752, &WORK, 1100, scale, false).height;
+            let expected = (752.0 * f64::from(scale) / 100.0).ceil() as i32;
+            assert_eq!(height, expected.min(WORK.height - 2 * EDGE_MARGIN));
+            assert_eq!(opponent_size_for(Layout::Panel, 752, &WORK, 1100, scale).height, height);
+        }
+        // 639.2 logical pixels at 85%. Raising the cap alone never fixed this.
+        for cap in [850, 1100] {
+            assert_eq!(size_for(Layout::Panel, 752, &WORK, cap, 85, false).height, 640);
+        }
+        assert_eq!(size_for(Layout::Panel, 752, &WORK, 639, 85, false).height, 639);
     }
 
     #[test]

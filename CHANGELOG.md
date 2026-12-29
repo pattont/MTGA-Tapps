@@ -115,6 +115,7 @@
 - The **Sideboard popup** shows a saved matchup plan or prior swaps between games, including play and draw advice. Drag or minimize it while you sideboard. It closes on submission or match exit. Fixed stale counts after equal-size swaps and false warnings after drawing a card put back during a mulligan.
 - Choose colorblind colors separately for the dashboard, overlay, Stream Kit and reports. High contrast makes both overlay panels solid. Copy updated widget links into OBS after changing Stream Kit colors. The Game result widget keeps private review notes and reasons off stream.
 - Fixed a one-pixel shake in the expanded deck list at some Windows display scales. Pausing during a drag on Windows keeps the bar under the pointer until you release it.
+- Raised the default maximum panel height from 850 to 1,100 px. Fixed unnecessary scrollbars on decks that fit and clipped letters in card names at smaller scales.
 - Fixed clipped card previews, panels moving after a settings change and a Mac crash when switching to Rail or disabling the opponent panel.
 - Settings stays available when the overlay status check fails. With `--no-gui`, the overlay uses the actual dashboard port even after a fallback. Thanks to [@sabbg](https://github.com/sabbg) for both fixes in [#71](https://github.com/pattont/MTGA-Tapps/issues/71).
 

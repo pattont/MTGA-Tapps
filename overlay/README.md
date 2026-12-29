@@ -124,7 +124,12 @@ you pause during a drag.
 
 Both expanded panels measure their fixed sections and full card list
 directly. Rounding only the total keeps the panel still when Windows
-display scaling puts a section boundary between pixels.
+display scaling puts a section boundary between pixels. The window rounds
+the scaled height up so a fraction of a pixel cannot cause a scrollbar.
+Max panel height defaults to 1,100 logical pixels. Short decks use only
+the space they need. The list scrolls when it exceeds that limit or the
+available screen height. Older settings at the previous 850 px default
+move to 1,100 once. Other custom heights stay as saved.
 
 On macOS the overlay moves the bar with the pointer while you hold its
 logo and snaps from the pointer position when you let go. This lets the

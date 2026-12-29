@@ -283,7 +283,7 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
           <span>Today's record</span>
           <span class="seg" role="group" aria-label="Today's record">
             {(['off', 'scoreboard', 'split'] as const).map((style) => (
-              <button key={style} type="button" class={settings.sessionRecord === style ? 'on' : ''} onClick={() => onChange({ ...settings, sessionRecord: style })}>
+              <button key={style} type="button" class={(settings.sessionRecord ?? 'split') === style ? 'on' : ''} onClick={() => onChange({ ...settings, sessionRecord: style })}>
                 {style === 'off' ? 'Off' : style === 'scoreboard' ? 'One line' : 'Full'}
               </button>
             ))}

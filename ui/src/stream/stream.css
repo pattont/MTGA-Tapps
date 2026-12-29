@@ -1146,6 +1146,14 @@ html.sk-preview .sk:has(.sko, .sb, .rs, .br) {
   min-height: calc(15px + 2px + 10.5px + 8px);
 }
 
+/* Leave room for descenders inside the ellipsis clip at fractional scales.
+   Borrow the space from the row padding so names and mana stay aligned. */
+.sko .row .nm,
+.sko .sb-row .nm {
+  padding-block: 2px;
+  margin-block: -2px;
+}
+
 .sko .row .nm {
   overflow: hidden;
   font-size: 14.5px;

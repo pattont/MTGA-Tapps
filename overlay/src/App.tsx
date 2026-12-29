@@ -297,7 +297,7 @@ export function App() {
       observer.disconnect();
       if (railWithSettings) railFlyoutHeight.current = null;
     };
-  }, [layout.layout, payload, settings?.lands, settings?.density, settings?.scale, sort, flyout, contentHeight]);
+  }, [layout.layout, payload, settings?.lands, settings?.density, settings?.scale, settings?.sessionRecord, settings?.floodMeter, settings?.panelStyle, sort, flyout, contentHeight]);
 
   // Between games the panel folds back into the rail on its own. When the
   // next game starts, a panel that is "on" and pinned comes straight back;

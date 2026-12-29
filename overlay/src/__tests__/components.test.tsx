@@ -171,6 +171,15 @@ describe('Panel', () => {
 
 describe("Today's record", () => {
   const withSession = (today = todayRecord(), base = inGamePayload()) => ({ ...base, today });
+  it('uses Full even if an older shell omits the record setting', () => {
+    const settings = defaultSettings();
+    Reflect.deleteProperty(settings, 'sessionRecord');
+    const { container } = render(<Panel {...panelProps({ payload: withSession(), settings })} />);
+    expect(container.querySelector('.ss-split')).toBeTruthy();
+    render(<Flyout settings={settings} platform="windows" onChange={noop} onClose={noop} onQuit={noop} />);
+    expect(screen.getByRole('group', { name: "Today's record" }).querySelector('.on')?.textContent).toBe('Full');
+  });
+
   it('keeps ranked progress visible exactly once when a rail expands', () => {
     const settings = { ...defaultSettings(), sessionRecord: 'split' as const };
     const payload = withSession();
@@ -476,7 +485,7 @@ describe('Flyout', () => {
     render(<Flyout settings={defaultSettings()} platform="windows" onChange={() => undefined} onClose={() => undefined} onQuit={() => undefined} />);
     const labels = Array.from(document.querySelectorAll('.fly label.r > span:first-child')).map((el) => el.textContent);
     expect(labels.slice(0, 4)).toEqual(['Scale', 'Max panel height', 'Rail', 'Open panels']);
-    expect(screen.getByText('850 px')).toBeTruthy();
+    expect(screen.getByText('1100 px')).toBeTruthy();
   });
 
   it("switches today's record between off, one line and full", () => {
@@ -602,7 +611,7 @@ describe('Flyout', () => {
     expect(next.railOpacity).toBe(0.84);
     expect(next.minimalOpacity).toBe(0.5);
     expect(next.scale).toBe(100);
-    expect(next.panelMaxHeight).toBe(850);
+    expect(next.panelMaxHeight).toBe(1100);
     expect(next.dock).toBe('left');
     expect(next.sessionRecord).toBe('split');
     expect(next.hotkeysWindows.toggle).toBe('Alt+Shift+T');

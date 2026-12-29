@@ -772,6 +772,14 @@ img {
   font-weight: 700;
 }
 
+/* Leave room for descenders inside the ellipsis clip at fractional scales.
+   Borrow the space from the row padding so names and mana stay aligned. */
+.row .nm,
+.sb-row .nm {
+  padding-block: 2px;
+  margin-block: -2px;
+}
+
 .row .nm {
   font-size: 14.5px;
   font-weight: 500;

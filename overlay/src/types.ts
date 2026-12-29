@@ -217,7 +217,7 @@ export interface Settings {
   minimalOpacity: number;
   /** Size of everything, percent (50–200). */
   scale: number;
-  /** The panel's height cap in logical pixels (before Scale); the screen caps it too. */
+  /** The panel's height cap in logical pixels (after Scale); the screen caps it too. */
   panelMaxHeight: number;
   dock: Dock;
   opponentOnlyDock: 'left' | 'right';

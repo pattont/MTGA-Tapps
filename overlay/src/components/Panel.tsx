@@ -151,7 +151,7 @@ export function Panel(props: Props) {
   const pips = state && state.cards.length > 0 ? deckColors(state.cards) : plan ? deckColors([...plan.cards_in, ...plan.cards_out]) : [];
   const h2h = payload?.head_to_head;
   const today = payload?.today;
-  const recordStyle = settings.sessionRecord ?? 'scoreboard';
+  const recordStyle = settings.sessionRecord ?? 'split';
   const active = showsLibrary(state);
   const rankInFooter = !tracker && recordStyle === 'split' && showsTodayRecord(recordStyle, today);
   const rank = !barStyle && !rankInFooter && (state?.game_active || state?.game_over || plan) ? today?.rank : null;

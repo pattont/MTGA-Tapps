@@ -182,7 +182,7 @@ pub struct Positions {
 /// Revision of the defaults a settings file was written under. Bump it when a
 /// default changes and files still holding the old one should follow it once
 /// (`Settings::migrated`).
-pub const SETTINGS_VERSION: u32 = 3;
+pub const SETTINGS_VERSION: u32 = 4;
 
 /// The Max panel height default before revision 1. It cut a 16-row list
 /// (an ordinary 60-card deck) off by a few pixels.
@@ -208,7 +208,7 @@ pub struct Settings {
     /// Size of everything, percent (50–200). The page lays out at its base
     /// size and is scaled; the window grows to match.
     pub scale: u32,
-    /// The panel never grows taller than this (logical pixels, before
+    /// The panel never grows taller than this (logical pixels, after
     /// Scale); the list scrolls inside it instead. Always capped by the
     /// screen as well.
     pub panel_max_height: u32,
@@ -280,7 +280,7 @@ impl Default for Settings {
             rail_opacity: 0.84,
             minimal_opacity: 0.5,
             scale: 100,
-            panel_max_height: 850,
+            panel_max_height: 1100,
             dock: Dock::Left,
             opponent_only_dock: Dock::Right,
             return_after_seconds: 4,
@@ -381,7 +381,9 @@ impl Settings {
     /// Brings a stored file up to `SETTINGS_VERSION`: a default that changed
     /// replaces the old default once, and a value the player picked is kept.
     pub fn migrated(mut self) -> Self {
-        if self.settings_version < 1 && self.panel_max_height == PANEL_MAX_HEIGHT_V0 {
+        if (self.settings_version < 1 && self.panel_max_height == PANEL_MAX_HEIGHT_V0)
+            || (self.settings_version < 4 && self.panel_max_height == 850)
+        {
             self.panel_max_height = Settings::default().panel_max_height;
         }
         if self.settings_version < 2 {
@@ -613,7 +615,7 @@ mod tests {
         assert_eq!(fixed.minimal_opacity, 0.5);
         let bad: Settings = serde_json::from_str(r#"{"minimalOpacity": -2}"#).unwrap();
         assert_eq!(bad.clamped().minimal_opacity, 0.5);
-        assert_eq!(fixed.panel_max_height, 850);
+        assert_eq!(fixed.panel_max_height, 1100);
         assert_eq!(fixed.return_after_seconds, 1);
         assert_eq!(fixed.api_url, "http://127.0.0.1:8765");
         // Missing fields take defaults (a file from an older version keeps working).
@@ -664,7 +666,7 @@ mod tests {
         // A settings file written before the height became pixels carries
         // panelMaxHeightPct, which is simply unknown now.
         let old: Settings = serde_json::from_str(r#"{"panelMaxHeightPct": 70}"#).unwrap();
-        assert_eq!(old.clamped().panel_max_height, 850);
+        assert_eq!(old.clamped().panel_max_height, 1100);
         let tiny: Settings = serde_json::from_str(r#"{"panelMaxHeight": 10}"#).unwrap();
         assert_eq!(tiny.clamped().panel_max_height, 200);
     }
@@ -675,8 +677,18 @@ mod tests {
         let old: Settings = serde_json::from_str(r#"{"panelMaxHeight": 800}"#).unwrap();
         assert_eq!(old.settings_version, 0);
         let moved = old.migrated();
-        assert_eq!(moved.panel_max_height, 850);
+        assert_eq!(moved.panel_max_height, 1100);
         assert_eq!(moved.settings_version, SETTINGS_VERSION);
+        let previous: Settings = serde_json::from_str(r#"{"settingsVersion":3,"panelMaxHeight":850}"#).unwrap();
+        let updated = previous.migrated();
+        assert_eq!(updated.panel_max_height, 1100);
+        assert_eq!(updated.session_record, SessionRecord::Split);
+        let selected = Settings { panel_max_height: 850, ..updated };
+        assert_eq!(selected.migrated().panel_max_height, 850);
+        let custom: Settings = serde_json::from_str(r#"{"settingsVersion":3,"panelMaxHeight":980,"sessionRecord":"scoreboard"}"#).unwrap();
+        let custom = custom.migrated();
+        assert_eq!(custom.panel_max_height, 980);
+        assert_eq!(custom.session_record, SessionRecord::Scoreboard);
         // A height the player picked is kept.
         let picked: Settings = serde_json::from_str(r#"{"panelMaxHeight": 600}"#).unwrap();
         assert_eq!(picked.migrated().panel_max_height, 600);

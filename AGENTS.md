@@ -38,9 +38,12 @@ Repo layout:
   key carries their inputs, including the local date and that day's totals
   (`_day_totals`, so the footer zeroes at midnight) and the newest `rank_snapshots`
   id, because Arena reports a rank change after the game's result.
-  Max panel height (`panelMaxHeight`) defaults to 850 px. To change a default for
-  files already saved, bump `SETTINGS_VERSION` and swap the old default in
-  `Settings::migrated` (`overlay.json` has no other migration).
+  Max panel height (`panelMaxHeight`) defaults to 1100 logical px after scaling.
+  Settings version 4 moves the previous 850 px default once in `Settings::migrated`.
+  Round scaled content height up before applying the user and display caps.
+  Keep the card name's vertical padding and matching negative margins in
+  both overlay and Stream Kit so the ellipsis does not clip descenders.
+  Check `node scripts/screenshots.mjs panel-fit` from overlay after a build.
   The panel window is the panel plus a transparent gutter (hover card, sideboard,
   settings) that lies over the board and the player's hand. The window ignores the
   mouse (`dock::click_through`, applied by the 100 ms cursor watch) unless the
