@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from .replay_capture import ReplayFact
 from typing import Any, Dict, List, Optional
 
 
@@ -104,11 +105,15 @@ class TrackerClientActionsMixin:
         """Keep the latest authoritative deck submission for the next game."""
         parsed_deck = [int(card) for card in deck_cards]
         parsed_sideboard = [int(card) for card in sideboard_cards]
-        self._pending_submitted_deck_cards = parsed_deck
-        self._pending_submitted_sideboard_cards = parsed_sideboard
+        if (
+            not self.game_state.in_match
+            or self.game_state.match_complete
+            or self.game_state.last_turn_announced > 0
+        ):
+            self._pending_submitted_deck_cards = parsed_deck
+            self._pending_submitted_sideboard_cards = parsed_sideboard
         if not self.game_state.in_match or (
-            not self.game_state.match_complete
-            and self.game_state.last_turn_announced <= 0
+            not self.game_state.match_complete and self.game_state.last_turn_announced <= 0
         ):
             self.game_state.submitted_deck_cards = parsed_deck.copy()
             self.game_state.submitted_sideboard_cards = parsed_sideboard.copy()
@@ -203,7 +208,7 @@ class TrackerClientActionsMixin:
                 if grp_id is not None
             ]
             mode_texts = [text for grp_id in selected_grp_ids if (text := self._mode_text(grp_id))]
-            if not mode_texts:
+            if not selected_grp_ids:
                 continue
             source_grp_id = request.get("source_grp_id")
             affected_id = request.get("affected_id")
@@ -220,15 +225,25 @@ class TrackerClientActionsMixin:
             mode_texts = [text.replace("CARDNAME", card_name) for text in mode_texts]
             seat_id = self.game_state.player_seat_id or request.get("player_id")
             self.game_state.logged_modal_choices.add(key)
-            self._print_event(
-                self._format_actor_event(
-                    "",
-                    seat_id,
-                    f"chose modes for [{card_name}]: {'; '.join(mode_texts)}",
-                    turn_override=self._event_turn_number(seat_id),
-                ),
-                "ability",
-            )
+            if len(mode_texts) != len(selected_grp_ids):
+                mode_texts = [f"Mode {i}" for i in selected_grp_ids]
+            text = f"chose modes for [{card_name}]: {'; '.join(mode_texts)}"
+            proposal = self.game_state.provisional_casts.get(affected_id)
+            if proposal is not None:
+                # Arena can still undo this spell. The exact stack instance
+                # owns its selections, including when the same card is retried.
+                proposal.modes.append((seat_id, text, selected_grp_ids))
+            else:
+                self._print_modal_choice(seat_id, text, selected_grp_ids)
+
+    def _print_modal_choice(self, seat_id: Optional[int], text: str, modes) -> None:
+        self._print_event_fact(
+            self._format_actor_event(
+                "", seat_id, text, turn_override=self._event_turn_number(seat_id)
+            ),
+            "ability",
+            ReplayFact("note", seat_id=seat_id, payload={"mode_ids": modes}),
+        )
 
     def _handle_client_gre_payload(self, payload_event: Dict[str, Any]) -> None:
         """Handle client-to-GRE responses that improve mulligan/opening-hand tracking."""
@@ -246,6 +261,7 @@ class TrackerClientActionsMixin:
             return
 
         if payload_type == "ClientMessageType_PerformActionResp":
+            self._replay_cast_request(payload)
             self._note_client_activation(payload)
             return
 

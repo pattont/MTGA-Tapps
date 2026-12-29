@@ -201,7 +201,17 @@ export interface MoveEvent extends ReplayEventBase {
   /** Current creature keywords. Missing means unknown, [] means none. */
   abilities?: string[];
 }
+export interface Payment {
+  obj: ObjId;
+  card: CardKey | null;
+  symbols: string[];
+}
+export interface ManaEvent extends ReplayEventBase {
+  kind: 'mana';
+  payments: Payment[];
+}
 export interface TapEvent extends ReplayEventBase {
+  payments?: Payment[];
   kind: 'tap';
   objs: ObjId[];
 }
@@ -221,6 +231,9 @@ export interface UnsickEvent extends ReplayEventBase {
 }
 export interface AbilitiesEvent extends ReplayEventBase {
   kind: 'abilities';
+  gained?: string[];
+  lost?: string[];
+  mana_options?: string[];
   obj: ObjId;
   card: CardKey | null;
   previous: string[] | null;
@@ -246,6 +259,8 @@ export interface AttachEvent extends ReplayEventBase {
 }
 export interface IdentityEvent extends ReplayEventBase {
   kind: 'identity';
+  types?: string[];
+  base_card?: CardKey;
   obj: ObjId;
   card: CardKey;
   face_down: boolean;
@@ -254,6 +269,9 @@ export interface IdentityEvent extends ReplayEventBase {
 }
 export interface StackPushEvent extends ReplayEventBase {
   kind: 'stack_push';
+  ability_id?: number;
+  proposed?: boolean;
+  target_seats?: number[];
   stack_id: string;
   obj: ObjId | null;
   card: CardKey | null;
@@ -268,12 +286,23 @@ export interface StackPushEvent extends ReplayEventBase {
   text: string | null;
   targets: ObjId[];
 }
+export interface StackTargetsEvent extends ReplayEventBase {
+  kind: 'stack_targets';
+  stack_id: string;
+  targets: ObjId[];
+  target_seats: number[];
+}
 export interface StackResolveEvent extends ReplayEventBase {
   kind: 'stack_resolve';
   stack_id: string;
 }
 export interface StackFizzleEvent extends ReplayEventBase {
   kind: 'stack_fizzle';
+  uncertain?: boolean;
+  stack_id: string;
+}
+export interface StackExiledEvent extends ReplayEventBase {
+  kind: 'stack_exiled';
   stack_id: string;
 }
 export interface StackCounteredEvent extends ReplayEventBase {
@@ -337,6 +366,7 @@ export type ReplayEvent =
   | MulliganEvent
   | MoveEvent
   | TapEvent
+  | ManaEvent
   | UntapEvent
   | SickEvent
   | UnsickEvent
@@ -346,8 +376,10 @@ export type ReplayEvent =
   | AttachEvent
   | IdentityEvent
   | StackPushEvent
+  | StackTargetsEvent
   | StackResolveEvent
   | StackFizzleEvent
+  | StackExiledEvent
   | StackCounteredEvent
   | AttackEvent
   | BlockEvent
@@ -369,6 +401,7 @@ export const EVENT_KINDS: readonly ReplayEventKind[] = [
   'mulligan',
   'move',
   'tap',
+  'mana',
   'untap',
   'sick',
   'unsick',
@@ -378,8 +411,10 @@ export const EVENT_KINDS: readonly ReplayEventKind[] = [
   'attach',
   'identity',
   'stack_push',
+  'stack_targets',
   'stack_resolve',
   'stack_fizzle',
+  'stack_exiled',
   'stack_countered',
   'attack',
   'block',

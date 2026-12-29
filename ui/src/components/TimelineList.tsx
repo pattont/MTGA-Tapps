@@ -1,3 +1,6 @@
+import { CaptureNotice } from './TimelineContext';
+import { actionGroups, groupTitle, included, type Density } from '../timelineActions';
+import type { CaptureQuality } from '../api';
 import { Play } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { GameTimelineRow, GameTurnTimingRow, TimelineTextSegment } from '../api';
@@ -25,6 +28,9 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
   stack: 'Stack',
   stack_resolve: 'Stack Resolve',
   stack_fail: 'Stack Fail',
+  stack_unknown: 'Resolution unknown',
+  pt: 'Power / toughness',
+  attach: 'Attachment',
   zone: 'Zone',
   counter: 'Counter',
   draw: 'Draw',
@@ -34,11 +40,11 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
 
 const INFERRED_MARKER = '[left stack without resolving - inferred]';
 
-/** Inferred stack departures almost always mean the item resolved. */
+/** Never upgrade an inferred departure into a confirmed result. */
 function effectiveEventType(row: GameTimelineRow): string {
   const type = row.event_type ?? 'other';
-  if (type === 'stack_fail' && (row.text ?? '').includes('inferred')) {
-    return 'stack_resolve';
+  if (type === 'stack_fail' && (row.text ?? '').includes(INFERRED_MARKER)) {
+    return 'stack_unknown';
   }
   return type;
 }
@@ -56,6 +62,7 @@ function eventTypeLabel(type: string): string {
 function cleanEventText(text: string | null): string {
   return String(text ?? '')
     .replace(' [resolved]', '')
+    .replace(' [resolution unknown]', '')
     .replace(` ${INFERRED_MARKER}`, '')
     .replace(INFERRED_MARKER, '');
 }
@@ -165,11 +172,7 @@ function inferredCardType(typeSuffix: string | null): string | null {
   if (!typeSuffix) {
     return null;
   }
-  return (
-    TIMELINE_CARD_TYPES.find((type) =>
-      new RegExp(`\\b${type}\\b`, 'i').test(typeSuffix),
-    ) ?? null
-  );
+  return TIMELINE_CARD_TYPES.find((type) => new RegExp(`\\b${type}\\b`, 'i').test(typeSuffix)) ?? null;
 }
 
 interface TimelineCardDecoration {
@@ -191,11 +194,7 @@ function decorateCardSegments(segments: TimelineTextSegment[]): {
     }
     const previous = mutableSegments[index - 1];
     const next = mutableSegments[index + 1];
-    if (
-      previous?.kind !== 'text'
-      || next?.kind !== 'text'
-      || !previous.text.endsWith('[')
-    ) {
+    if (previous?.kind !== 'text' || next?.kind !== 'text' || !previous.text.endsWith('[')) {
       decorations.set(index, { bracketed: false, cardType: null, metadata: null });
       return;
     }
@@ -233,6 +232,7 @@ function TimelineText({
   event,
   returnHash,
   stripElapsed = false,
+  compact = false,
   previewOnly = false,
 }: {
   event: GameTimelineRow;
@@ -241,16 +241,22 @@ function TimelineText({
   previewOnly?: boolean;
   /** The elapsed prefix is rendered separately (as the replay link). */
   stripElapsed?: boolean;
+  compact?: boolean;
 }) {
   const sourceSegments = (
-    event.text_segments?.length
-      ? event.text_segments
-      : [{ kind: 'text' as const, text: event.text }]
+    event.text_segments?.length ? event.text_segments : [{ kind: 'text' as const, text: event.text }]
   ).map((segment, index) => {
     if (segment.kind !== 'text') {
       return segment;
     }
-    const text = stripElapsed && index === 0 ? segment.text.replace(ELAPSED_PREFIX, '') : segment.text;
+    let text = stripElapsed && index === 0 ? segment.text.replace(ELAPSED_PREFIX, '') : segment.text;
+    if (index === 0 && event.actor_role) {
+      const prefix =
+        event.actor_role === 'player'
+          ? /^You(?:: | (?=attacking|blocking))/
+          : /^Opponent(?:: | (?=attacking|blocking))/;
+      text = text.replace(prefix, '');
+    }
     return { ...segment, text: cleanEventText(text) };
   });
   const { decorations, segments } = decorateCardSegments(sourceSegments);
@@ -258,19 +264,43 @@ function TimelineText({
     <>
       {segments.map((segment, index) => {
         if (segment.kind === 'text') {
+          if (
+            compact &&
+            event.event_type === 'ability' &&
+            segment.text.length > 130 &&
+            index === segments.length - 1
+          ) {
+            const parts = segment.text.split(' - ');
+            if (parts.length > 1) {
+              const start = parts.shift();
+              return (
+                <span key={index}>
+                  {start}
+                  <details className="timeline-rules">
+                    <summary>Ability text</summary>
+                    {parts.join(' - ')}
+                  </details>
+                </span>
+              );
+            }
+          }
           return segment.text ? <span key={`text-${index}`}>{segment.text}</span> : null;
         }
         const decoration = decorations.get(index);
         if (!decoration?.bracketed) {
           return (
-            <CardLink key={`${segment.card_name}-${index}`} cardName={segment.card_name} previewOnly={previewOnly} returnHash={returnHash}>
+            <CardLink
+              key={`${segment.card_name}-${index}`}
+              cardName={segment.card_name}
+              previewOnly={previewOnly}
+              returnHash={returnHash}
+            >
               {formatCardName(segment.text)}
             </CardLink>
           );
         }
         const showCardType = !(
-          event.event_type?.toLocaleLowerCase() === 'land'
-          && decoration.cardType?.toLocaleLowerCase() === 'land'
+          event.event_type?.toLocaleLowerCase() === 'land' && decoration.cardType?.toLocaleLowerCase() === 'land'
         );
         return (
           <span key={`${segment.card_name}-${index}`} className="timeline-card-entry">
@@ -284,12 +314,8 @@ function TimelineText({
               {formatCardName(segment.text)}
               <span className="timeline-card-bracket">]</span>
             </CardLink>
-            {decoration.cardType && showCardType ? (
-              <TypeChip compact type={decoration.cardType} />
-            ) : null}
-            {decoration.metadata ? (
-              <span className="timeline-card-metadata">{decoration.metadata}</span>
-            ) : null}
+            {decoration.cardType && showCardType ? <TypeChip compact type={decoration.cardType} /> : null}
+            {decoration.metadata ? <span className="timeline-card-metadata">{decoration.metadata}</span> : null}
           </span>
         );
       })}
@@ -299,6 +325,8 @@ function TimelineText({
 
 export function TimelineList({
   rows,
+  capture,
+  details,
   timings = [],
   cardReturnHash,
   showFilters = true,
@@ -311,6 +339,8 @@ export function TimelineList({
   replayInNewTab = false,
 }: {
   rows: GameTimelineRow[];
+  capture?: CaptureQuality | null;
+  details?: GameTimelineRow[];
   timings?: GameTurnTimingRow[];
   cardReturnHash?: string;
   /** Deep link into the replay at this row, or null when the row has none. */
@@ -333,6 +363,7 @@ export function TimelineList({
   replayInNewTab?: boolean;
 }) {
   const newTab = replayInNewTab ? { target: '_blank', rel: 'noreferrer' } : {};
+  const [density, setDensity] = useState<Density>('standard');
   const [eventType, setEventType] = useState('');
   const [actor, setActor] = useState('');
   const [search, setSearch] = useState('');
@@ -341,6 +372,7 @@ export function TimelineList({
   if (highlightTurn && highlightTurn.token !== shownHighlight?.token) {
     // Asked for a turn: show every event again so the turn is there to scroll to.
     setShownHighlight(highlightTurn);
+    setDensity('detailed');
     setEventType('');
     setActor('');
     setSearch('');
@@ -354,37 +386,48 @@ export function TimelineList({
   }, [shownHighlight]);
   const needle = search.trim().toLocaleLowerCase();
 
-  const visibleRows = useMemo(
-    () => rows.filter((row) => row.event_type !== 'turn'),
-    [rows],
-  );
-  const eventTypes = useMemo(
-    () =>
-      Array.from(
-        new Set(visibleRows.map((row) => row.event_type).filter((value): value is string => Boolean(value))),
-      ).sort(),
-    [visibleRows],
-  );
-
-  const filtered = useMemo(
-    () =>
-      visibleRows.filter(
-        (row) =>
-          (!eventType || row.event_type === eventType) &&
-          (!actor || (row.actor_role ?? 'system') === actor) &&
-          // A card name or any other words of the line, in any case.
-          (!needle || cleanEventText(row.text).toLocaleLowerCase().includes(needle)),
-      ),
-    [visibleRows, eventType, actor, needle],
-  );
+  const turns = useMemo(() => {
+    const all = details?.length ? [...rows, ...details].sort((a, b) => (a.id ?? 0) - (b.id ?? 0)) : rows;
+    return groupByTurn(all, timings).map((group) => {
+      const header = group.events.find((row) => row.event_type === 'turn')?.text ?? '';
+      const owner = /OPPONENT['’]S TURN/i.test(header) ? 'Opponent' : /YOUR TURN/i.test(header) ? 'You' : null;
+      return {
+        ...group,
+        owner,
+        life: lastLife(group.events),
+        events: group.events.filter((row) => row.event_type !== 'turn'),
+      };
+    });
+  }, [rows, details, timings]);
+  const visibleRows = useMemo(() => turns.flatMap((group) => group.events), [turns]);
+  const eventTypes = useMemo(() => Array.from(new Set(visibleRows.map(effectiveEventType))).sort(), [visibleRows]);
   const groups = useMemo(
-    () => groupByTurn(filtered, eventType || actor || needle ? [] : timings),
-    [actor, eventType, filtered, needle, timings],
+    () =>
+      turns
+        .map((group) => ({
+          ...group,
+          events: group.events.filter((row) => {
+            const type = effectiveEventType(row);
+            if (eventType && type !== eventType) return false;
+            if (actor && (row.actor_role ?? 'system') !== actor) return false;
+            if (needle)
+              return (eventTypeLabel(type) + ' ' + cleanEventText(row.text)).toLocaleLowerCase().includes(needle);
+            return eventType || included(row, density);
+          }),
+        }))
+        .filter((group) => group.events.length || (!actor && !eventType && !needle && density !== 'highlights')),
+    [turns, density, actor, eventType, needle],
   );
-
-  const empty = visibleRows.length === 0 && timings.length === 0;
+  const count = groups.reduce((sum, group) => sum + group.events.length, 0);
+  const empty = turns.length === 0;
   const placeholder = emptyState ?? <p className="empty-state">No timeline events were captured for this game.</p>;
-  if (empty && !filterActions) return placeholder;
+  if (empty && !filterActions)
+    return (
+      <>
+        <CaptureNotice counts={capture} />
+        {placeholder}
+      </>
+    );
 
   return (
     <div className="timeline-wrap" ref={wrapRef}>
@@ -408,35 +451,44 @@ export function TimelineList({
           {compactFilters ? (
             <select aria-label="Actor" value={actor} onChange={(event) => setActor(event.target.value)}>
               {ACTOR_FILTERS.map(({ value, label }) => (
-                <option key={value} value={value}>{label}</option>
+                <option key={value} value={value}>
+                  {label}
+                </option>
               ))}
             </select>
           ) : (
             <div className="opponents-section-switch timeline-actor-switch" role="group" aria-label="Actor">
               {ACTOR_FILTERS.map(({ value, label }) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={actor === value}
-                  onClick={() => setActor(value)}
-                >
+                <button key={value} type="button" aria-pressed={actor === value} onClick={() => setActor(value)}>
                   {label}
                 </button>
               ))}
             </div>
           )}
+          <select
+            aria-label="Timeline detail"
+            value={density}
+            onChange={(e) => setDensity(e.target.value as Density)}
+          >
+            <option value="standard">Standard</option>
+            <option value="highlights">Highlights</option>
+            <option value="detailed">Detailed</option>
+          </select>
           <span className="timeline-count" role="status">
-            {filtered.length} of {visibleRows.length} events
+            {count} of {visibleRows.length} events
           </span>
           {filterActions}
         </div>
       ) : null}
-      {empty ? placeholder : groups.length === 0 ? (
+      <CaptureNotice counts={capture} />
+      {empty ? (
+        placeholder
+      ) : groups.length === 0 ? (
         <p className="empty-state">No events match the current filters.</p>
       ) : (
         <ol className="timeline">
           {groups.map((group, groupIndex) => {
-            const life = lastLife(group.events);
+            const life = group.life;
             return (
               <li
                 key={`${group.turnLabel}-${groupIndex}`}
@@ -460,6 +512,8 @@ export function TimelineList({
                         {timingRoleLabel(group.timing.role)} · {formatTurnDuration(group.timing.duration_seconds)}
                         {group.timing.timing_source === 'estimated_header_events' ? ' · Estimated' : ''}
                       </span>
+                    ) : group.owner ? (
+                      <span className="timeline-turn-duration">{group.owner}</span>
                     ) : null}
                     {life ? (
                       <span className="timeline-life" title="Life totals (you – opponent)">
@@ -469,54 +523,76 @@ export function TimelineList({
                   </div>
                 </div>
                 <ul>
-                  {group.events.map((event, eventIndex) => {
-                    const href = replayHref?.(event) ?? null;
-                    const elapsed = href ? elapsedLabel(event) : null;
-                    return (
-                    <li key={event.id ?? `i${eventIndex}`} className={actorClass(event.actor_role)}>
-                      {actorLabel(event.actor_role) ? (
-                        <span className="timeline-actor">{actorLabel(event.actor_role)}</span>
-                      ) : null}
-                      <span className={`timeline-chip timeline-chip-${effectiveEventType(event)}`}>
-                        {eventTypeLabel(effectiveEventType(event))}
-                      </span>
-                      <span className="timeline-text">
-                        {href && elapsed ? (
-                          <>
-                            <a
-                              className="timeline-replay-link replay-wide-only"
-                              href={href}
-                              {...newTab}
-                              aria-label={`Watch the replay from ${elapsed}`}
-                              title="Watch the replay from this moment"
-                            >
-                              <Play aria-hidden="true" />
-                              {elapsed}
-                            </a>
-                            <span className="timeline-elapsed replay-narrow-only">[{elapsed}] </span>
-                          </>
-                        ) : null}
-                        <TimelineText
-                          event={event}
-                          previewOnly={cardPreviewOnly}
-                          returnHash={cardReturnHash}
-                          stripElapsed={Boolean(elapsed)}
-                        />
-                      </span>
-                      {href && !elapsed ? (
-                        <a
-                          className="timeline-replay-link timeline-replay-link-icon replay-wide-only"
-                          href={href}
-                          {...newTab}
-                          aria-label="Watch the replay from this event"
-                          title="Watch the replay from this event"
-                        >
-                          <Play aria-hidden="true" />
-                        </a>
-                      ) : null}
-                    </li>
-                    );
-                  })}
+                  {actionGroups(group.events, density === 'standard' && !needle && !eventType && !actor).map(
+                    (batch, index) => {
+                      const lines = batch.map((event, eventIndex) => {
+                        const href = replayHref?.(event) ?? null;
+                        const elapsed = elapsedLabel(event);
+                        return (
+                          <li
+                            key={event.id ?? index + '-' + eventIndex}
+                            data-event-id={event.id}
+                            className={actorClass(event.actor_role)}
+                          >
+                            <span className="timeline-time">
+                              {href && elapsed ? (
+                                <>
+                                  <a
+                                    className="timeline-replay-link replay-wide-only"
+                                    href={href}
+                                    {...newTab}
+                                    aria-label={'Watch the replay from ' + elapsed}
+                                    title="Watch the replay from this moment"
+                                  >
+                                    <Play aria-hidden="true" />
+                                    {elapsed}
+                                  </a>
+                                  <span className="timeline-elapsed replay-narrow-only">[{elapsed}]</span>
+                                </>
+                              ) : (
+                                elapsed
+                              )}
+                            </span>
+                            <span className="timeline-actor">{actorLabel(event.actor_role)}</span>
+                            <span className={`timeline-chip timeline-chip-${effectiveEventType(event)}`}>
+                              {eventTypeLabel(effectiveEventType(event))}
+                            </span>
+                            <span className="timeline-text">
+                              <TimelineText
+                                event={event}
+                                previewOnly={cardPreviewOnly}
+                                returnHash={cardReturnHash}
+                                stripElapsed={Boolean(elapsed)}
+                                compact={density === 'standard' && !needle && !eventType && !actor}
+                              />
+                            </span>
+                            {href && !elapsed ? (
+                              <a
+                                className="timeline-replay-link timeline-replay-link-icon replay-wide-only"
+                                href={href}
+                                {...newTab}
+                                aria-label="Watch the replay from this event"
+                                title="Watch the replay from this event"
+                              >
+                                <Play aria-hidden="true" />
+                              </a>
+                            ) : null}
+                          </li>
+                        );
+                      });
+                      if (batch.length === 1) return lines[0];
+                      return (
+                        <li key={'batch-' + (batch[0].id ?? index)} className="timeline-group">
+                          <details>
+                            <summary>
+                              <span className="timeline-time">{elapsedLabel(batch[0])}</span> {groupTitle(batch)}
+                            </summary>
+                            <ul>{lines}</ul>
+                          </details>
+                        </li>
+                      );
+                    },
+                  )}
                 </ul>
               </li>
             );

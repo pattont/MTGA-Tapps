@@ -286,9 +286,7 @@ def test_patched_event_text_reaches_delta_polls(tmp_path):
     assert not any("[ID: 301]" in text for text in texts)
 
 
-def test_unresolved_target_patches_on_reveal(tmp_path):
-    """Tracker side: a snapshot carrying the hidden object's identity
-    rewrites the recorded line and any pending stack label."""
+def test_later_reveal_cannot_rewrite_earlier_target(tmp_path):
     from mtga_tracker.state import GameState
     from mtga_tracker.tracker_state_lookup import TrackerStateLookupMixin
 
@@ -329,16 +327,21 @@ def test_unresolved_target_patches_on_reveal(tmp_path):
             return store
 
     stub = Stub()
-    assert stub._register_unresolved_target(301) == "ID: 301"
-    # Snapshot arrives with the reveal; the placeholder resolves everywhere.
     stub._snapshot_game_objects(
-        [{"instanceId": 301, "grpId": 94149, "cardTypes": ["CardType_Instant"]}]
+        [
+            {
+                "instanceId": 301,
+                "grpId": 94149,
+                "visibility": "Visibility_Public",
+                "cardTypes": ["CardType_Instant"],
+            }
+        ]
     )
-    assert stub.game_state.unresolved_target_ids == {}
-    assert stub.game_state.stack_items[448]["label"] == "[Flashback (Instant)] -> [Boros Charm]"
+    assert stub._object_display_label(stub._lookup_object(301), 301) == "Boros Charm"
+    assert "ID: 301" in stub.game_state.stack_items[448]["label"]
     row = store.connect().execute("SELECT text FROM game_events WHERE game_id = 'G1'").fetchone()
     store.close()
-    assert row[0] == "Opponent: cast [Flashback (Instant)] -> [Boros Charm]"
+    assert row[0] == "Opponent: cast [Flashback (Instant)] -> [ID: 301]"
 
 
 def test_live_color_index_survives_missing_arena_color_column():
@@ -1105,6 +1108,48 @@ def test_games_list_always_has_the_most_recent_game(tmp_path):
     store.close()
     payload = live_api.build_live_payload(tmp_path / "tracker.sqlite3")
     assert [game["id"] for game in payload["games"]] == ["SH:match:1:game:1"]
+
+
+def test_idle_polls_close_request_readers_even_on_error(monkeypatch, tmp_path):
+    """Hold references so garbage collection cannot hide an unclosed connection."""
+    store = _store(tmp_path)
+    path = tmp_path / "tracker.sqlite3"
+    opened = []
+    real_open = live_api._open_readonly
+
+    def record_open(*args, **kwargs):
+        conn = real_open(*args, **kwargs)
+        opened.append(conn)
+        return conn
+
+    def failed_read(conn):
+        assert conn.in_transaction
+        raise sqlite3.OperationalError("read failed")
+
+    live_api.reset_poll_connections()
+    monkeypatch.setattr(live_api, "_open_readonly", record_open)
+    try:
+        for _ in range(10):
+            live_api.build_live_payload(path)
+            live_api.build_live_payload(path, include_events=False)
+            live_api.build_status_payload(path)
+            live_api.build_overlay_payload(path)
+        monkeypatch.setattr(live_api, "_live_status", failed_read)
+        with pytest.raises(sqlite3.OperationalError, match="read failed"):
+            live_api.build_live_payload(path)
+
+        # Exactly one shared data_version reader can survive between polls.
+        (shared,) = live_api._poll_connections.values()
+        assert shared in opened and shared.execute("SELECT 1").fetchone()[0] == 1
+        for conn in opened:
+            if conn is not shared:
+                with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+                    conn.execute("SELECT 1")
+    finally:
+        live_api.reset_poll_connections()
+        store.close()
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        shared.execute("SELECT 1")
 
 
 def test_readonly_open_retries_once_on_cantopen(monkeypatch, tmp_path):

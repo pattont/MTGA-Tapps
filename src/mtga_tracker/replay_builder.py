@@ -23,6 +23,15 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from .card_database import REPLAY_KEYWORD_ABILITY_IDS
+from .combat_history import payload as capture_payload
+from .replay_cast_recovery import (
+    _int,
+    _named_objects,
+    _obj,
+    _payload,
+    _renamed,
+    _restore_summarized_casts,
+)
 from .replay_sickness import (
     SICKNESS_CAPTURE_VERSION,
     SICKNESS_ESTIMATE_LIMITATION,
@@ -175,29 +184,6 @@ def _load_cards(conn: sqlite3.Connection, rows: Dict[str, Any]) -> List[Dict[str
 
 
 # --- recorded builder -----------------------------------------------------
-
-
-def _payload(row: Dict[str, Any]) -> Dict[str, Any]:
-    raw = row.get("payload_json")
-    if not raw:
-        return {}
-    try:
-        value = json.loads(raw)
-    except (TypeError, ValueError):
-        return {}
-    return value if isinstance(value, dict) else {}
-
-
-def _int(value: Any) -> Optional[int]:
-    try:
-        return int(value) if value is not None else None
-    except (TypeError, ValueError):
-        return None
-
-
-def _obj(value: Any) -> Optional[str]:
-    number = _int(value)
-    return str(number) if number is not None else None
 
 
 def _zone(value: Any) -> str:
@@ -637,60 +623,6 @@ LOST_ARRIVAL_LIMITATION = (
 )
 
 
-def _named_objects(row: Dict[str, Any]) -> List[str]:
-    """Every object id a row names, in any column or payload field."""
-    payload = _payload(row)
-    values: List[Any] = [
-        row.get("object_id"),
-        row.get("target_object_id"),
-        payload.get("target_object_id"),
-        payload.get("source_object_id"),
-        payload.get("by"),
-        payload.get("with"),
-        *(payload.get("object_ids") or []),
-        *(payload.get("targets") or []),
-    ]
-    for pair in payload.get("pairs") or []:
-        if isinstance(pair, dict):
-            values.extend((pair.get("blocker"), pair.get("attacker")))
-    return [obj for obj in (_obj(value) for value in values) if obj is not None]
-
-
-def _renamed(row: Dict[str, Any], old: str, new: str) -> Dict[str, Any]:
-    """``row`` with object id ``old`` replaced by ``new`` everywhere it appears."""
-
-    def swap(value: Any) -> Any:
-        return int(new) if _obj(value) == old else value
-
-    out = dict(row)
-    for column in ("object_id", "target_object_id"):
-        out[column] = swap(row.get(column))
-    payload = _payload(row)
-    if payload:
-        fixed = dict(payload)
-        for key in ("target_object_id", "source_object_id", "by", "with"):
-            if key in fixed:
-                fixed[key] = swap(fixed[key])
-        for key in ("object_ids", "targets"):
-            if isinstance(fixed.get(key), list):
-                fixed[key] = [swap(value) for value in fixed[key]]
-        if isinstance(fixed.get("pairs"), list):
-            fixed["pairs"] = [
-                (
-                    {
-                        **pair,
-                        "blocker": swap(pair.get("blocker")),
-                        "attacker": swap(pair.get("attacker")),
-                    }
-                    if isinstance(pair, dict)
-                    else pair
-                )
-                for pair in fixed["pairs"]
-            ]
-        out["payload_json"] = json.dumps(fixed)
-    return out
-
-
 def _lost_arrivals(rows: List[Dict[str, Any]]) -> Dict[str, Tuple[int, int, Dict[str, Any]]]:
     """Objects first named on the battlefield, never seen arriving there.
 
@@ -891,10 +823,15 @@ class RecordedBuilder:
         self.seats = (self.player_seat, self.opponent_seat)
         self.log = EventLog()
         self.cards = CardRegistry()
+        game = (rows.get("games") or [{}])[0]
+        quality = capture_payload(game.get("capture_json"))
+        self.has_summaries = (_int(quality.get("summarized")) or 0) > 0
+        self.hand_sizes = {seat: 0 for seat in self.seats}
         self.zone_of: Dict[str, str] = {}
         self.abilities: Dict[str, List[str]] = {}
         self.owner_of: Dict[str, int] = {}
         self.card_of: Dict[str, Optional[str]] = {}
+        self.base_of: Dict[str, str] = {}
         self.open_stack: Dict[str, Dict[str, Any]] = {}
         self.closed_stack: Set[str] = set()
         self.life: Dict[int, int] = {
@@ -916,8 +853,8 @@ class RecordedBuilder:
         self._synthetic = 0
         self.reconnected = False
         self.learned_arena: Dict[str, int] = {}
-        self._pending_ability: Optional[str] = None
         self.explicit_close: Dict[str, Any] = {}
+        self.uncertain_exits: Set[str] = set()
         #: Reveal rows that show a hand card, and the first name each object
         #: shows anywhere in the game (see ``_on_reveal``).
         self.hand_reveals: Set[int] = set()
@@ -972,8 +909,15 @@ class RecordedBuilder:
         moved_by: Optional[str] = None,
         chosen: Optional[str] = None,
     ) -> Dict[str, Any]:
+        if dest != "battlefield":
+            base = self.base_of.pop(obj, None)
+            card = card or base
         if card is not None:
             self.card_of[obj] = card
+        if source == "hand":
+            self.hand_sizes[owner] -= 1
+        if dest == "hand":
+            self.hand_sizes[owner] += 1
         self.zone_of[obj] = dest
         if dest != "battlefield":
             self.abilities.pop(obj, None)
@@ -1082,18 +1026,24 @@ class RecordedBuilder:
                 self._emit_move(obj, card, "library", "hand", seat, seat, "draw")
         self._commanders(rows)
         if mulligan_rows:
+            steps = self._mulligan_steps(mulligan_rows, hands, bottomed_by_seat)
             for row in mulligan_rows:
                 payload = _payload(row)
                 seat = self._seat(row, self.player_seat)
                 # A card dealt back into the hand by _add_bottomed is named here,
                 # or the page reads a hand over to_size as a fresh deal and
                 # hides every card in it.
-                named = payload.get("bottomed") or bottomed_by_seat.pop(seat, [])
+                if id(row) in steps:
+                    before, after, named = steps[id(row)]
+                else:
+                    before = _int(payload.get("from_size")) or 7
+                    after = _int(payload.get("to_size")) or _int(row.get("amount")) or 0
+                    named = payload.get("bottomed") or bottomed_by_seat.pop(seat, [])
                 self.log.emit(
                     "mulligan",
                     seat=seat,
-                    from_size=_int(payload.get("from_size")) or 7,
-                    to_size=_int(payload.get("to_size")) or _int(row.get("amount")) or 0,
+                    from_size=before,
+                    to_size=after,
                     bottomed=[
                         str(value) for value in named if self.zone_of.get(str(value)) == "hand"
                     ],
@@ -1110,6 +1060,32 @@ class RecordedBuilder:
                         bottomed=[],
                     )
         return consumed
+
+    @staticmethod
+    def _mulligan_drop(payload: Dict[str, Any]) -> int:
+        after = _int(payload.get("to_size"))
+        return max(0, (_int(payload.get("from_size")) or 7) - after) if after is not None else 0
+
+    def _mulligan_steps(self, rows, hands, bottomed_by_seat):
+        """Use the actual seven cards and returns when a full deal can be rebuilt.
+
+        The capture rows assume every mulligan costs a card. In Brawl the
+        first can be free. Allocate the observed returns from the last step
+        back so an earlier free step never replaces the kept hand in replay.
+        """
+        steps = {}
+        remaining = {seat: list(cards) for seat, cards in bottomed_by_seat.items()}
+        for row in reversed(rows):
+            seat = self._seat(row, self.player_seat)
+            payload = _payload(row)
+            if len(hands.get(seat, [])) != 7 or payload.get("bottomed"):
+                continue
+            cards = remaining.get(seat, [])
+            end = len(cards)
+            start = max(0, end - self._mulligan_drop(payload))
+            steps[id(row)] = (7 - start, 7 - end, cards[start:])
+            del cards[start:]
+        return steps
 
     def _add_bottomed(
         self,
@@ -1129,10 +1105,10 @@ class RecordedBuilder:
         to_bottom: Dict[int, int] = {}
         for row in mulligan_rows:
             payload = _payload(row)
-            drop = (_int(payload.get("from_size")) or 7) - (_int(payload.get("to_size")) or 7)
+            drop = self._mulligan_drop(payload)
             seat = self._seat(row, self.player_seat)
             if drop > 0 and seat is not None:
-                to_bottom[seat] = max(to_bottom.get(seat, 0), drop)
+                to_bottom[seat] = to_bottom.get(seat, 0) + drop
         if not to_bottom:
             return added
         dealt = {
@@ -1313,17 +1289,34 @@ class RecordedBuilder:
         rows = _hoist_turn_headers(rows)
         rows = _hoist_token_creations(rows)
         rows = _hoist_battlefield_entries(rows)
-        rows = _link_renamed_attackers(rows)
-        rows = _drop_echoed_activations(rows)
+        if (_int(self.stream.get("replay_version")) or 0) < 4:
+            rows = _link_renamed_attackers(rows)
+            rows = _drop_echoed_activations(rows)
+            rows = _reassign_misread_draws(rows, self.player_seat)
         rows = _drop_repeated_moves(rows)
-        rows = _reassign_misread_draws(rows, self.player_seat)
-        rows = _tuck_orphan_exiles(rows, self.rows.get("card_facts"))
-        rows, self.reconnected = _reconnect_lost_arrivals(rows)
+        if (_int(self.stream.get("replay_version")) or 0) < 4:
+            rows = _tuck_orphan_exiles(rows, self.rows.get("card_facts"))
+        restored = _restore_summarized_casts(rows)
+        if restored is not rows:
+            self.stream["limitations"].append(
+                "Arena omitted a cast update. Its position on the stack is inferred from the request and resolution. Payment taps may be missing."
+            )
+        rows, self.reconnected = _reconnect_lost_arrivals(restored)
         self.learned_arena = {obj: arena for obj, (_, arena, _) in _lost_arrivals(rows).items()}
         self.explicit_close = {
             str(_payload(row).get("stack_id")): row.get("event_subtype")
             for row in rows
             if row.get("event_subtype") in STACK_CLOSE_KINDS and _payload(row).get("stack_id")
+        }
+        # A move can close the object before its explicit stack exit row.
+        self.uncertain_exits = {
+            str(_payload(row).get("stack_id"))
+            for row in rows
+            if row.get("event_subtype") == "stack_fizzle"
+            and (
+                _payload(row).get("uncertain")
+                or "[left stack without resolving - inferred]" in (row.get("text") or "")
+            )
         }
         self.hand_reveals = _hand_reveal_rows(rows)
         for row in rows:
@@ -1336,6 +1329,9 @@ class RecordedBuilder:
             if name:
                 self.first_name[obj] = name
         consumed = self._opening(rows)
+        # Older recordings omit some routine ability closes. A later turn
+        # rules out a still-pending ability. The game ending does not.
+        self.last_turn = max((_int(r.get("turn_number")) or 0 for r in rows), default=0)
         has_game_end = False
         for row in rows:
             if id(row) in consumed:
@@ -1354,22 +1350,16 @@ class RecordedBuilder:
         if visible:
             self._revealed_now = set()
         handler = getattr(self, f"_on_{kind}", None)
-        self._pending_ability = None
         primary = handler(row, _payload(row)) if handler is not None else None
         if primary is None and visible:
             primary = self.log.emit("note")
         if visible:
             attach_log(primary, row.get("text"))
-        # Abilities whose resolution was never captured resolve right after
-        # their own line, so the stack does not fill up with stale items.
-        pending, self._pending_ability = self._pending_ability, None
-        if pending and pending in self.open_stack:
-            self._close_item(pending, "stack_resolve")
         return kind == "game_end"
 
     def _on_turn(self, row, payload):
         for stack_id in list(self.open_stack):
-            self._close_item(stack_id, "stack_resolve")
+            self._close_item(stack_id, "stack_fizzle")["uncertain"] = True
         turn = _int(row.get("turn_number")) or _header_turn(row.get("text")) or self.log.turn
         self.log.turn = turn
         active = _int(payload.get("active_seat")) or self._seat(row) or self.player_seat
@@ -1407,6 +1397,22 @@ class RecordedBuilder:
             bottomed=[],
         )
 
+    def _missing_hand_arrival(self, obj, owner, row, payload):
+        # Only an explicit departure proves this card was in hand. A spell's
+        # default source or an inferred move cannot supply that evidence.
+        if (
+            self.has_summaries
+            and row.get("zone_from") == "hand"
+            and not payload.get("inferred")
+            and not payload.get("proposed")
+            and obj not in self.zone_of
+            and self.hand_sizes[owner] == 0
+        ):
+            self._emit_move(obj, None, "limbo", "hand", owner, owner, "unknown", inferred=True)
+            note = "Arena summarized some updates. How and when a card entered hand is unknown."
+            if note not in self.stream["limitations"]:
+                self.stream["limitations"].append(note)
+
     def _on_move(self, row, payload):
         obj = _obj(row.get("object_id"))
         if obj is None:
@@ -1421,8 +1427,10 @@ class RecordedBuilder:
             # Trust the row's source over our own tracking only when they
             # disagree; the reducer follows the move's ``from``.
             source = self.zone_of[obj]
+        if source == "hand" and dest != "hand":
+            self._missing_hand_arrival(obj, owner, row, payload)
         if source == "stack":
-            self._close_for_object(obj, payload.get("reason"))
+            self._close_for_object(obj, payload.get("reason"), dest)
         event = self._emit_move(
             obj,
             card,
@@ -1472,19 +1480,49 @@ class RecordedBuilder:
             return None
         names = self._ability_names(payload)
         previous = self.abilities.get(obj)
-        if names is None or names == previous:
+        extra = {
+            k: payload[k]
+            for k in ("mana_options", "gained", "lost")
+            if isinstance(payload.get(k), list) and all(isinstance(v, str) for v in payload[k])
+        }
+        if names is None or (names == previous and not extra):
             return None
         self.abilities[obj] = names
-        return self.log.emit(
+        event = self.log.emit(
             "abilities", obj=obj, card=self.card_of.get(obj), previous=previous, abilities=names
         )
+        event.update(extra)
+        return event
 
     def _on_tap(self, row, payload, kind="tap"):
         objs = [str(value) for value in payload.get("object_ids") or [] if _int(value) is not None]
         seat = self._seat(row)
         for obj in objs:
             self._ensure(obj, "battlefield", seat)
-        return self.log.emit(kind, objs=objs)
+        event = self.log.emit(kind, objs=objs)
+        if kind == "tap" and payload.get("payments"):
+            event["payments"] = self._payments(payload)
+        return event
+
+    def _payments(self, payload):
+        colors = {1: "W", 2: "U", 3: "B", 4: "R", 5: "G", 12: "C"}
+        paid = payload.get("payments")
+        if not isinstance(paid, dict):
+            return []
+        return [
+            {
+                "obj": obj,
+                "card": self.card_of.get(obj),
+                "symbols": [colors.get(_int(c), "?") for c in units],
+            }
+            for obj, units in paid.items()
+            if obj in self.zone_of and isinstance(units, list) and units
+        ]
+
+    def _on_mana(self, row, payload):
+        payments = self._payments(payload)
+        if payments:
+            return self.log.emit("mana", payments=payments)
 
     def _on_untap(self, row, payload):
         return self._on_tap(row, payload, kind="untap")
@@ -1531,16 +1569,26 @@ class RecordedBuilder:
 
     def _on_identity(self, row, payload):
         obj = _obj(row.get("object_id"))
-        card = self._card(row.get("arena_id"), payload.get("name"), payload)
+        # Temporary types and totals apply to this object alone. Never seed
+        # another copy's printed stats from an animated permanent.
+        printed = None if "types" in payload else payload
+        card = self._card(row.get("arena_id"), payload.get("name"), printed)
         if obj is None or card is None:
             return None
         self._ensure(obj, "battlefield", self._seat(row))
         self.card_of[obj] = card
+        self.base_of.pop(obj, None)
         event = self.log.emit(
             "identity", obj=obj, card=card, face_down=bool(payload.get("face_down"))
         )
         if not event["face_down"]:
             self._apply_current_stats(event, payload)
+            if isinstance(payload.get("types"), list):
+                event["types"] = payload["types"]
+            if payload.get("base_id"):
+                base = self._card(payload["base_id"], payload.get("base_name"))
+                if base:
+                    event["base_card"] = self.base_of[obj] = base
         return event
 
     def _on_stack_push(self, row, payload):
@@ -1562,11 +1610,21 @@ class RecordedBuilder:
             elif obj not in self.zone_of and source not in CREATING_ZONES:
                 self._ensure(obj, source, seat, card)
             source = self.zone_of.get(obj, source)
-            self._emit_move(obj, card, source, "stack", seat, controller, "cast")
+            if source == "hand":
+                self._missing_hand_arrival(obj, seat, row, payload)
+            self._emit_move(
+                obj,
+                card,
+                source,
+                "stack",
+                seat,
+                controller,
+                "unknown" if payload.get("proposed") else "cast",
+                inferred=bool(payload.get("inferred")),
+            )
         elif stack_kind != "spell":
             self._ensure(obj, "battlefield", seat, card)
         targets = [str(value) for value in payload.get("targets") or [] if _int(value) is not None]
-        targets = [target for target in targets if target in self.zone_of]
         if stack_id in self.open_stack or stack_id in self.closed_stack:
             stack_id = self._new_synthetic(f"{stack_id}-dup")
         event = self.log.emit(
@@ -1580,10 +1638,20 @@ class RecordedBuilder:
             targets=targets,
         )
         self.open_stack[stack_id] = {"obj": obj, "spell": stack_kind == "spell"}
-        if stack_kind != "spell" and stack_id not in self.explicit_close:
-            # Abilities whose resolution was never printed resolve at once.
-            self._pending_ability = stack_id
+        for field in ("ability_id", "target_seats", "proposed"):
+            if payload.get(field):
+                event[field] = payload[field]
         return event
+
+    def _on_stack_targets(self, row, payload):
+        stack_id = payload.get("stack_id")
+        if stack_id in self.open_stack:
+            return self.log.emit(
+                "stack_targets",
+                stack_id=stack_id,
+                targets=[str(i) for i in payload.get("targets", []) if _int(i) is not None],
+                target_seats=[i for i in payload.get("target_seats", []) if i in (1, 2)],
+            )
 
     def _on_stack_close(self, row, payload, kind):
         stack_id = str(payload.get("stack_id") or "")
@@ -1603,15 +1671,29 @@ class RecordedBuilder:
     def _close_item(self, stack_id: str, kind: str) -> Dict[str, Any]:
         self.open_stack.pop(stack_id, None)
         self.closed_stack.add(stack_id)
-        return self.log.emit(kind, stack_id=stack_id)
+        event = self.log.emit(kind, stack_id=stack_id)
+        if kind == "stack_fizzle" and stack_id in self.uncertain_exits:
+            event["uncertain"] = True
+        return event
 
-    def _close_for_object(self, obj: str, reason: Any) -> None:
+    def _close_for_object(self, obj: str, reason: Any, dest: str) -> None:
         """A spell leaving the stack closes its item first (rule 3)."""
         for stack_id, item in list(self.open_stack.items()):
             if item["obj"] == obj and item["spell"]:
-                kind = self.explicit_close.get(stack_id) or (
-                    "stack_countered" if reason == "counter" else "stack_resolve"
-                )
+                kind = self.explicit_close.get(stack_id)
+                # A recorded exile outranks a later inferred exit in older games.
+                # A resolved spell can exile itself, and a counter can exile too.
+                if (
+                    reason == "exile"
+                    and dest == "exile"
+                    and (not kind or stack_id in self.uncertain_exits)
+                ):
+                    kind = "stack_exiled"
+                if not kind:
+                    kind = {"counter": "stack_countered", "resolve": "stack_resolve"}.get(reason)
+                    if kind is None:
+                        self.uncertain_exits.add(stack_id)
+                        kind = "stack_fizzle"
                 self._close_item(stack_id, kind)
 
     def _on_attack(self, row, payload):
@@ -1732,7 +1814,6 @@ class RecordedBuilder:
         return self.log.emit("shuffle", seat=self._seat(row, self.player_seat))
 
     def _on_game_end(self, row, payload):
-        self._close_open()
         self._correct_life()
         return self.log.emit(
             "game_end",
@@ -1744,10 +1825,6 @@ class RecordedBuilder:
         return None
 
     # -- finish ----------------------------------------------------------
-
-    def _close_open(self) -> None:
-        for stack_id in list(reversed(list(self.open_stack))):
-            self._close_item(stack_id, "stack_resolve")
 
     def _correct_life(self) -> None:
         for role, participant in self.participants.items():
@@ -1762,7 +1839,6 @@ class RecordedBuilder:
     def _finish(self, has_game_end: bool) -> None:
         self.log.row_id = None
         if not has_game_end:
-            self._close_open()
             self._correct_life()
             game = self.stream["game"]
             self.log.emit(

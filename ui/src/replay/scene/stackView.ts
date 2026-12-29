@@ -1,5 +1,5 @@
 /** What the DOM stack preview shows for a board state (pure). */
-import { shownExits } from '../effects';
+import { shownExits, type StackExitKind } from '../effects';
 import type { BoardState, StackItem } from '../reducer';
 import type { CardKey, StackItemKind } from '../types';
 
@@ -25,7 +25,7 @@ export interface StackViewItem {
   resolved: number;
 }
 
-export type StackExit = 'resolved' | 'countered' | 'fizzled';
+export type StackExit = StackExitKind;
 
 export const STACK_KIND_LABELS: Record<StackItemKind, string> = {
   spell: 'Spell',
@@ -41,10 +41,10 @@ function viewOf(state: BoardState, item: StackItem, top: boolean, targeted: bool
     card,
     name: (card && state.cards[card]?.name) || 'Unknown card',
     kind: item.kind,
-    text: item.kind === 'spell' ? null : item.text,
+    text: item.proposed ? 'Payment unconfirmed' : item.kind === 'spell' ? null : item.text,
     controller: item.controller,
     top,
-    targets: item.targets.length,
+    targets: item.targets.length + (item.targetSeats?.length ?? 0),
     targeted,
     count: 1,
     stackIds: [item.stackId],
@@ -134,8 +134,9 @@ export function stackView(state: BoardState): StackViewItem[] {
 /** How an item that just left the stack left it (from the event that removed it). */
 export function stackExit(state: BoardState, stackId: string): StackExit {
   const last = state.lastEvent;
+  if (last?.kind === 'stack_exiled' && last.stack_id === stackId) return 'exiled';
   if (last?.kind === 'stack_countered' && last.stack_id === stackId) return 'countered';
-  if (last?.kind === 'stack_fizzle' && last.stack_id === stackId) return 'fizzled';
+  if (last?.kind === 'stack_fizzle' && last.stack_id === stackId) return last.uncertain ? 'unknown' : 'fizzled';
   return 'resolved';
 }
 

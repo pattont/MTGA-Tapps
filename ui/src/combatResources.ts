@@ -113,9 +113,9 @@ export function interactionGroups(basis: DamageBasis): InteractionGroup[] {
       title: 'Land Destruction',
       rows: [
         row('Lands Destroyed', 'lands_lost'),
-        row('Lands Successfully Replaced', 'lands_replaced'),
-        row('Lands Lost To Destruction', 'lands_unreplaced'),
-        row('Land Replacement Rate', 'land_replacement_pct'),
+        row('Land drop in 2 turns', 'lands_replaced'),
+        row('No land drop in 2 turns', 'lands_unreplaced'),
+        row('Land drop rate', 'land_replacement_pct'),
       ],
     },
     {

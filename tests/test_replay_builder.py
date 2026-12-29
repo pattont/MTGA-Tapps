@@ -539,15 +539,76 @@ def test_cast_synthesizes_the_move_and_resolution_closes_the_item():
     assert (enter["from"], enter["to"]) == ("stack", "battlefield")
 
 
-def test_trigger_without_printed_resolution_resolves_immediately():
+def test_summarized_hand_arrival_is_anonymous_and_never_a_draw():
+    r = _Rows()
+    r.turn_row(1, PLAYER)
+    for obj in (101, 102):
+        r.move(obj, "hand", "battlefield", "play_land", PLAYER)
+    r.turn_row(3, PLAYER)
+    r.add(
+        "stack_push",
+        object_id=103,
+        arena_id=9001,
+        seat_id=PLAYER,
+        zone_from="hand",
+        payload={"stack_id": "s1", "stack_kind": "spell", "name": "Grizzly Bears"},
+    )
+    r.move(103, "stack", "battlefield", "resolve", PLAYER, 9001, "Grizzly Bears")
+    r.move(104, "hand", "graveyard", "discard", PLAYER)
+    r.add("game_end")
+    rows = _game_rows(r.rows)
+    for quality in (None, "broken", '{"summarized":0}'):
+        rows["games"][0]["capture_json"] = quality
+        assert any("hand of seat 2 negative" in p for p in validate_stream(build_recorded(rows)))
+    rows["games"][0]["capture_json"] = '{"summarized":2}'
+    stream = build_recorded(rows)
+    assert not validate_stream(stream)
+    moves = [e for e in stream["events"] if e["kind"] == "move" and e["turn"] == 3]
+    assert [(e["obj"], e["from"], e["to"]) for e in moves] == [
+        ("103", "limbo", "hand"),
+        ("103", "hand", "stack"),
+        ("103", "stack", "battlefield"),
+        ("104", "limbo", "hand"),
+        ("104", "hand", "graveyard"),
+    ]
+    for arrival in (moves[0], moves[3]):
+        assert arrival["inferred"] and arrival["card"] is None
+        assert arrival["reason"] == "unknown" and arrival["owner"] == PLAYER
+    assert moves[1]["card"] and not moves[1]["inferred"]
+    assert sum("hand" in text for text in stream["limitations"]) == 1
+
+
+def test_summary_cannot_turn_a_default_cast_source_into_hand_evidence():
+    r = _Rows()
+    r.turn_row(1, PLAYER)
+    for obj in (101, 102):
+        r.move(obj, "hand", "battlefield", "play_land", PLAYER)
+    r.add(
+        "stack_push",
+        object_id=103,
+        arena_id=9001,
+        seat_id=PLAYER,
+        payload={"stack_id": "s1", "stack_kind": "spell"},
+    )
+    r.add("game_end")
+    rows = _game_rows(r.rows)
+    rows["games"][0]["capture_json"] = '{"summarized":1}'
+    stream = build_recorded(rows)
+    assert any("hand of seat 2 negative" in p for p in validate_stream(stream))
+    assert not any(e.get("from") == "limbo" and e.get("to") == "hand" for e in stream["events"])
+
+
+def test_trigger_without_recorded_resolution_is_uncertain():
     stream = _build()
     trigger = _by_log(stream, "When this creature enters, scry 1.")
     assert (
         trigger["stack_kind"] == "trigger"
         and trigger["text"] == "When this creature enters, scry 1."
     )
-    assert _next(stream, trigger)["kind"] == "stack_resolve"
-    assert _next(stream, trigger)["stack_id"] == "s2"
+    (close,) = [
+        e for e in stream["events"] if e.get("stack_id") == "s2" and e["kind"] != "stack_push"
+    ]
+    assert close["kind"] == "stack_fizzle" and close["uncertain"]
 
 
 def test_hidden_opponent_draw_keeps_its_id_for_hindsight():
@@ -1081,7 +1142,7 @@ def test_a_ninjutsu_attacker_is_the_card_put_onto_the_battlefield():
         visible=1,
         text="put",
     )
-    stream = build_stream(_game_rows(r.rows))
+    stream = build_stream(_game_rows(r.rows, replay_version=3))
     events = stream["events"]
     assert not any(e["kind"] == "move" and e["inferred"] for e in events)
     attack = next(e for e in events if e["kind"] == "attack")
@@ -1170,7 +1231,10 @@ def test_a_card_exiled_until_its_host_leaves_is_tucked_under_it():
         text="exiled",
         by=385,
     )
-    stream = build_stream(_game_rows(r.rows))
+    current = build_stream(_game_rows(r.rows))
+    move = next(e for e in current["events"] if e.get("obj") == "286" and e.get("to") == "exile")
+    assert (move["with"], move["by"]) == (None, "384")
+    stream = build_stream(_game_rows(r.rows, replay_version=3))
     exiles = {e["obj"]: e for e in stream["events"] if e["kind"] == "move" and e["to"] == "exile"}
     assert (exiles["286"]["with"], exiles["286"]["by"]) == ("233", "233")
     assert exiles["287"]["with"] is None
@@ -1180,7 +1244,7 @@ def test_an_until_leaves_card_whose_trigger_was_never_printed_still_tucks():
     """Sheltered by Ghosts resolves as an Aura and its trigger line never reaches
     the rows: the card facts (Arena's abilities) say it exiles until it leaves."""
 
-    def rows(facts):
+    def rows(facts, version=3):
         r = _Rows()
         r.turn_row(5, PLAYER)
         r.move(500, "limbo", "battlefield", "put", OPPONENT, 700, "Bear", visible=1, text="put")
@@ -1208,7 +1272,7 @@ def test_an_until_leaves_card_whose_trigger_was_never_printed_still_tucks():
             text="exiled",
             by=999,
         )
-        data = _game_rows(r.rows)
+        data = _game_rows(r.rows, replay_version=version)
         data["card_facts"] = facts
         exile = next(
             e for e in build_stream(data)["events"] if e["kind"] == "move" and e["to"] == "exile"
@@ -1216,6 +1280,7 @@ def test_an_until_leaves_card_whose_trigger_was_never_printed_still_tucks():
         return exile["with"]
 
     assert rows({"sheltered by ghosts": {"exiles_until_leaves": True}}) == "410"
+    assert rows({"sheltered by ghosts": {"exiles_until_leaves": True}}, REPLAY_VERSION) is None
     assert rows({}) is None
 
 
@@ -1495,7 +1560,7 @@ def test_an_opponent_draw_saved_as_yours_goes_back_to_their_hand():
     )
     r.turn_row(16, OPPONENT)
     r.move(404, "hand", "stack", "cast", OPPONENT, arena_id=9101, name="Lightning Bolt")
-    stream = build_recorded(_game_rows(r.rows))
+    stream = build_recorded(_game_rows(r.rows, replay_version=3))
     assert validate_stream(stream) == []
     draw = _by_log(stream, "drew a card")
     assert draw["log"]["text"] == "[4:11] Opponent: drew a card"
@@ -1640,3 +1705,176 @@ def test_two_revealed_copies_go_to_two_hand_cards():
     stream = build_recorded(_game_rows(r.rows))
     objs = [obj for obj, _name in _revealed(stream)]
     assert len(objs) == 2 and len(set(objs)) == 2
+
+
+def test_stack_exile_replaces_only_inferred_exits():
+    for explicit, expected in (
+        (None, "stack_exiled"),
+        ("stack_fizzle", "stack_exiled"),
+        ("stack_countered", "stack_countered"),
+        ("stack_resolve", "stack_resolve"),
+    ):
+        r = _Rows()
+        r.turn_row(1, PLAYER)
+        r.add(
+            "stack_push",
+            "cast [Bear]",
+            event_type="cast",
+            object_id=101,
+            seat_id=PLAYER,
+            zone_from="hand",
+            arena_id=9101,
+            payload={"stack_id": "s1", "stack_kind": "spell", "name": "Bear"},
+        )
+        r.move(101, "stack", "exile", "exile", PLAYER, 9101, "Bear")
+        if explicit:
+            r.add(explicit, payload={"stack_id": "s1", "uncertain": explicit == "stack_fizzle"})
+        stream = build_stream(_game_rows(r.rows))
+        assert validate_stream(stream) == []
+        events = stream["events"]
+        move = next(i for i, e in enumerate(events) if e.get("to") == "exile")
+        assert events[move - 1]["kind"] == expected
+        assert [e["kind"] for e in events if e.get("stack_id") == "s1"] == ["stack_push", expected]
+
+
+def test_brawl_free_mulligan_and_four_bottoms_preserve_the_hidden_kept_hand():
+    r = _Rows()
+    for size in (6, 5, 4, 3, 2):
+        r.add(
+            "mulligan",
+            seat_id=OPPONENT,
+            amount=size,
+            payload={"from_size": size + 1, "to_size": size},
+        )
+    for obj in (835, 838, 833):
+        r.move(obj, "library", "hand", "draw", OPPONENT, opening=True)
+    for obj in (839, 837, 836, 834):
+        r.move(obj, "hand", "library", "put", OPPONENT)
+    r.turn_row(1, OPPONENT)
+    r.move(838, "hand", "battlefield", "play_land", OPPONENT, arena_id=9001, name="Forest")
+    rows = _game_rows(r.rows)
+    rows["matches"][0]["format"] = "Play_Brawl_Historic"
+    stream = build_recorded(rows)
+    assert validate_stream(stream) == []
+    steps = [e for e in stream["events"] if e["kind"] == "mulligan"]
+    assert [(s["from_size"], s["to_size"]) for s in steps] == [
+        (7, 7),
+        (7, 6),
+        (6, 5),
+        (5, 4),
+        (4, 3),
+    ]
+    assert [s["bottomed"] for s in steps] == [[], ["839"], ["837"], ["836"], ["834"]]
+    hand = [e for e in stream["events"] if e.get("to") == "hand"]
+    assert len(hand) == 7 and all(e["card"] is None for e in hand)
+
+
+def test_summarized_cast_keeps_same_object_through_trigger_and_death():
+    rows = _Rows()
+    rows.turn_row(3, PLAYER)
+    rows.move(8, "limbo", "battlefield", "play_land", PLAYER, 1001, "Forest")
+    for obj in (9, 10):
+        rows.move(obj, "limbo", "exile", "exile", PLAYER, 1004, "Grizzly Bears")
+    rows.add(
+        "untap",
+        seat_id=PLAYER,
+        payload={"object_ids": [8], "resolving": {"source": 123, "ability": 20, "text": "Untap."}},
+    )
+    rows.move(123, "stack", "battlefield", "resolve", PLAYER, 1004, "Grizzly Bears", cast_origin=10)
+    rows.move(123, "battlefield", "graveyard", "destroy", PLAYER, 1004, "Grizzly Bears")
+    stream = build_stream(_game_rows(rows.rows))
+    assert not validate_stream(stream)
+    events = stream["events"]
+    at = next(i for i, e in enumerate(events) if e["kind"] == "untap")
+    assert [e["kind"] for e in events[at - 3 : at + 4]] == [
+        "move",
+        "stack_push",
+        "stack_push",
+        "untap",
+        "stack_resolve",
+        "stack_resolve",
+        "move",
+    ]
+    assert events[at - 3]["inferred"] and events[at - 3]["from"] == "exile"
+    assert events[at - 1]["text"] == "Untap."
+    assert events[at - 1]["stack_id"] == events[at + 1]["stack_id"]
+    assert [
+        (e["obj"], e["to"]) for e in events if e["kind"] == "move" and e.get("card") == "a1004"
+    ] == [
+        ("9", "exile"),
+        ("10", "exile"),
+        ("10", "stack"),
+        ("10", "battlefield"),
+        ("10", "graveyard"),
+    ]
+
+
+def test_mismatched_cast_evidence_never_joins_another_card():
+    rows = _Rows()
+    rows.turn_row(3, PLAYER)
+    rows.move(9, "limbo", "exile", "exile", PLAYER, 1004, "Grizzly Bears")
+    rows.move(123, "stack", "battlefield", "resolve", PLAYER, 1002, "Llanowar Elves", cast_origin=9)
+    stream = build_stream(_game_rows(rows.rows))
+    assert not validate_stream(stream)
+    assert [e["to"] for e in stream["events"] if e.get("obj") == "9" and e["kind"] == "move"] == [
+        "exile"
+    ]
+
+
+def test_temporary_creature_stats_never_become_printed_or_survive_a_move():
+    rows = _Rows()
+    rows.turn_row(3, PLAYER)
+    rows.move(8, "limbo", "battlefield", "play_land", PLAYER, 1001, "Forest")
+    rows.add(
+        "identity",
+        object_id=8,
+        arena_id=1001,
+        seat_id=PLAYER,
+        payload={"name": "Forest", "types": ["Land", "Creature"], "power": 0, "toughness": 3},
+    )
+    rows.add(
+        "identity",
+        object_id=8,
+        arena_id=55555,
+        seat_id=PLAYER,
+        payload={
+            "name": "Copy",
+            "base_id": 1001,
+            "base_name": "Forest",
+            "types": ["Creature"],
+            "power": 9,
+            "toughness": 4,
+        },
+    )
+    rows.move(8, "battlefield", "graveyard", "destroy", PLAYER)
+    stream = build_recorded(_game_rows(rows.rows))
+    assert not validate_stream(stream)
+    assert stream["cards"]["a1001"]["power"] is None
+    assert stream["cards"]["a55555"]["power"] is None
+    assert [e["power"] for e in stream["events"] if e["kind"] == "identity"] == [0, 9]
+    assert [e["card"] for e in stream["events"] if e["kind"] == "move"][-1] == "a1001"
+
+
+def test_game_ending_does_not_resolve_pending_stack_items():
+    r = _Rows()
+    r.turn_row(1, PLAYER)
+    r.move(101, "hand", "stack", "cast", PLAYER, 9001, "Grizzly Bears")
+    r.add(
+        "stack_push",
+        object_id=101,
+        seat_id=PLAYER,
+        arena_id=9001,
+        payload={"stack_kind": "spell", "stack_id": "s1", "name": "Grizzly Bears"},
+    )
+    r.add("stack_push", seat_id=PLAYER, payload={"stack_kind": "trigger", "stack_id": "s2"})
+    for explicit in (False, True):
+        if explicit:
+            r.add("game_end", seat_id=PLAYER, payload={"reason": "Opponent conceded"})
+        stream = build_recorded(_game_rows(r.rows))
+        assert not validate_stream(stream)
+        assert [e["kind"] for e in stream["events"] if e["kind"].startswith("stack_")] == [
+            "stack_push",
+            "stack_push",
+        ]
+        assert stream["events"][-1]["kind"] == "game_end"
+        assert stream["events"][-1]["winner_seat"] == PLAYER

@@ -135,6 +135,16 @@ export function sceneArrows(state: BoardState, layout: Layout): SceneArrow[] {
   for (const card of layout.cards) if (card.row !== 'pile' && card.row !== 'stack') placed.add(card.obj);
   const arrows: SceneArrow[] = [];
   for (const item of state.stack) {
+    for (const seat of new Set(item.targetSeats)) {
+      if (!state.seats[seat]) continue;
+      arrows.push({
+        id: `target:${item.stackId}:seat:${seat}`,
+        from: { kind: 'stack', stackId: item.stackId },
+        to: { kind: 'seat', seat },
+        seat: item.controller,
+        tone: 'target',
+      });
+    }
     item.targets.forEach((obj) => {
       // A counterspell's target is a spell on the stack: aim at its preview card.
       const spell = state.stack.find((other) => other !== item && other.kind === 'spell' && other.obj === obj);
@@ -151,7 +161,7 @@ export function sceneArrows(state: BoardState, layout: Layout): SceneArrow[] {
   }
   effectArrows(state, layout, placed, arrows);
   if (state.attackers.size) {
-    const blocked = new Set(state.blocks.values());
+    const blocked = new Set([...state.blocks.values()].flat());
     const seats = Object.keys(state.seats).map(Number);
     for (const [obj, target] of state.attackers) {
       const attacker = state.objects.get(obj);
@@ -166,16 +176,18 @@ export function sceneArrows(state: BoardState, layout: Layout): SceneArrow[] {
         tone: target !== null && placed.has(target) ? 'strike' : 'attack',
       });
     }
-    for (const [blocker, attacker] of state.blocks) {
-      const object = state.objects.get(blocker);
-      if (!object || !placed.has(blocker) || !placed.has(attacker)) continue;
-      arrows.push({
-        id: `block:${blocker}:${attacker}`,
-        from: { kind: 'obj', obj: blocker },
-        to: { kind: 'obj', obj: attacker },
-        seat: object.controller,
-        tone: 'block',
-      });
+    for (const [blocker, attackers] of state.blocks) {
+      for (const attacker of attackers) {
+        const object = state.objects.get(blocker);
+        if (!object || !placed.has(blocker) || !placed.has(attacker)) continue;
+        arrows.push({
+          id: `block:${blocker}:${attacker}`,
+          from: { kind: 'obj', obj: blocker },
+          to: { kind: 'obj', obj: attacker },
+          seat: object.controller,
+          tone: 'block',
+        });
+      }
     }
   }
   markPairs(arrows);

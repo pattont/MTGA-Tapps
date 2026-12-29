@@ -1,3 +1,5 @@
+import { frozenScoreboard, mergeEvents } from '../liveFeed';
+import { timelineEnding } from '../timelineActions';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   fetchLiveStatus,
@@ -36,33 +38,6 @@ const IDLE_POLL_MS = 2000;
 // Keep the faster cadence while the last events, result and review action arrive.
 const RESULT_GRACE_MS = 3000;
 const MAX_FEED_ROWS = 600;
-
-/** Merge a delta poll into the feed by row id. The server re-serves a short
-    tail of already-sent rows so corrections patched in place after the fact
-    (an "[ID: N]" target resolving to its card) replace the stale line.
-    Returns `current` untouched when nothing changed, so React skips the
-    re-render on quiet polls. */
-function mergeEvents(current: LiveEventRow[], incoming: LiveEventRow[]): LiveEventRow[] {
-  if (current.length === 0) {
-    return incoming;
-  }
-  const lastId = current[current.length - 1].id;
-  const byId = new Map(incoming.map((row) => [row.id, row]));
-  let changed = false;
-  const updated = current.map((row) => {
-    const replacement = byId.get(row.id);
-    if (replacement && replacement.text !== row.text) {
-      changed = true;
-      return replacement;
-    }
-    return row;
-  });
-  const appended = incoming.filter((row) => row.id > lastId);
-  if (appended.length === 0 && !changed) {
-    return current;
-  }
-  return [...(changed ? updated : current), ...appended];
-}
 
 /** Tick only this text, independently of the feed and card lists. */
 function LiveClock({ startedAt, turn = false }: { startedAt: string; turn?: boolean }) {
@@ -162,7 +137,7 @@ function ReviewGameButton({ gameId }: { gameId: string }) {
 
 function ResultBar({ game, reviewGameId }: { game: LiveGameRow; reviewGameId?: string }) {
   const details = [
-    game.outcome_reason,
+    timelineEnding(game.outcome_reason, game.outcome) ?? game.outcome_reason,
     game.total_turns != null && `${game.total_turns} ${game.total_turns === 1 ? 'turn' : 'turns'}`,
     game.duration_seconds != null && formatTurnDuration(game.duration_seconds),
   ].filter(Boolean).join(' · ');
@@ -453,7 +428,11 @@ export function LiveLogPage() {
   // The last in-game snapshot: kept on screen between games so players can
   // study the final board state while they queue.
   const [lastGameNow, setLastGameNow] = useState<LiveNow | null>(null);
-  const [events, setEvents] = useState<LiveEventRow[]>([]);
+  const [{ events, clipped }, setFeed] = useState<{ events: LiveEventRow[]; clipped: boolean }>({
+    events: [], clipped: false,
+  });
+  const wasPlaying = useRef(false);
+  const refresh = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [pausedAt, setPausedAt] = useState<number | null>(null);
   const [dayClock, setDayClock] = useState(() => Date.now());
@@ -469,8 +448,12 @@ export function LiveLogPage() {
   const poll = useCallback(async (signal: AbortSignal) => {
     try {
       const epoch = bookmarkEpoch.current;
-      const next = await fetchLiveStatus(seqRef.current, signal);
+      const since = refresh.current ? 0 : seqRef.current;
+      const next = await fetchLiveStatus(since, signal);
       if (signal.aborted) return;
+      // Re-read older target and actor corrections once on game end.
+      refresh.current = Boolean(since && wasPlaying.current && next.now?.last_game_frozen);
+      wasPlaying.current = Boolean(next.now?.in_game);
       const received = Date.now();
       if (next.tracker.state === 'live') fastUntil.current = received + RESULT_GRACE_MS;
       seqRef.current = next.seq;
@@ -488,14 +471,19 @@ export function LiveLogPage() {
         // feed and scoreboard instead of showing them forever.
         gameKeyRef.current = null;
         setLastGameNow(null);
-        setEvents((current) => (current.length > 0 ? [] : current));
+        setFeed({ events: [], clipped: false });
+        setPausedAt(null);
       }
       // The server repeats a short tail for corrections even when the sequence
       // doesn't advance. Merge it independently of the scoreboard snapshot.
       if (isNewGame || next.events.length > 0) {
-        setEvents((current) => {
-          const base = isNewGame ? next.events : mergeEvents(current, next.events);
-          return base.length > MAX_FEED_ROWS ? base.slice(-MAX_FEED_ROWS) : base;
+        setFeed((current) => {
+          const base = isNewGame || !since ? next.events : mergeEvents(current.events, next.events);
+          if (base === current.events) return current;
+          return {
+            events: base.length > MAX_FEED_ROWS ? base.slice(-MAX_FEED_ROWS) : base,
+            clipped: (!isNewGame && since > 0 && current.clipped) || base.length > MAX_FEED_ROWS,
+          };
         });
       }
       const tail = next.now?.in_game ? null : [...next.events].reverse()
@@ -520,34 +508,7 @@ export function LiveLogPage() {
         setLastGameNow(next.now);
       } else if (next.now) {
         const after = next.now;
-        setLastGameNow((previous) => {
-          if (after.last_game_frozen) {
-            // The server refreshes deck names, colors and records after review.
-            // Keep any later life totals from the feed for this game alone.
-            const same = previous?.game_id === after.game_id ? previous : null;
-            return {
-              ...after,
-              player_life: tail?.player_life ?? same?.player_life ?? after.player_life,
-              opponent_life: tail?.opponent_life ?? same?.opponent_life ?? after.opponent_life,
-            };
-          }
-          if (!previous || (after.game_id !== null && after.game_id !== previous.game_id)) {
-            return previous;
-          }
-          const merged = {
-            ...previous,
-            player_colors: previous.player_colors || after.player_colors,
-            opponent_colors: previous.opponent_colors || after.opponent_colors,
-            player_life: tail?.player_life ?? previous.player_life,
-            opponent_life: tail?.opponent_life ?? previous.opponent_life,
-          };
-          return merged.player_colors === previous.player_colors &&
-            merged.opponent_colors === previous.opponent_colors &&
-            merged.player_life === previous.player_life &&
-            merged.opponent_life === previous.opponent_life
-            ? previous
-            : merged;
-        });
+        setLastGameNow(previous => frozenScoreboard(previous, after, next.events));
       }
     } catch (exc: unknown) {
       if (signal.aborted) return;
@@ -556,7 +517,10 @@ export function LiveLogPage() {
   }, []);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      refresh.current = true;
+      return;
+    }
     let timer: number | undefined;
     const controller = new AbortController();
     async function tick() {
@@ -647,7 +611,16 @@ export function LiveLogPage() {
           <div className="live-feed-wrap">
             {/* The exact same Timeline the /game page renders, live. */}
             <div className="live-feed" ref={feedRef} onScroll={onFeedScroll}>
+              {clipped && events.length > 0 && (
+                <p className="timeline-capture">
+                  Showing the latest {MAX_FEED_ROWS} events. {endedGame
+                    ? <a href={gameRouteHash(endedGame.id, '#/live', 'game-timeline')}>Full timeline</a>
+                    : 'Full timeline available after the game.'}
+                </p>
+              )}
               <TimelineList
+                key={now?.game_id ?? 'idle'}
+                capture={now?.capture}
                 cardReturnHash="#/live"
                 compactFilters
                 rows={events}

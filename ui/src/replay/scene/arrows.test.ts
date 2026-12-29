@@ -33,6 +33,16 @@ describe('scene arrows', () => {
     ]);
   });
 
+  it('keeps player and object targets together for display and grouping', () => {
+    const { state, layout } = at((e) => e.kind === 'stack_targets');
+    const mixed = { ...state, stack: state.stack.map((item) => ({ ...item, targetSeats: [PLAYER] })) };
+    expect(stackView(mixed)[0].targets).toBe(2);
+    expect(sceneArrows(mixed, layout).map((a) => a.to)).toEqual([
+      { kind: 'seat', seat: PLAYER },
+      { kind: 'obj', obj: '215' },
+    ]);
+  });
+
   it('points a counterspell at the spell it targets on the stack', () => {
     const { state, layout } = at((e) => e.kind === 'stack_push' && e.stack_id === 's2');
     expect(sceneArrows(state, layout)).toEqual([

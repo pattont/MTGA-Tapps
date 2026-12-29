@@ -130,7 +130,7 @@ def _fetch_message(**extra):
     return event
 
 
-def test_a_summarized_fetch_shows_its_activation_sacrifice_and_life(tmp_path):
+def test_summarized_fetch_keeps_departure_and_total_without_inventing_payment(tmp_path):
     tracker = _tracker(tmp_path)
     _activate(tracker)
     _summarized(tracker)
@@ -148,32 +148,19 @@ def test_a_summarized_fetch_shows_its_activation_sacrifice_and_life(tmp_path):
     assert texts[1:] == [
         "You: [Flooded Strand] - tap, Pay 1 life, Sacrifice this land: Search your library "
         "for an Island or Plains card, put it onto the battlefield, then shuffle.",
-        "You: [Flooded Strand] was sacrificed as cost",
-        "You: lost 1 life (now 19)",
-        "You: lost 2 life (now 17)",
+        "You: lost 3 life (now 17)",
         "You: put [Steam Vents] onto battlefield",
     ]
-    played, push, sacrifice, paid, shock, put = rows
-    # Replay rows name a card by its root id: the land's id from its play.
+    played, push, total, put = rows
     land = played["object_id"]
-    assert (push["event_subtype"], push["object_id"], push["arena_id"]) == (
-        "stack_push",
-        land,
-        STRAND,
-    )
+    assert (push["event_subtype"], push["object_id"], push["arena_id"]) == ("stack_push",land,STRAND)
     assert push["payload"]["stack_kind"] == "activated"
-    assert (sacrifice["object_id"], sacrifice["zone_from"], sacrifice["zone_to"]) == (
-        land,
-        "battlefield",
-        "graveyard",
-    )
-    assert sacrifice["payload"]["reason"] == "sacrifice"
-    assert (paid["event_subtype"], paid["amount"]) == ("life", -1)
-    # The fetched land names the fetch land as its source, as an opponent's does.
+    assert (total["event_subtype"],total["amount"]) == ("life",-3)
     assert put["payload"]["by"] == land
-    assert (shock["event_subtype"], shock["amount"]) == ("life", -2)
-    stats = tracker._seat_stats(P)
-    assert stats["life_paid"] == 3 and not stats.get("life_paid_unknown")
+    assert tracker._seat_stats(P)["life_paid_unknown"]
+    departures = [r for r in event_rows(tmp_path/"analytics.sqlite3") if r["zone_from"]=="battlefield"]
+    assert len(departures)==1 and departures[0]["zone_to"]=="limbo"
+    assert departures[0]["payload"]["inferred"]
 
 
 def test_an_activation_logged_in_full_is_not_printed_twice(tmp_path):
@@ -228,4 +215,4 @@ def test_a_prompt_before_the_answer_keeps_the_wait(tmp_path):
     tracker._handle_event(_fetch_message())
     texts = [row["text"] for row in _printed(tmp_path)]
     assert sum("Flooded Strand] - tap" in text for text in texts) == 1
-    assert sum("was sacrificed as cost" in text for text in texts) == 1
+    assert not any("was sacrificed as cost" in text for text in texts)

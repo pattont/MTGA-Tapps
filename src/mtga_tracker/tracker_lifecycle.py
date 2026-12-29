@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
@@ -290,69 +291,36 @@ class TrackerLifecycleMixin:
         return match_scope_fallback or unscoped_fallback
 
     def _check_if_mid_game(self):
-        """Only set mid-game if the tail of the log shows an active game and no match-end (lobby = match already ended)."""
+        """Recover only an identified opening from the pinned startup snapshot."""
+        from .tracker_startup import startup_position
+
         try:
-            tail = tail_lines(self.parser.log_path, 300)
+            offset, active, game = startup_position(self.parser)
+        except (OSError, AttributeError, KeyError, TypeError, ValueError, RecursionError):
+            # A malformed tail must never prevent the live reader from starting.
+            return
+        if offset is not None:
+            self.parser.last_position = offset
+            if active:
+                self._print_line("   Found the current game's opening in Player.log.")
+        elif active:
+            self.waiting_for_next_game = True
+            self._print_line("   Joined a game in progress. Waiting for the next game.")
+            return game
 
-            # If the tail contains match-end, we're in lobby or between games — not mid-game
-            match_end_markers = (
-                "matchcompleted",
-                "gamecompleted",
-                "concedereq",
-                "matchendscene",
-                "you left",
-                "opponent left",
-                "you concede",
-                "opponent concede",
-                "finalresults",
-                "on sceneloaded for matchendscene",
-            )
-            tail_text = "\n".join(tail).lower()
-            if any(m in tail_text for m in match_end_markers):
-                return
-
-            # No match-end in tail; check for active game state (turn > 0 or zones with cards)
-            for line in reversed(tail):
-                for event in self._extract_game_state_events(line):
-                    if event.get("type") != "game_state":
-                        continue
-                    data = event.get("data", {})
-                    if "turnInfo" in data:
-                        turn_num = (data.get("turnInfo") or {}).get("turnNumber", 0)
-                        if turn_num and turn_num > 0:
-                            self.waiting_for_next_game = True
-                            self._print_line("\n" + "=" * 75)
-                            self._print_line("⚠️  DETECTED GAME IN PROGRESS")
-                            self._print_line("=" * 75)
-                            self._print_line("   Tracker launched mid-game.")
-                            self._print_line(
-                                "   Will start tracking at the beginning of the next game."
-                            )
-                            self._print_line("=" * 75 + "\n")
-                            return
-                    if "zones" in data:
-                        for zone in data.get("zones") or []:
-                            ztype = zone.get("type") or ""
-                            objs = zone.get("objectInstanceIds", [])
-                            if objs and ("Battlefield" in ztype or "Hand" in ztype):
-                                self.waiting_for_next_game = True
-                                self._print_line("\n" + "=" * 75)
-                                self._print_line("⚠️  DETECTED GAME IN PROGRESS")
-                                self._print_line("=" * 75)
-                                self._print_line("   Tracker launched mid-game.")
-                                self._print_line(
-                                    "   Will start tracking at the beginning of the next game."
-                                )
-                                self._print_line("=" * 75 + "\n")
-                                return
-        except Exception:
-            pass
+    def _check_reader_gaps(self):
+        total = getattr(self.parser, "incomplete_reads", 0)
+        previous = getattr(self, "_last_incomplete", 0)
+        if isinstance(total, int) and total > previous:
+            self._capture_issue("incomplete", total - previous)
+            self._last_incomplete = total
 
     def _process_new_events(self):
         """Process new events from the log file."""
         read_entries = getattr(self.parser, "read_new_entries", None)
         if callable(read_entries):
             for entry in read_entries():
+                self._check_reader_gaps()
                 # Deck preservation is independent of tracked-match eligibility.
                 # Keep the GRE loop cheap: only full deck requests open this path.
                 if "==> DeckUpsertDeckV3" in entry.body or "==> EventSetDeckV3" in entry.body:
@@ -370,6 +338,11 @@ class TrackerLifecycleMixin:
                 )
                 if routed is not None:
                     category = getattr(routed, "category", None)
+                    if (
+                        getattr(routed, "malformed_json", False)
+                        and "gretoclient" in entry.body.lower()
+                    ):
+                        self._capture_issue("incomplete")
                     if category == "unknown":
                         self._append_parser_diagnostic_log(entry.body)
                     if (
@@ -389,8 +362,13 @@ class TrackerLifecycleMixin:
         else:
             for line in self.parser.read_new_lines():
                 self._process_line(line)
+        self._check_reader_gaps()
         # Defer game summary until after all lines processed (so ConcedeReq can set winner before we print)
         if self.game_state.match_complete and self._pending_game_summary:
+            # An outgoing ConcedeReq can precede a final cast and the result in
+            # the next poll. A disconnected client may never get that reply.
+            if time.monotonic() < getattr(self.game_state, "concede_deadline", 0):
+                return
             self._print_game_summary()
             self._pending_game_summary = False
 
@@ -436,9 +414,9 @@ class TrackerLifecycleMixin:
 
             # Skip processing if we're waiting for the next game (launched mid-game)
             if self.waiting_for_next_game:
-                # Only check for new game start, ignore everything else
-                self._check_game_start(line)
-                return
+                self._release_waiting_for_next_game_if_detected(line)
+                if self.waiting_for_next_game:
+                    return
 
             # Try to detect player seat if not yet detected
             if self.game_state.player_seat_id is None:
@@ -455,6 +433,11 @@ class TrackerLifecycleMixin:
                 # Recent MTGA logs include DeclareBlockersReq; use it for snapshots only (not definitive block output).
                 self._process_blocker_requests_from_line(line)
 
+            # Late messages after a saved game must not seed the next game's stack.
+            if not self.game_state.in_match and getattr(
+                self, "_require_explicit_game_start", False
+            ):
+                return
             # Look for card-related events in GRE message order.
             for event in self._extract_game_state_events(line):
                 self._handle_event(event)
@@ -500,19 +483,24 @@ class TrackerLifecycleMixin:
         self._print_line("✅ NEW GAME DETECTED - Starting to track!")
         self._print_line("=" * 75 + "\n")
 
-    def _line_has_state_game_start(self, line: str) -> bool:
-        """Return True when state packets show turn 1 or an opening hand."""
+    def _line_has_state_game_start(self, line: str, *, new_game: bool) -> bool:
+        """Separate a new opener from hand updates still arriving after concession."""
+        pending = self._pending_game_summary and bool(
+            getattr(self.game_state, "concede_deadline", 0)
+        )
+        hand = later_turn = False
         for event in self._extract_game_state_events(line):
             if event.get("type") != "game_state":
                 continue
             data = event.get("data", {})
-            if "turnInfo" in data:
-                turn_info = data.get("turnInfo", {})
-                if turn_info.get("turnNumber", 0) == 1:
-                    return True
-            if state_has_opening_hand_zone(data):
+            turn = (data.get("turnInfo") or {}).get("turnNumber")
+            if turn == 1 and (new_game or not pending or self.game_state.turn_number > 1):
                 return True
-        return False
+            later_turn |= isinstance(turn, int) and turn > 1
+            hand |= state_has_opening_hand_zone(data)
+        # A hand diff can omit turnInfo even when another state in the batch
+        # names the finishing turn. During concession it can arrive alone.
+        return hand and (new_game or not (pending or later_turn))
 
     def _capture_arena_game_info(self, data: Dict[str, Any]) -> None:
         """Harvest Arena's own match identity from a gameStateMessage's gameInfo.
@@ -559,7 +547,7 @@ class TrackerLifecycleMixin:
     def _line_arena_game_info(self, line: str) -> Dict[str, Any]:
         """Return Arena gameInfo identity fields present on a log line."""
         info: Dict[str, Any] = {}
-        if "matchid" not in line.lower():
+        if "matchid" not in line.lower() and "gamenumber" not in line.lower():
             return info
         for event in self._extract_game_state_events(line):
             if event.get("type") != "game_state":
@@ -600,11 +588,13 @@ class TrackerLifecycleMixin:
         """Clear waiting mode when a new game's first marker appears."""
         if not self.waiting_for_next_game:
             return
-        if self._line_indicates_live_mulligan_start(line):
-            self.game_state.opening_mulligan_prompt_seen = True
-            self.waiting_for_next_game = False
-            self._print_new_game_detected()
-        elif self._line_has_state_game_start(line):
+        # A repeated turn-one diff or mulligan can belong to the game we
+        # joined. Only an actual new start releases that startup guard.
+        if "GameStage_Start" in line and any(
+            (event["data"].get("gameInfo") or {}).get("stage") == "GameStage_Start"
+            for event in self._extract_game_state_events(line)
+            if event.get("type") == "game_state"
+        ):
             self.waiting_for_next_game = False
             self._print_new_game_detected()
 
@@ -729,6 +719,10 @@ class TrackerLifecycleMixin:
         self.game_state.submitted_sideboard_cards = list(
             getattr(self, "_pending_submitted_sideboard_cards", [])
         )
+        # A missing ConnectResp must not reuse another game's deck. Bo3
+        # intermission submissions populate these again for the next start.
+        self._pending_submitted_deck_cards = []
+        self._pending_submitted_sideboard_cards = []
         self.game_state.player_seat_id = None
         self.game_state.opponent_seat_id = None
         self.game_state.opponent_display_name = None
@@ -829,9 +823,16 @@ class TrackerLifecycleMixin:
             return
 
         if self.game_state.in_match and self.game_state.match_complete:
+            incoming = self._line_arena_game_info(line)
+            incoming_match_id = incoming.get("match_id")
+            incoming_game_number = int(incoming.get("game_number") or 0)
+            previous_match_id = self.game_state.arena_match_id
+            new_game = bool(
+                incoming_match_id and previous_match_id and incoming_match_id != previous_match_id
+            ) or incoming_game_number > int(self.game_state.game_number or 1)
             if not (
                 self._line_indicates_live_mulligan_start(line)
-                or self._line_has_state_game_start(line)
+                or self._line_has_state_game_start(line, new_game=new_game)
             ):
                 return
             if self._line_has_game_over_payload(line):
@@ -840,10 +841,6 @@ class TrackerLifecycleMixin:
                 # old turnInfo. Treating it as the next game's start builds a
                 # ghost game 2 from game 1's dying state.
                 return
-            incoming = self._line_arena_game_info(line)
-            incoming_match_id = incoming.get("match_id")
-            incoming_game_number = int(incoming.get("game_number") or 0)
-            previous_match_id = self.game_state.arena_match_id
             if (
                 incoming_match_id
                 and previous_match_id
@@ -1171,7 +1168,11 @@ class TrackerLifecycleMixin:
         if self.game_state.arena_match_over:
             self._leave_sideboarding()
 
+        if structured_match_complete:
+            self.game_state.concede_deadline = 0
         if self._handle_concede_end_line(line, line_lower, json_data):
+            if not structured_match_complete:
+                self.game_state.concede_deadline = time.monotonic() + 2
             return
 
         # Structured end-of-game records from current MTGA logs.
@@ -1288,7 +1289,7 @@ class TrackerLifecycleMixin:
         subject = "You" if player_lost else "Opponent"
         if "LifeTotal" in code:
             return outcome, f"{subject} reached 0 life"
-        if "Library" in code or "Deck" in code or "Mill" in code:
+        if "DrawFromEmptyLib" in code or "Library" in code or "Deck" in code or "Mill" in code:
             return outcome, f"{subject} got decked (drew from an empty library)"
         if "Poison" in code:
             return outcome, f"{subject} got poisoned (10 counters)"
@@ -1343,12 +1344,44 @@ class TrackerLifecycleMixin:
         if self.game_state.winner_seat is not None:
             return
         try:
-            tail = tail_lines(self.parser.log_path, 100)
+            tail = tail_lines(
+                self.parser.log_path, 100, end=getattr(self.parser, "entry_end", None)
+            )
             for line in reversed(tail):
                 data = self.parser.parse_json_from_line(line)
                 if not data:
                     continue
-                winner = self._try_parse_winner_from_json(data)
+                # Short games can share a 100-line window with an earlier
+                # result. Require independent identity before using a hint.
+                match_id = self.game_state.arena_match_id
+                info = self._find_nested(data, "gameInfo")
+                final = self._find_nested(data, "finalMatchResult")
+                if not match_id:
+                    return
+                number = int(self.game_state.game_number or 1)
+                if isinstance(info, dict):
+                    if (
+                        info.get("matchID") != match_id
+                        or int(info.get("gameNumber") or 1) != number
+                    ):
+                        continue
+                    if info.get("stage") != "GameStage_GameOver" and info.get("matchState") not in (
+                        "MatchState_GameComplete",
+                        "MatchState_MatchComplete",
+                    ):
+                        continue
+                    winner = self._try_parse_winner_from_json({"gameInfo": info})
+                elif isinstance(final, dict) and final.get("matchId") == match_id:
+                    results = [
+                        item
+                        for item in final.get("resultList") or []
+                        if isinstance(item, dict) and item.get("scope") == "MatchScope_Game"
+                    ]
+                    if len(results) < number:
+                        continue
+                    winner = self._normalize_seat_id(results[number - 1].get("winningTeamId"))
+                else:
+                    continue
                 if winner is not None:
                     self._set_winner_seat(
                         winner, reason="summary_tail:json_winner_hint", priority=2

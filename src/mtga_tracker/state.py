@@ -1,7 +1,10 @@
 """Mutable tracker state and event models."""
 
 from datetime import datetime
-from typing import Any, Dict, List, NamedTuple, Optional, Set, Union
+from typing import TYPE_CHECKING, Any, Dict, List, NamedTuple, Optional, Set, Tuple, Union
+
+if TYPE_CHECKING:
+    from .tracker_casts import ProposedCast
 
 
 class GameStarted(NamedTuple):
@@ -128,6 +131,7 @@ class GameState:
             "resolved": 0,
             "countered": 0,
             "fizzled": 0,
+            "unknown": 0,
         }
         return {1: base.copy(), 2: base.copy()}
 
@@ -218,22 +222,21 @@ class GameState:
         self.processed_annotation_game: Any = None
 
         self.instance_roots: Dict[int, int] = {}
-        # Targets printed as "[ID: N]" because the object was still hidden
-        # when the line logged (e.g. a graveyard card Arena had only listed
-        # by id). instance_id -> the literal token; when the object's
-        # identity arrives, the recorded lines are patched in place.
-        self.unresolved_target_ids: Dict[int, str] = {}
         self.pending_spell_roots: Dict[int, Dict[str, Any]] = {}
+        self.listed_stack: List[int] = []
+        self.instant_abilities: Set[int] = set()
+        self.pending_triggers: Dict[int, Tuple[int, Optional[int]]] = {}
+        self.controller_changes: List[int] = []
+        # A numbered cast can still be undone until Arena accepts the action.
+        self.provisional_casts: Dict[int, "ProposedCast"] = {}
+        self.cast_sources: Dict[int, int] = {}
         self.stack_items: Dict[int, Dict[str, Any]] = {}
         self.ability_instance_sources: Dict[int, int] = {}
         #: Sources of ability instances Arena has deleted, kept for the life
         #: changes of the same message (life paid is counted after it).
         self.deleted_ability_sources: Dict[int, int] = {}
         self.instance_target_ids: Dict[int, List[int]] = {}
-        self.logged_ability_actions: Set[tuple] = set()
-        self.logged_ability_resolutions: Set[tuple] = set()
         self.logged_tap_untap_events: Set[tuple] = set()
-        self.ability_instance_action_texts: Dict[int, str] = {}
         self.logged_identity_changes: Set[tuple] = set()
         self.logged_reveal_ids: Set[int] = set()
         self.logged_unhandled_annotations: Set[tuple] = set()
@@ -247,6 +250,10 @@ class GameState:
 
         self.attackers: List[int] = []
         self.blockers: Dict[int, List[int]] = {}
+        self.deleted_objects: Dict[int, Dict[str, Any]] = {}
+        self.combat_roles: Dict[int, tuple] = {}
+        self.combat_hits: Set[int] = set()
+        self.capture_counts: Dict[str, int] = {}
         self.combat_phase_active = False
         self.current_combat_attackers: Dict[int, Dict] = {}
         self.current_combat_blockers: Dict[int, Dict[str, Any]] = {}
@@ -256,7 +263,6 @@ class GameState:
         self.object_snapshots: Dict[int, Dict[str, Any]] = {}
         self.highest_creature_by_seat: Dict[int, Dict[str, Any]] = {}
         self.counted_attack_turns: Set[tuple] = set()
-        self.combat_loss_events_counted: Set[tuple] = set()
         self.match_stats = self._new_match_stats()
         self.stack_stats = self._new_stack_stats()
         #: Pending land-replacement watches per seat: global turn deadlines by
@@ -272,11 +278,7 @@ class GameState:
         self.counted_removal_losses: Set[int] = set()
         #: Battlefield zone id (from the GRE zone list), for board censuses.
         self.battlefield_zone_id: Optional[int] = None
-        #: Threshold sweepers (damage-to-each / type-qualified wipes) awaiting
-        #: an outcome verdict: each entry {"seat_id", "turn", "census"} where
-        #: census is the set of creature instance ids on the battlefield at
-        #: cast. Board cleared -> wipe; survivors -> removal (design ruling:
-        #: a wipe removes EVERYTHING; killing 2 of 4 is removal).
+        #: Conditional sweeper role estimates track only same-source departures.
         self.pending_threshold_wipes: List[Dict[str, Any]] = []
         self.counted_bounce_returns: Set[int] = set()
         #: Token instance ids already counted as created (dedupe across diffs).

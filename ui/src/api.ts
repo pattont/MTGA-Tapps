@@ -104,8 +104,8 @@ export interface CombatDeckRow {
   avg_damage_taken: number | null;
   avg_attack_steps: number | null;
   attackers_per_attack: number | null;
-  attackers_lost: number;
-  blockers_lost: number;
+  attackers_lost: number | null;
+  blockers_lost: number | null;
   trade_ratio: number | null;
   avg_life_gained: number | null;
   avg_player_turns: number | null;
@@ -943,8 +943,11 @@ export interface DeckDetail {
   trend: TrendRow[];
 }
 
+export type CaptureQuality = Partial<Record<"excluded" | "mid_game" | "disabled" | "incomplete" | "dropped" | "summarized" | "fact_errors" | "write_errors" | "retries", number>>;
+
 export interface GameHeader {
   match_result?: string | null;
+  capture?: CaptureQuality;
   game_id: string;
   match_id: string;
   game_number: number | null;
@@ -1059,6 +1062,7 @@ export type TimelineTextSegment =
   | { kind: 'card'; text: string; card_name: string; card_type?: string | null };
 
 export interface GameTimelineRow {
+  detail?: boolean;
   /** `game_events.id`; replay stream events carry it as `row_id` for deep links. */
   id?: number | null;
   turn_number: number | null;
@@ -1133,9 +1137,9 @@ export interface GameParticipantStatsRow {
   deck_size?: number | null;
   attack_steps: number;
   attacking_creatures: number;
-  attackers_lost: number;
-  blocking_creatures: number;
-  blockers_lost: number;
+  attackers_lost: number | null;
+  blocking_creatures: number | null;
+  blockers_lost: number | null;
   damage_dealt: number | null;
   damage_taken: number | null;
   life_lost: number;
@@ -1291,6 +1295,7 @@ export interface GameDetail {
   opponent_cards: OpponentVisibleCardRow[];
   card_mana?: CardManaMap;
   timeline: GameTimelineRow[];
+  timeline_details?: GameTimelineRow[];
   life_curve: LifePoint[];
   /** The Review page's reasons for this game (absent on a database without its tables). */
   reasons?: string[];
@@ -2160,6 +2165,7 @@ export interface LiveTrackerInfo {
 }
 
 export interface LiveNow {
+  capture?: CaptureQuality | null;
   live_bookmark?: boolean;
   bookmarks?: ReplayBookmark[];
   in_game: boolean;
@@ -2372,7 +2378,7 @@ export interface LivePayload {
 }
 
 export async function fetchLiveStatus(since: number, signal?: AbortSignal): Promise<LivePayload> {
-  const response = await fetch(`/api/live?since=${since}`, { signal });
+  const response = await fetch(`/api/live?since=${since}&details=1`, { signal });
   return deckFinderJson(response);
 }
 

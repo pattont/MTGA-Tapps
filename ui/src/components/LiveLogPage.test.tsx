@@ -183,3 +183,33 @@ it('counts only new events while paused, then follows a late result and backs of
   await act(() => vi.advanceTimersByTimeAsync(2000));
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it('rereads older corrections on tab return and once after the final live poll', async () => {
+  vi.useFakeTimers();
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const requests: string[] = [];
+  let body: LivePayload = { ...DEMO_LIVE, seq: 50, events: [] };
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.startsWith('/api/live?')) requests.push(url);
+    return Response.json(body);
+  });
+  try {
+    await act(async () => { render(<LiveLogPage />); });
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    visibility.mockReturnValue('hidden');
+    fireEvent(document, new Event('visibilitychange'));
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(requests).toEqual(['/api/live?since=0&details=1', '/api/live?since=50&details=1']);
+    visibility.mockReturnValue('visible');
+    await act(async () => { fireEvent(document, new Event('visibilitychange')); });
+    expect(requests.at(-1)).toBe('/api/live?since=0&details=1');
+    body = { ...body, seq: 51, tracker: { state: 'idle', session_id: 'demo' },
+      now: { ...body.now!, in_game: false, last_game_frozen: true } };
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    expect(requests.slice(-3)).toEqual([
+      '/api/live?since=50&details=1', '/api/live?since=0&details=1', '/api/live?since=51&details=1',
+    ]);
+  } finally {
+    visibility.mockRestore();
+  }
+});

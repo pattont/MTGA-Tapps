@@ -70,6 +70,7 @@ export function makeSampleStream(): ReplayStream {
   b.phaseTo('Phase_Main1');
   b.move('211', 'a1001', 'hand', 'battlefield', PLAYER, 'play_land');
   b.add('tap', { objs: ['211'] });
+  b.add('mana', { payments: [{ obj: '211', card: 'a1001', symbols: ['G'] }] }, { dt: 0 });
   b.cast('212', 'a1002', PLAYER, 's1');
   b.add('tap', { objs: ['101'] });
   b.cast('102', 'a1008', OPPONENT, 's2', ['212']);
@@ -127,12 +128,17 @@ export function makeSampleStream(): ReplayStream {
   b.turnStart(5, OPPONENT);
   b.add('unsick', { objs: ['104'] });
   b.phaseTo('Phase_Main1');
-  b.cast('106', 'a1005', OPPONENT, 's7', ['215']);
+  b.cast('106', 'a1005', OPPONENT, 's7');
+  b.add('stack_targets', { stack_id: 's7', targets: ['215'], target_seats: [] });
   b.resolve('106', 'a1005', OPPONENT, 's7', 'battlefield');
   b.add('attach', { obj: '106', to: '215' });
   b.add('damage', { source: null, target_obj: null, target_seat: PLAYER, amount: 2, combat: false });
   b.add('life', { seat: PLAYER, life: 18, delta: -2, source_obj: null }, { text: 'You lost 2 life' });
   b.add('shuffle', { seat: PLAYER });
+  b.move('219', 'a1012', 'library', 'hand', PLAYER, 'draw');
+  b.cast('219', 'a1012', PLAYER, 's8');
+  b.add('stack_exiled', { stack_id: 's8' });
+  b.move('219', 'a1012', 'stack', 'exile', PLAYER, 'exile');
   b.add('game_end', { winner_seat: PLAYER, reason: 'Concede' }, { text: 'Opponent conceded' });
 
   return b.build(SAMPLE_CARDS, { playerSeat: PLAYER, firstSeat: OPPONENT });

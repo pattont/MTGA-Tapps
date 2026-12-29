@@ -13,25 +13,17 @@ The client's own request is logged before the reply
 (``PerformActionResp`` with ``ActionType_Activate``: the card and the ability),
 and the next game-state message shows what came of it: the card gone from the
 battlefield listing, or the ability (an id no message introduced) resolving.
-With that, the activation, the life paid and a sacrifice of the card itself
-are written as Arena would have logged them. Without it nothing is written.
+Only observed effects are restored. An old ID in limbo establishes a
+departure but does not identify the new object's zone or prove sacrifice.
 """
 
 from __future__ import annotations
 
-import re
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional
 
 from .replay_capture import ReplayFact
 
-_PAY_LIFE_RE = re.compile(r"\bPay (\d+) life\b", re.IGNORECASE)
-# The card paying with itself: "Sacrifice this land", "Sacrifice CARDNAME",
-# older text "Sacrifice Flooded Strand". Never "Sacrifice a creature".
-_SACRIFICE_SELF_RE = r"\bSacrifice (?:this\b|CARDNAME\b|{name}(?![\w']))"
-# Game-state messages a summarized activation waits for a sign of itself.
 HIDDEN_ACTIVATION_MESSAGES = 4
-# Annotations whose affector is not an object (a payment's made-up affector).
-_NOT_OBJECT_AFFECTORS = {"AnnotationType_ModifiedLife", "AnnotationType_SyntheticEvent"}
 
 
 def _types(annotation: Dict[str, Any]) -> List[str]:
@@ -72,6 +64,7 @@ class TrackerHiddenActivationsMixin:
     def _note_summarized_reply(self) -> None:
         """The reply to the player's last request was only summarized."""
         g = self.game_state
+        self._replay_summary()
         if g.client_activation is not None and g.in_match and not g.match_complete:
             g.hidden_activation = g.client_activation
         g.client_activation = None
@@ -118,31 +111,82 @@ class TrackerHiddenActivationsMixin:
         controller = source.get("controllerSeatId") or source.get("ownerSeatId")
         if self._normalize_seat_id(controller) != seat:
             return True
-        text = self._ability_text_for(grp_id, ability_grp_id)
-        if not self._should_log_ability_text(source, text):
+        if (data.get("turnInfo") or {}).get("turnNumber") not in (None, g.turn_number):
             return True
-
-        game_objects = {
-            obj.get("instanceId"): obj
-            for obj in data.get("gameObjects") or []
-            if isinstance(obj, dict) and obj.get("instanceId") is not None
-        }
-        on_battlefield = self._listed_on_battlefield(data, source_id)
-        ability_id = self._hidden_ability_id(data, source_id, ability_grp_id, game_objects)
-        card_name = self.card_db.get_card_name(int(grp_id))
-        cost = str(text).split(":", 1)[0] if ":" in str(text) else ""
-        sacrifices_self = bool(
-            re.search(_SACRIFICE_SELF_RE.format(name=re.escape(card_name)), cost, re.IGNORECASE)
+        departed = self._listed_on_battlefield(data, source_id) is False
+        ability_id = self._hidden_ability_id(data, source_id, ability_grp_id)
+        annotations = data.get("annotations") or []
+        # A summarized search can show the selected card and retire the
+        # source before Arena identifies its ability. Require both observations.
+        retired = any(
+            z.get("type") == "ZoneType_Limbo" and source_id in (z.get("objectInstanceIds") or [])
+            for z in data.get("zones") or []
         )
-        if ability_id is None and not (sacrifices_self and on_battlefield is False):
-            return False
-
-        self._print_hidden_activation(seat, source_id, card_name, text, ability_id, ability_grp_id)
-        if sacrifices_self and on_battlefield is not True:
-            self._print_hidden_sacrifice(seat, source_id, source, card_name)
-        paid = _PAY_LIFE_RE.search(cost)
-        if paid and int(paid.group(1)) > 0:
-            self._pay_hidden_life(seat, int(paid.group(1)), source_id)
+        if not ability_id and departed and retired:
+            moves = {
+                a.get("affectorId")
+                for a in annotations
+                if "AnnotationType_ZoneTransfer" in _types(a)
+                and self._replay_zone_name(_detail(a, "zone_src")) == "library"
+                and self._replay_zone_name(_detail(a, "zone_dest")) == "battlefield"
+            }
+            if len(moves) == 1:
+                candidate = moves.pop()
+                if (
+                    isinstance(candidate, int)
+                    and candidate > 2
+                    and candidate not in g.ability_instance_sources
+                    and candidate not in g.deleted_ability_sources
+                    and candidate not in g.instance_roots
+                    and candidate not in g.object_snapshots
+                    and not any(
+                        o.get("instanceId") == candidate for o in data.get("gameObjects") or []
+                    )
+                ):
+                    ability_id = candidate
+        if not ability_id:
+            return any("AnnotationType_UserActionTaken" in _types(a) for a in annotations)
+        g.ability_instance_sources[ability_id] = source_id
+        self._emit_stack_ability(ability_id, seat, ability_grp_id, source, activated=True)
+        if (
+            departed
+            and retired
+            and not any(
+                _detail(a, "orig_id") == source_id or source_id in (a.get("affectedIds") or [])
+                for a in annotations
+            )
+        ):
+            payload = {"reason": "unknown", "inferred": True}
+            arena_id = self._replay_card_payload(source, payload)
+            fact = ReplayFact(
+                "move",
+                object_id=self._replay_root(source_id),
+                arena_id=arena_id,
+                seat_id=source.get("ownerSeatId") or seat,
+                controller_seat=seat,
+                zone_from="battlefield",
+                zone_to="limbo",
+                payload=payload,
+            )
+            self._record_silent_event(fact)
+            self._replay_note_move(self._replay_state(), fact)
+        # The ordinary life reader owns the authoritative total. Any
+        # unexplained part of a drop cannot safely be counted as payment.
+        for player in data.get("players") or []:
+            total = player.get("lifeTotal")
+            if (
+                player.get("systemSeatNumber") == seat
+                and isinstance(total, int)
+                and isinstance(g.player_life, int)
+            ):
+                known = sum(
+                    _detail(a, "life") or 0
+                    for a in annotations
+                    if "AnnotationType_ModifiedLife" in _types(a)
+                    and seat in (a.get("affectedIds") or [])
+                )
+                if total < g.player_life + known:
+                    self._seat_stats(seat)["life_paid_unknown"] = True
         return True
 
     @staticmethod
@@ -165,7 +209,6 @@ class TrackerHiddenActivationsMixin:
         data: Dict[str, Any],
         source_id: int,
         ability_grp_id: int,
-        game_objects: Dict[Any, Dict[str, Any]],
     ) -> Optional[int]:
         """The id of the ability the summary created, as this message names it.
 
@@ -190,92 +233,4 @@ class TrackerHiddenActivationsMixin:
                 affector = annotation.get("affectorId")
                 if isinstance(affector, int):
                     return affector
-        g = self.game_state
-        unknown: Set[int] = set()
-        for annotation in annotations:
-            affector = annotation.get("affectorId")
-            if not isinstance(affector, int) or affector in (1, 2):
-                continue
-            if _NOT_OBJECT_AFFECTORS.intersection(_types(annotation)):
-                continue
-            if (
-                affector in game_objects
-                or affector in g.object_snapshots
-                or affector in g.ability_instance_sources
-                or affector in g.deleted_ability_sources
-                or affector in g.instance_roots
-            ):
-                continue
-            unknown.add(affector)
-        return unknown.pop() if len(unknown) == 1 else None
-
-    def _print_hidden_activation(
-        self,
-        seat: int,
-        source_id: int,
-        card_name: str,
-        text: Optional[str],
-        ability_id: Optional[int],
-        ability_grp_id: int,
-    ) -> None:
-        """The activation line, as an activation logged in full prints it."""
-        g = self.game_state
-        normalized = self._normalize_ability_text(text)
-        active_turn_override = self._flush_pending_active_turn_header()
-        if active_turn_override is None:
-            self._flush_pending_turn_header_for_seat(seat)
-        turn_override = active_turn_override or self._ability_turn_override(seat)
-        label = f"[{card_name}] - {normalized}"
-        self._print_event(
-            self._format_actor_event("", seat, label, turn_override=turn_override), "ability"
-        )
-        if ability_id is None:
-            return
-        g.ability_instance_sources[ability_id] = source_id
-        g.ability_instance_action_texts[ability_id] = normalized
-        g.logged_ability_actions.add((ability_id, ability_grp_id, source_id))
-        if self._replay_capturing():
-            self._replay_state().user_action_ids = {ability_id}
-        self._register_stack_item(
-            ability_id, seat_id=seat, label=label, kind="ability", turn_override=turn_override
-        )
-
-    def _print_hidden_sacrifice(
-        self, seat: int, source_id: int, source: Dict[str, Any], card_name: str
-    ) -> None:
-        """The card paying for its own ability, as a logged sacrifice prints it."""
-        fact = None
-        if self._replay_capturing():
-            payload: Dict[str, Any] = {"reason": "sacrifice"}
-            arena_id = self._replay_card_payload(source, payload)
-            fact = ReplayFact(
-                "move",
-                object_id=self._replay_root(source_id),
-                arena_id=arena_id,
-                controller_seat=seat,
-                seat_id=self._normalize_seat_id(source.get("ownerSeatId")) or seat,
-                zone_from="battlefield",
-                zone_to="graveyard",
-                payload=payload,
-            )
-        turn = self.game_state.turn_number if self.game_state.turn_number > 0 else None
-        line = "\t" + self._format_actor_event(
-            "⚰️", seat, f"[{card_name}] was sacrificed as cost", turn_override=turn
-        )
-        self._print_event_fact(line, "zone", fact)
-        if fact is not None:
-            self._replay_note_move(self._replay_state(), fact)
-
-    def _pay_hidden_life(self, seat: int, amount: int, source_id: int) -> None:
-        """The life the activation's cost paid; the next life total counts from it."""
-        g = self.game_state
-        if seat == g.player_seat_id:
-            g.player_life -= amount
-            life = g.player_life
-        else:
-            g.opponent_life -= amount
-            life = g.opponent_life
-        stats = self._seat_stats(seat)
-        if stats is not None:
-            stats["life_paid"] += amount
-        self._emit_life_change(seat, -amount, life, source_object_id=source_id)
+        return None

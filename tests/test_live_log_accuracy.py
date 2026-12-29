@@ -333,7 +333,7 @@ def test_modal_choice_replaces_cardname_placeholder(capsys):
     assert "CARDNAME" not in out
 
 
-def test_spell_moved_off_stack_without_category_fizzles_at_once(capsys):
+def test_spell_moved_off_stack_without_category_closes_without_guessing(capsys):
     tracker = _tracker(turn=10, active=1)
     tracker.card_db.names[102778] = "Bitter Triumph"
     tracker.card_db.names[90430] = "Corrupted Conviction"
@@ -389,9 +389,9 @@ def test_spell_moved_off_stack_without_category_fizzles_at_once(capsys):
     tracker._handle_event(_game_state(400, [], diffDeletedInstanceIds=[435]))
     out = capsys.readouterr().out
 
-    assert "Stack: [Bitter Triumph (Instant)] [fizzled]" in out
+    assert out.count("Stack: [Bitter Triumph (Instant)] [resolution unknown]") == 1
     assert "inferred" not in out
-    assert tracker.game_state.stack_items[435]["status"] == "fizzled"
+    assert tracker.game_state.stack_items[435]["status"] == "unknown"
 
 
 def test_card_database_reads_activated_ability_category(tmp_path):
@@ -828,8 +828,10 @@ def test_mode_without_a_target_does_not_borrow_another_modes_target(capsys):
         )
     out = capsys.readouterr().out
 
-    assert "deals 4 damage to target creature or planeswalker. -> [Ral Zarek" in out
-    assert "Wizard Soldier token. ->" not in out
+    assert "deals 4 damage to target creature or planeswalker." in out
+    assert "Wizard Soldier token." in out
+    # This old sparse shape gives only an instance target, with no mode association.
+    assert " ->" not in out
 
 
 def test_multi_line_ability_text_prints_on_one_line():

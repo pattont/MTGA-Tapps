@@ -40,6 +40,7 @@ import { LifeChart } from './LifeChart';
 import { MetricCard } from './MetricCard';
 import { SortableTable, type Column } from './SortableTable';
 import { TimelineList } from './TimelineList';
+import { timelineEnding } from '../timelineActions';
 import { SecondOpinionSection } from '../ai/SecondOpinionSection';
 import { TypeChip } from './TypeChip';
 
@@ -439,6 +440,7 @@ export function GameDetailPage({
 
   const { detail, refreshError } = loadState;
   const draws = gameDraws(detail);
+  const ending = timelineEnding(detail.game.outcome_reason, detail.game.outcome);
   // Enrich card-table rows with their cost for the Mana column.
   function withMana<T extends { display_name: string }>(rows: T[]): WithMana<T>[] {
     return rows.map((row) => {
@@ -738,6 +740,8 @@ export function GameDetailPage({
           cardReturnHash={timelineReturnHash}
           highlightTurn={timelineTurn}
           rows={detail.timeline}
+          details={detail.timeline_details}
+          capture={detail.game.capture}
           timings={detail.turns}
           replayHref={replayAvailable ? timelineReplayHref : undefined}
         />
@@ -752,7 +756,7 @@ export function GameDetailPage({
                   ? 'Draw'
                   : 'Result unknown'}
           </strong>
-          {detail.game.outcome_reason ? <span>{detail.game.outcome_reason}</span> : null}
+          {ending ? <span>{ending}</span> : null}
           <span>
             {formatDuration(detail.game.duration_seconds)} · {formatNumber(detail.game.total_turns)}{' '}
             turns

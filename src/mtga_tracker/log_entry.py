@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 import re
+import json
 from typing import List, Optional
 
 from .log_timestamp import extract_entry_timestamp
@@ -36,10 +37,14 @@ class LineBuffer:
         self._lines: List[str] = []
         self._saw_entry = False
 
+    @property
+    def pending(self) -> bool:
+        return self._header is not None
+
     def push_line(self, line: str) -> List[LogEntry]:
         """Push one physical log line and return completed entries."""
         line = line.rstrip("\r\n")
-        header = self._detect_header(line)
+        header = self.detect_header(line)
         if header is None:
             if self._header is not None:
                 self._lines.append(line)
@@ -66,6 +71,20 @@ class LineBuffer:
             self._lines = [line]
         return completed
 
+    def drain_ready(self) -> List[LogEntry]:
+        """A poll boundary is not an entry boundary. Only release complete JSON."""
+        if not self._header or not self._lines[-1].rstrip().endswith(("}", "]")):
+            return []
+        body = "\n".join(self._lines)
+        start = body.find("{")
+        if start < 0:
+            return []
+        try:
+            json.loads(body[start:])
+        except (ValueError, RecursionError):
+            return []
+        return self.flush()
+
     def flush(self) -> List[LogEntry]:
         """Return the currently buffered entry, if any."""
         if self._header is None:
@@ -91,7 +110,7 @@ class LineBuffer:
         return entry
 
     @classmethod
-    def _detect_header(cls, line: str) -> Optional[str]:
+    def detect_header(cls, line: str) -> Optional[str]:
         if line.startswith("Matchmaking:"):
             return "Matchmaking:"
         if line.startswith("DETAILED LOGS:"):
