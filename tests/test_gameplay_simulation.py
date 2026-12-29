@@ -6,6 +6,7 @@ import pytest
 
 from mtga_tracker import tracker
 from mtga_tracker.log_parser import MTGALogParser
+from scripts.check_packaged_tracker import SAVED_GAME_SQL
 from scripts.parser_validation.fixture import game
 from scripts.parser_validation.simulation import bursts, running_reader, simulate
 from scripts.simulate_gameplay import evaluate
@@ -30,6 +31,40 @@ def test_capture_and_replay_during_rotation(tmp_path):
     copy.mkdir()
     repeated = simulate(source, copy, seen_games=seen)
     assert evaluate(repeated, 1, 0, True) == {"error_duplicate_game": 1}
+
+
+def test_package_check_waits_for_the_opening_hand_transaction(tmp_path, monkeypatch):
+    path = tmp_path / "Player.log"
+    path.touch()
+    db = tmp_path / "mtga_tracker.sqlite3"
+    monkeypatch.setattr(tracker, "DATA_DIR", tmp_path)
+    snapshots = []
+
+    def observe():
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+            snapshots.append(
+                (
+                    conn.execute(
+                        "SELECT outcome FROM games WHERE replay_version>=1 AND EXISTS "
+                        "(SELECT 1 FROM live_status WHERE in_game=0 AND last_game_json IS NOT NULL)"
+                    ).fetchone(),
+                    conn.execute(SAVED_GAME_SQL).fetchone(),
+                    conn.execute("SELECT count(*) FROM game_opening_hand_cards").fetchone()[0],
+                )
+            )
+
+    with running_reader(path, db, False) as (reader, wait):
+        persist = reader._persist_game_detail_analytics
+
+        def before_commit(*args):
+            persist(*args)
+            observe()  # A separate reader still sees only the core transaction.
+
+        monkeypatch.setattr(reader, "_persist_game_detail_analytics", before_commit)
+        path.write_bytes(b"".join(game()))
+        wait(path.stat().st_size)
+    observe()
+    assert snapshots == [(("win",), None, 0), (("win",), (1,), 7)]
 
 
 def test_release_check_rejects_empty_partial_or_broken_runs():

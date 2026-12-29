@@ -3848,6 +3848,8 @@ and runs the real tracker loop. Keep it separate from live trial counts.
 The release workflow runs `python -m scripts.check_packaged_tracker dist --ci`
 only on disposable GitHub-hosted machines. Never run installation or
 packaged gameplay checks against a user's active app or database.
+Wait for the simulated game's participant stats before checking the seven
+opening cards. The win and frozen scoreboard can precede the details commit.
 
 Drain a complete GRE envelope even if Unity appends unheaded diagnostic
 lines before rotation. Keep partial JSON buffered. If rotation removed

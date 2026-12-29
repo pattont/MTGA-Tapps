@@ -15,6 +15,14 @@ import zipfile
 
 from scripts.parser_validation.fixture import game
 
+# A win and the frozen scoreboard can both be visible before the second
+# transaction commits. Participant stats share that commit with the hand,
+# so we can check the exact card count independently once details are ready.
+SAVED_GAME_SQL = (
+    "SELECT 1 FROM games g WHERE g.outcome='win' AND g.replay_version>=1 "
+    "AND EXISTS (SELECT 1 FROM game_participant_stats s WHERE s.game_id=g.id)"
+)
+
 
 def require(ok, description):
     if not ok:
@@ -70,11 +78,17 @@ def capture(exe, env, root):
         replacement = root / "next.log"
         replacement.write_bytes(result)
         replacement.replace(log)
-        wait_for("SELECT 1 FROM games WHERE outcome='win' AND replay_version>=1")
+        wait_for(SAVED_GAME_SQL)
         wait_for("SELECT 1 FROM live_status WHERE in_game=0 AND last_game_json IS NOT NULL")
         with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
-            for table, n in (("games", 1), ("participants", 2), ("game_opening_hand_cards", 7)):
-                require(conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == n, table)
+            for table, n in (
+                ("games", 1),
+                ("participants", 2),
+                ("game_participant_stats", 2),
+                ("game_opening_hand_cards", 7),
+            ):
+                actual = conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                require(actual == n, f"{table}: expected {n} rows, found {actual}")
             require(conn.execute("PRAGMA quick_check").fetchall() == [("ok",)], "Database check")
     finally:
         if child.poll() is None:
