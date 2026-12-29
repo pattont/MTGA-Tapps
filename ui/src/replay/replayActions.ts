@@ -28,7 +28,11 @@ export function actionText(event: ReplayEvent, stream: ReplayStream): string {
       }).join(', ') || 'Tap';
     case 'untap':
       return `Untap ${event.objs.length} permanent${event.objs.length === 1 ? '' : 's'}`;
+    case 'stack_targets':
+      return ['Targets selected', ...event.target_seats.map(seat =>
+        seat === stream.player_seat ? 'You' : 'Opponent')].join(' · ');
     case 'stack_push':
+      if (event.proposed) return 'Cast started · Payment unconfirmed';
       if (event.text && event.stack_kind !== 'spell') {
         return [event.card && stream.cards[event.card]?.name, event.text].filter(Boolean).join(' · ');
       }
@@ -102,7 +106,7 @@ export function actionRows(stream: ReplayStream, items: LogItem[], fromIndex: nu
     let item = bySeq.get(event.seq);
     if (!item) {
       const payment = event.kind === 'tap' && event.payments?.length;
-      if (!payment && !['phase', 'attack', 'block', 'damage', 'stack_push', 'abilities', 'mana', 'identity', 'untap'].includes(event.kind)) continue;
+      if (!payment && !['phase', 'attack', 'block', 'damage', 'stack_push', 'stack_targets', 'abilities', 'mana', 'identity', 'untap'].includes(event.kind)) continue;
       item = stepRow(event, stream);
     }
     if (!term) {

@@ -2,90 +2,11 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any, Dict, List, Optional, Set, Tuple
-
-from .revealed_cards import is_known_card_name
 
 
 class TrackerLifeMixin:
     """Focused event helpers used by TrackerEventsMixin."""
-
-    def _explain_prevented_gain(self, annotation, annotations, objects) -> bool:
-        """Explain a disqualified effect only with public, unambiguous evidence.
-
-        Arena supplies the blocker but no amount or recipient. Require a
-        single resolving spell with one unconditional fixed gain for its
-        controller. This is an explanation, never a change to life or stats.
-        """
-        blocker = objects.get(annotation.get("affectorId"))
-        texts = getattr(self.card_db, "get_card_ability_texts", None)
-        if not blocker or not callable(texts) or annotation.get("affectedIds"):
-            return False
-        # Check Arena's order before the tracker groups actions for display.
-        sequence = [
-            a
-            for a in annotations
-            if any(
-                tag in (a.get("type") or [])
-                for tag in (
-                    "AnnotationType_ResolutionStart",
-                    "AnnotationType_DisqualifiedEffect",
-                    "AnnotationType_ResolutionComplete",
-                )
-            )
-        ]
-        if len(sequence) != 3 or sequence[1] is not annotation:
-            return False
-        start, _, end = sequence
-        ids = start.get("affectedIds") or []
-        if (
-            "AnnotationType_ResolutionStart" not in start["type"]
-            or "AnnotationType_ResolutionComplete" not in end["type"]
-            or len(ids) != 1
-            or end.get("affectedIds") != ids
-        ):
-            return False
-        spell = objects.get(ids[0]) or {}
-        for obj in (blocker, spell):
-            if (
-                obj.get("visibility") != "Visibility_Public"
-                or obj.get("isFacedown")
-                or obj.get("type") != "GameObjectType_Card"
-                or not obj.get("grpId")
-            ):
-                return False
-        seat = spell.get("controllerSeatId")
-        if not self._is_tracked_seat(seat):
-            return False
-        try:
-            rules = texts(blocker["grpId"])
-            if not any(
-                rule.replace("’", "'").strip() == "Players can't gain life." for rule in rules
-            ):
-                return False
-            spell_rules = texts(spell["grpId"])
-            if len(spell_rules) != 1 or "•" in spell_rules[0]:
-                return False
-            gains = re.findall(r"(?:^|[.] )You gain ([1-9][0-9]*) life[.](?= |$)", spell_rules[0])
-            if len(gains) != 1:
-                return False
-            source = self.card_db.get_card_name(blocker["grpId"])
-            name = self.card_db.get_card_name(spell["grpId"])
-        except (LookupError, OSError, TypeError, ValueError):
-            return False
-        if not is_known_card_name(source) or not is_known_card_name(name):
-            return False
-        self._print_event(
-            self._format_actor_event(
-                "",
-                seat,
-                f"couldn't gain {gains[0]} life from [{name}] because of [{source}]",
-                turn_override=self._event_turn_number(seat),
-            ),
-            "ability",
-        )
-        return True
 
     def _starting_life_total_for_current_format(self) -> int:
         """Return the expected starting life for the current match format."""

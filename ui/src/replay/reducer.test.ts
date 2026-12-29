@@ -112,6 +112,18 @@ describe('replay reducer', () => {
     expect([...next.attackers.keys()].sort()).toEqual(['211', '215']);
   });
 
+  it('shows later choices only after submission, including player targets', () => {
+    const at = seqWhere(stream, (e) => e.kind === 'stack_targets');
+    const before = reduceTo(stream, at - 1);
+    const submitted = stream.events[at];
+    if (submitted.kind !== 'stack_targets') throw new Error('missing submission');
+    const after = applyEvent(before, { ...submitted, target_seats: [OPPONENT] });
+    expect(after.stack).toHaveLength(1);
+    expect(after.stack[0]).toMatchObject({ stackId: 's7', targets: ['215'], targetSeats: [OPPONENT] });
+    expect(before.stack[0].targets).toEqual([]);
+    expect(reduceTo(stream, at + 1).stack).toEqual([]);
+  });
+
   it('counters a spell: Negate resolves first, Elves go to the graveyard', () => {
     const at = seqWhere(stream, (e) => e.kind === 'stack_push' && e.stack_id === 's2');
     const mid = reduceTo(stream, at);

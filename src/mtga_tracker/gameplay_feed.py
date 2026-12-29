@@ -44,7 +44,7 @@ def public_details(conn, game_id, *, since=0, through=None):
     result = []
     for row in conn.execute(
         """SELECT id,turn_number,elapsed_seconds,event_time,event_subtype,
-            object_id,target_object_id,controller_seat,seat_id,actor_role,visible,zone_to,amount,
+            object_id,target_object_id,controller_seat,seat_id,actor_role,visible,zone_from,zone_to,amount,
             payload_json FROM game_events WHERE game_id=? AND id<=? AND event_subtype IN
             ('attack','block','move','identity','stack_push','damage','counter','pt','attach','shuffle','life')
             ORDER BY id""",
@@ -62,6 +62,7 @@ def public_details(conn, game_id, *, since=0, through=None):
             seat,
             role,
             visible,
+            origin,
             dest,
             amount,
             raw,
@@ -101,6 +102,21 @@ def public_details(conn, game_id, *, since=0, through=None):
         if kind == "move" and reason == "token_create" and dest == "battlefield":
             kind = "token"
             text = f"Created {label or 'a token'}"
+        elif (
+            kind == "move"
+            and reason == "unknown"
+            and data.get("category")
+            and origin != dest
+            and origin
+            in ("battlefield", "hand", "library", "graveyard", "exile", "stack", "command")
+            and dest in ("battlefield", "graveyard", "exile", "command", "hand")
+        ):
+            kind = "zone"
+            public = name if name and not data.get("face_down") else None
+            if public:
+                cards[public] = data.get("type")
+            subject = f"[{public}]" if public else "A card"
+            text = f"{subject} moved from {origin} to {dest}"
         elif kind == "counter" and label and amount:
             counter = str(data.get("type") or "")
             if counter.startswith("counter_"):

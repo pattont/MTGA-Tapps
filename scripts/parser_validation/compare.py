@@ -9,7 +9,7 @@ from collections import Counter
 from contextlib import contextmanager
 from difflib import SequenceMatcher
 
-from .replay_checks import BOARD_CHECKS, ORPHANS, PROBLEMS, only_game_end, replay_facts
+from .replay_checks import BOARD_CHECKS, CAST, ORPHANS, PROBLEMS, only_game_end, replay_facts
 
 
 @contextmanager
@@ -192,6 +192,8 @@ def source_facts(counts):
 
 
 def classify(name, old, new, raw):
+    if name == "Unknown stack outcomes":
+        return "match" if old == new else "expected"
     if name in raw:
         if raw[name] == new:
             return "match" if old == new else "improved"
@@ -276,17 +278,26 @@ def compare(old, new, raw):
     rows = []
     checks = {}
     notes = []
+    cast_evidence = any(k.startswith(CAST) for k in raw)
     for name in dict.fromkeys([*raw, *left, *right]):
         a, b = left.get(name), right.get(name)
         if name.startswith(BOARD_CHECKS):
             a, b = a or 0, b or 0
-        status = classify(name, a, b, raw)
+        if name.startswith(CAST):
+            # Old readers did not save the stack instance. Never claim
+            # agreement or regression against a missing baseline.
+            if not cast_evidence:
+                continue
+            a = None
+            status = "match" if raw.get(name, 0) == b else "review"
+        else:
+            status = classify(name, a, b, raw)
         if name in (PROBLEMS, ORPHANS):
             status = "review" if b else ("improved" if a else "match")
         required = name == "Main deck" or (name == "Opening hand" and not before_deal)
         if required and not b and status == "match":
             status = "review"
-        if (name in ACTORS or name == "Unknown stack outcomes") and b:
+        if name in ACTORS and b:
             status = "review"
         checks[name] = status
         row = dict(

@@ -41,6 +41,14 @@
 
 ### Gameplay capture, Live Feed and Timeline
 
+- Discards, sacrifices, exiles and returns during resolution no longer appear as casting costs. Forced sacrifices count toward removal again.
+- Starting during the opening hand or first turn can recover the current game from Player.log. If the opening is missing, the tracker waits for the next game.
+
+- When a temporary control effect ends, the feed and replay show the permanent returning to its controller as soon as Arena confirms the change.
+- Targeted triggers appear on the stack before responses, including when you choose a mode before choosing targets.
+- After a concession, the feed keeps final draws and resolutions Arena reports before the result. Spells and abilities still on the stack stay pending in replay.
+- When Arena skips an update and a card leaves an apparently empty hand, replay marks its arrival as inferred. Draw statistics stay unchanged.
+
 - Cancelling a spell and casting it later keeps the actual cast on its correct turn, even if Arena reuses the first attempt’s ID for another card.
 - Abilities that disappear before reaching the stack no longer appear as unresolved triggers in replays.
 - Parser Validation recognizes a concession before either player receives a hand when Arena confirms the sequence.
@@ -49,13 +57,14 @@
 - New replays follow temporary copies, animated lands, ability changes and mana payments from public sources. A confirmed cast from exile can reconnect across a missing Arena update. Replay marks the inferred step.
 - Parser Validation compares submitted sideboards, checks public changes and returns by turn, and flags replay inconsistencies.
 
-- Abilities such as prowess now show as resolved when Arena sends only the completion. Parser Validation flags uncertain stack outcomes, including silent replay entries.
+- Replay keeps abilities when their descriptions are unavailable and shows both player and card targets as they are submitted. Starting to resolve an ability no longer counts as completing it.
+- Live Feed links a newly observed card from its own event. Later reveals leave earlier hidden targets anonymous. Detailed view can show unfamiliar moves by origin and destination.
 - The feed names public cards returned to hand and counts repeat returns correctly. A matching hand reveal no longer appears as a second action.
 - Replay now shows cards Arena explicitly revealed to you, including hand reveals marked private to your seat.
-- The feed explains prevented life gain when Arena and local card text identify the cause and amount. Life totals stay as Arena reported them.
+- Summarized actions no longer create life payments or sacrifices from printed card text. Land destruction statistics identify the two-turn window used for subsequent land drops.
 - Chosen modes appear after the confirmed spell. Undoing the cast also drops its choices.
 
-- The feed counts a spell again when it is returned and recast. Cancelled attempts and resolving spell copies no longer count as extra casts. A public opponent spell on the stack just before a concession stays in the feed.
+- The feed counts a spell again when it is returned and recast. Cancelled attempts and resolving spell copies no longer count as extra casts. Replay can show a public cast attempt at concession without counting it as a play for either player.
 - Spells exiled from the stack show **Exiled** in replay and video. The feed keeps the exile line without a later “Resolution unknown”.
 - Replays keep the correct hand size after multiple mulligans, including a free first mulligan in Brawl.
 - Fixed a “Too many open files” error that could stop the Live Feed and parser comparison from loading while waiting for a game.

@@ -265,7 +265,7 @@ describe('deck report pages', () => {
     expect(combat).toContain('Removal played');
     expect(combat).toContain('1.75(2.31 drawn)1.75');
     expect(combat).toContain('Damage to creatures& planeswalkers');
-    expect(combat).toContain('Land Replacement Rate——');
+    expect(combat).toContain('Land drop rate——');
     expect(combat).not.toContain('Old count');
     expect(pages[3]).toContain('Every loss');
   });

@@ -113,7 +113,9 @@ class TrackerTurnStateMixin:
             if isinstance(key, int) and key in self.game_state.object_snapshots
         }
         self._remove_deleted_instances(data.get("diffDeletedInstanceIds"))
-        self._snapshot_game_objects(data.get("gameObjects", []))
+        self.game_state.controller_changes = self._snapshot_game_objects(
+            data.get("gameObjects", [])
+        )
         self._observe_battlefield_creatures(data)
         self._capture_starting_deck_totals(data)
         self._update_format_from_game_state(data)

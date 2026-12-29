@@ -976,6 +976,46 @@ def obj(iid: int, grp: int, owner: int, zone: int, **extra):
     return out
 
 
+def test_concession_allows_confirmed_next_bo3_hand_without_turn(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker.game_state.match_type = "best_of_3"
+    tracker.game_state.arena_match_id = "match-a"
+    tracker._process_line(
+        json.dumps({"clientToGreMessage": {"type": "ClientMessageType_ConcedeReq"}})
+    )
+    state = {
+        "gameInfo": {"matchID": "match-a", "gameNumber": 2},
+        "zones": [{**_zone_defs()[HAND[P]], "objectInstanceIds": list(range(101, 108))}],
+    }
+    tracker._process_line(json.dumps({"gameStateMessage": state}))
+    assert tracker.game_state.game_number == 2
+    assert tracker.game_state.arena_match_id == "match-a"
+    assert tracker.game_state.in_match and not tracker.game_state.match_complete
+
+
+def test_concession_keeps_pending_draws_in_the_finishing_game(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker.game_state.arena_match_id = "match-a"
+    tracker._process_line(
+        json.dumps({"clientToGreMessage": {"type": "ClientMessageType_ConcedeReq"}})
+    )
+    assert tracker.game_state.match_complete
+    for iid in (400, 401, 402):
+        state = message(zt(iid, LIB[O], HAND[O], "Draw"))["data"]
+        state["zones"].append(
+            {**_zone_defs()[HAND[O]], "objectInstanceIds": list(range(393, iid + 1))}
+        )
+        if iid != 401:
+            state["turnInfo"] = {"turnNumber": 3}
+        tracker._process_line(json.dumps({"gameStateMessage": state}))
+        assert tracker.game_state.match_complete
+        assert tracker.game_state.winner_seat == O
+        assert tracker._pending_game_summary
+    draws = event_rows(tracker._console_db_path, "event_type='draw'")
+    assert [r["object_id"] for r in draws] == [400, 401, 402]
+    assert all(r["seat_id"] == O and r["arena_id"] is None for r in draws)
+
+
 def test_battlefield_ability_changes_follow_root_and_expire(tmp_path):
     tracker = started_tracker(tmp_path)
 
@@ -2241,7 +2281,7 @@ def test_concession_retains_opponents_public_cast_on_final_stack(tmp_path):
     tracker._handle_event(
         message(gameStateId=175, prevGameStateId=174, gameInfo={"stage": "GameStage_GameOver"})
     )
-    assert len(tracker.opponent_cards) == 1
+    assert not tracker.opponent_cards
     assert not tracker.game_state.provisional_casts
 
 
@@ -2454,7 +2494,7 @@ def test_return_never_publishes_hidden_face(tmp_path):
     assert move["seat_id"] == O and not move["visible"]
 
 
-def test_disqualified_life_gain_requires_matching_public_card_rules(tmp_path):
+def test_disqualified_effect_never_infers_gain_from_rules(tmp_path):
     tracker = started_tracker(tmp_path)
     tracker.card_db.names.update({94052: "Giant Cindermaw", 95720: "Jeskai Revelation"})
     rules = {
@@ -2473,6 +2513,12 @@ def test_disqualified_life_gain_requires_matching_public_card_rules(tmp_path):
             )
         )
 
+    tracker._handle_event(
+        message(
+            ann("TappedUntappedPermanent", [304], 304, tapped=1),
+            objects=[obj(304, 94052, P, BF, isTapped=True)],
+        )
+    )
     life = tracker.game_state.opponent_life
     resolve()
     rules[95720] = ["If you control a creature, you gain 4 life."]
@@ -2482,12 +2528,7 @@ def test_disqualified_life_gain_requires_matching_public_card_rules(tmp_path):
     resolve()
     rows = event_rows(tmp_path / "analytics.sqlite3")
     lines = [r["text"] for r in rows if r["visible"]]
-    assert len(lines) == 1
-    assert (
-        "[Giant Cindermaw]" in lines[0]
-        and "[Jeskai Revelation]" in lines[0]
-        and "4 life" in lines[0]
-    )
+    assert not any("4 life" in line for line in lines)
     assert tracker.game_state.opponent_life == life
     assert "life" not in kinds(rows)
 
@@ -2766,3 +2807,153 @@ def test_pending_triggers_require_stack_or_resolution_evidence(tmp_path):
     assert sum(r["event_subtype"] == "stack_push" for r in rows) == 3
     unknown = [r["payload"] for r in rows if r["event_subtype"] == "stack_fizzle"]
     assert unknown == [{"stack_id": "s1", "uncertain": True}]
+
+
+def test_controller_returns_by_snapshot_before_the_next_attack(tmp_path):
+    tracker = started_tracker(tmp_path)
+    card = obj(300, 1004, O, BF)
+    tracker._handle_event(message(objects=[card]))
+    stolen = dict(card, controllerSeatId=P)
+    tracker._handle_event(message(ann("ControllerChanged", [300]), objects=[stolen]))
+    tracker._handle_event(message(objects=[stolen]))
+    tracker._handle_event(message(objects=[card], turnInfo={"turnNumber": 4, "activePlayer": O}))
+    tracker._handle_event(message(objects=[card]))
+    tracker._handle_event(message(objects=[dict(stolen, visibility="Visibility_Private")]))
+    tracker._handle_event(message(objects=[card]))
+    tracker._handle_event(message(objects=[dict(card, zoneId=GY[O])]))
+    tracker._handle_event(message(objects=[stolen]))
+    rows = event_rows(tmp_path / "analytics.sqlite3")
+    moves = [r for r in rows if r["payload"].get("reason") == "control"]
+    assert [(r["turn_number"], r["controller_seat"]) for r in moves] == [(3, P), (4, O)]
+    assert all(r["object_id"] == 300 and r["payload"]["owner"] == O for r in moves)
+    assert not tracker.player_cards and not tracker.opponent_cards
+
+
+def test_trigger_waits_for_targets_then_goes_under_response(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker.card_db.ability_texts[(2100, 456)] = "Deal 4 damage to target creature."
+    tracker.card_db.ability_texts[(1004, 789)] = "Put a counter on this creature."
+    tracker._handle_event(
+        message(
+            ann("AbilityInstanceCreated", [305], 301),
+            ann("PlayerSelectingTargets", [305], P),
+            objects=[
+                obj(301, 2100, P, BF),
+                obj(286, 1004, O, BF),
+                obj(305, 456, P, STACK, type="GameObjectType_Ability", parentId=301),
+            ],
+        )
+    )
+    assert len(tracker.game_state.stack_items) == 1
+    tracker._handle_event(
+        message(
+            ann("PlayerSubmittedTargets", [305], P),
+            persistentAnnotations=[ann("TargetSpec", [286], 305)],
+        )
+    )
+    assert list(tracker.game_state.stack_items) == [305]
+    tracker._handle_event(
+        message(
+            ann("AbilityInstanceCreated", [306], 286),
+            ann("UserActionTaken", [306], O, abilityGrpId=789),
+            objects=[obj(306, 789, O, STACK, type="GameObjectType_Ability", parentId=286)],
+        )
+    )
+    for iid, grp in [(306, 789), (305, 456)]:
+        tracker._handle_event(
+            message(
+                ann("ResolutionStart", [iid], iid, grpid=grp),
+                ann("ResolutionComplete", [iid], iid, grpid=grp),
+            )
+        )
+    rows = event_rows(tmp_path / "analytics.sqlite3")
+    stack = [r for r in rows if r["event_subtype"].startswith("stack_")]
+    assert [(r["event_subtype"], r["payload"]["stack_id"]) for r in stack] == [
+        ("stack_push", "s1"),
+        ("stack_targets", "s1"),
+        ("stack_push", "s2"),
+        ("stack_start", "s2"),
+        ("stack_resolve", "s2"),
+        ("stack_start", "s1"),
+        ("stack_resolve", "s1"),
+    ]
+    assert stack[0]["payload"]["stack_kind"] == "trigger"
+    assert stack[1]["payload"]["targets"] == [286]
+    assert "targets" not in stack[0]["payload"]
+    assert stack[2]["payload"]["stack_kind"] == "activated"
+    assert not any(r["event_subtype"] == "note" for r in rows)
+
+
+def test_trigger_starts_selecting_on_stack_transition(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker.card_db.ability_texts[(2100, 456)] = "Deal damage to any target."
+    ability = obj(447, 456, P, 93, type="GameObjectType_Ability", parentId=301)
+    initial = message(
+        ann("AbilityInstanceCreated", [447], 301),
+        objects=[obj(301, 2100, P, BF), ability],
+    )
+    initial["data"]["zones"].append(
+        {"type": "ZoneType_Pending", "zoneId": 93, "objectInstanceIds": [447]}
+    )
+    tracker._handle_event(initial)
+    tracker._handle_event(
+        message(
+            ann("PlayerSelectingTargets", [447], P),
+            objects=[dict(ability, zoneId=STACK)],
+        )
+    )
+    listing = message()
+    for zone in listing["data"]["zones"]:
+        if zone["zoneId"] == STACK:
+            zone["objectInstanceIds"] = [447]
+    tracker._handle_event(listing)
+    assert len(tracker.game_state.stack_items) == 1
+    tracker._handle_event(
+        message(
+            ann("PlayerSubmittedTargets", [447], P),
+            persistentAnnotations=[ann("TargetSpec", [O], 447)],
+        )
+    )
+    assert not tracker.game_state.pending_triggers
+    pushes = [
+        r
+        for r in event_rows(tmp_path / "analytics.sqlite3")
+        if r["event_subtype"] == "stack_targets"
+    ]
+    assert len(pushes) == 1
+    assert pushes[0]["payload"]["target_seats"] == [O]
+    assert pushes[0]["payload"]["stack_id"] == "s1"
+
+
+def test_modal_trigger_gets_target_after_mode_choice(tmp_path):
+    tracker = started_tracker(tmp_path)
+    tracker.card_db.ability_texts[(2100, 456)] = (
+        "Choose one — • Tap target creature. • Draw a card."
+    )
+    ability = obj(305, 456, P, STACK, type="GameObjectType_Ability", parentId=301)
+    tracker._handle_event(
+        message(
+            ann("AbilityInstanceCreated", [305], 301),
+            objects=[obj(301, 2100, P, BF), obj(286, 1004, O, BF), ability],
+        )
+    )
+    tracker._handle_event(
+        message(
+            ann("PlayerSelectingTargets", [305], P),
+            objects=[dict(ability, uniqueAbilities=[{"grpId": 789}])],
+        )
+    )
+    assert len(tracker.game_state.stack_items) == 1
+    tracker._handle_event(
+        message(
+            ann("PlayerSubmittedTargets", [305], P),
+            persistentAnnotations=[ann("TargetSpec", [286], 305)],
+        )
+    )
+    pushes = [
+        r
+        for r in event_rows(tmp_path / "analytics.sqlite3")
+        if r["event_subtype"] == "stack_targets"
+    ]
+    assert len(pushes) == 1
+    assert pushes[0]["payload"]["targets"] == [286]

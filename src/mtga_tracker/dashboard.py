@@ -511,8 +511,24 @@ def _timeline_cards(
     return _linkable_cards(conn, cache_scope)
 
 
+def _timeline_fact_column(conn):
+    return ", payload_json" if "payload_json" in _table_columns(conn, "game_events") else ""
+
+
+def _timeline_row_segments(row, linkable):
+    """A first sighting can link its own visible name before the game is saved."""
+    from .combat_history import payload
+
+    data = payload(row.pop("payload_json", None))
+    name = data.get("name")
+    text = str(row.get("text") or "")
+    if isinstance(name, str) and name and not data.get("face_down"):
+        return _timeline_text_segments(text, linkable, current=(name, data.get("type")))
+    return _timeline_text_segments(text, linkable)
+
+
 def _timeline_text_segments(
-    text: str, linkable_cards: Set[str] | Dict[str, Optional[str]]
+    text: str, linkable_cards: Set[str] | Dict[str, Optional[str]], *, current=None
 ) -> List[Dict[str, str]]:
     """Split timeline text into plain text and validated card-name segments."""
     # Both a set and a dict answer `in`; copying 20k names into a set for
@@ -523,7 +539,8 @@ def _timeline_text_segments(
     for match in _BRACKET_CONTENT_RE.finditer(text):
         bracket_content = match.group(1)
         card_name = _clean_card_name(bracket_content)
-        if not card_name or card_name not in linkable_card_names:
+        observed = current and card_name == current[0]
+        if not card_name or (not observed and card_name not in linkable_card_names):
             continue
         card_offset = bracket_content.find(card_name)
         if card_offset < 0:
@@ -532,7 +549,9 @@ def _timeline_text_segments(
         if card_start > cursor:
             segments.append({"kind": "text", "text": text[cursor:card_start]})
         card_segment = {"kind": "card", "text": card_name, "card_name": card_name}
-        if isinstance(linkable_cards, dict) and linkable_cards.get(card_name):
+        if observed and current[1]:
+            card_segment["card_type"] = str(current[1])
+        elif isinstance(linkable_cards, dict) and linkable_cards.get(card_name):
             card_segment["card_type"] = str(linkable_cards[card_name])
         segments.append(card_segment)
         cursor = card_start + len(card_name)
@@ -5939,7 +5958,7 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
                   actor_role,
                   text,
                   player_life,
-                  opponent_life
+                  opponent_life{_timeline_fact_column(conn)}
                 FROM game_events
                 WHERE game_id = ?{_visible_events_clause(conn)}
                 ORDER BY id
@@ -5978,9 +5997,7 @@ def game_detail(db_path: Path = DEFAULT_DB_PATH, game_id: str = "") -> Dict[str,
             row["first_seen_turn"] = min(seen) if seen else None
         linkable_cards = _timeline_cards(conn, timeline)
         for row in timeline:
-            row["text_segments"] = _timeline_text_segments(
-                str(row.get("text") or ""), linkable_cards
-            )
+            row["text_segments"] = _timeline_row_segments(row, linkable_cards)
         life_curve = [
             {
                 "turn_number": row.get("turn_number"),

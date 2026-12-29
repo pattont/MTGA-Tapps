@@ -269,6 +269,9 @@ export interface IdentityEvent extends ReplayEventBase {
 }
 export interface StackPushEvent extends ReplayEventBase {
   kind: 'stack_push';
+  ability_id?: number;
+  proposed?: boolean;
+  target_seats?: number[];
   stack_id: string;
   obj: ObjId | null;
   card: CardKey | null;
@@ -282,6 +285,12 @@ export interface StackPushEvent extends ReplayEventBase {
   controller: number;
   text: string | null;
   targets: ObjId[];
+}
+export interface StackTargetsEvent extends ReplayEventBase {
+  kind: 'stack_targets';
+  stack_id: string;
+  targets: ObjId[];
+  target_seats: number[];
 }
 export interface StackResolveEvent extends ReplayEventBase {
   kind: 'stack_resolve';
@@ -367,6 +376,7 @@ export type ReplayEvent =
   | AttachEvent
   | IdentityEvent
   | StackPushEvent
+  | StackTargetsEvent
   | StackResolveEvent
   | StackFizzleEvent
   | StackExiledEvent
@@ -401,6 +411,7 @@ export const EVENT_KINDS: readonly ReplayEventKind[] = [
   'attach',
   'identity',
   'stack_push',
+  'stack_targets',
   'stack_resolve',
   'stack_fizzle',
   'stack_exiled',

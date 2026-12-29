@@ -134,8 +134,14 @@ def check(log, database):
                     result["error_" + name] += 1
                 result[name] += actual
             timeline = detail["timeline"]
-            for name, style in (("pairs", "block"), ("scries", "scry"), ("CastSpell", "cast")):
-                if sum(event["event_type"] == style for event in timeline) != counts[name]:
+            visible = Counter(event["event_type"] for event in timeline)
+            for name, style in (
+                ("pairs", "block"),
+                ("scries", "scry"),
+                ("CastSpell", "cast"),
+                ("Draw", "draw"),
+            ):
+                if visible[style] != counts[name]:
                     result["error_visible_" + name] += 1
             # Reassemble a stream from short polls, including the patch tail.
 

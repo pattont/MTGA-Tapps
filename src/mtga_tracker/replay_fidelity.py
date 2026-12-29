@@ -99,11 +99,11 @@ class ReplayFidelityMixin:
         ):
             return
         text = self.card_db.get_card_ability_text(grp, ability_id)
-        if text and self.card_db.is_activated_ability(ability_id) is False:
+        if self.card_db.is_activated_ability(ability_id) is False:
             state.resolving = {
                 "source": source,
                 "ability": ability_id,
-                "text": self._normalize_ability_text(text),
+                "text": self._normalize_ability_text(text) or "Triggered ability",
             }
 
     @replay_safe()

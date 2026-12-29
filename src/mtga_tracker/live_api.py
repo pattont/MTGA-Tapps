@@ -1137,7 +1137,8 @@ def _events_payload(
 
     # Silent replay-only rows (visible = 0) are not printed history.
     visible = _visible_events_clause(conn)
-    columns = """
+    from .dashboard import _timeline_fact_column
+    columns = f"""
               id,
               event_time,
               turn_number,
@@ -1147,7 +1148,7 @@ def _events_payload(
               actor_role,
               text,
               player_life,
-              opponent_life
+              opponent_life{_timeline_fact_column(conn)}
     """
     if since > 0:
         # Delta poll: new rows plus a short tail of already-sent rows, so a
@@ -1177,7 +1178,7 @@ def _events_payload(
         return [], since
 
     # Same card-link segmentation as the game page's timeline.
-    from .dashboard import _timeline_cards, _timeline_text_segments
+    from .dashboard import _timeline_cards, _timeline_row_segments
 
     linkable_cards = _timeline_cards(conn, rows, cache_scope)
     events = []
@@ -1192,7 +1193,7 @@ def _events_payload(
                 "event_type": row["event_type"],
                 "actor_role": row["actor_role"],
                 "text": row["text"],
-                "text_segments": _timeline_text_segments(str(row["text"] or ""), linkable_cards),
+                "text_segments": _timeline_row_segments(row, linkable_cards),
                 "player_life": row["player_life"],
                 "opponent_life": row["opponent_life"],
             }

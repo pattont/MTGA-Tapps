@@ -85,6 +85,7 @@ EVENT_FIELDS: Dict[str, Tuple[str, ...]] = {
     # The contract's stack item "kind" (spell/trigger/activated) cannot share
     # the event's own "kind" key, so it travels as "stack_kind".
     "stack_push": ("stack_id", "obj", "card", "stack_kind", "controller", "text", "targets"),
+    "stack_targets": ("stack_id", "targets", "target_seats"),
     "stack_resolve": ("stack_id",),
     "stack_fizzle": ("stack_id",),
     "stack_countered": ("stack_id",),
@@ -591,6 +592,9 @@ def validate_stream(stream: Dict[str, Any]) -> List[str]:
             seen_stack.add(stack_id)
             open_stack[stack_id] = event
             known(event.get("obj"), "stack_push", seq)
+        elif kind == "stack_targets":
+            if event["stack_id"] not in open_stack:
+                problems.append(f"seq {seq}: targets for unknown stack item")
         elif kind in STACK_CLOSE_KINDS:
             if open_stack.pop(event["stack_id"], None) is None:
                 problems.append(f"seq {seq}: {kind} for unknown/closed {event['stack_id']}")

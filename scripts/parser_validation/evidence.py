@@ -7,7 +7,7 @@ import os
 import re
 from collections import Counter, defaultdict
 
-from .replay_checks import BoardEvidence
+from .replay_checks import BoardEvidence, CAST
 
 
 class Evidence:
@@ -211,8 +211,7 @@ class Evidence:
         # Arena can undo a provisional cast while the player pays mana.
         # A second move of the same physical hand object is one cast. A
         # genuinely returned card has a new hand object, even on the same turn.
-        # Count proposals immediately for sparse logs, then reverse only a
-        # proven rollback. A full snapshot resumes before the proposed cast
+        # Keep numbered attempts separate until confirmed. A full snapshot resumes before the proposed cast
         # with the same source object back in its original zone.
         if self.cast_attempts and state.get("type") == "GameStateType_Full":
             restored = {
@@ -221,9 +220,8 @@ class Evidence:
                 for obj in zone.get("objectInstanceIds") or []
             }
             previous = state.get("prevGameStateId")
-            for stack_id, (action, source, proposed) in list(self.cast_attempts.items()):
+            for stack_id, (action, source, proposed, _) in list(self.cast_attempts.items()):
                 if isinstance(previous, int) and previous < proposed and source in restored:
-                    counts["CastSpell"] -= 1
                     self.seen.discard(action)
                     del self.cast_attempts[stack_id]
         originals = {}
@@ -251,23 +249,27 @@ class Evidence:
         for obj, origin in originals.items():
             attempt = self.cast_attempts.get(obj)
             if attempt and attempt[1][1] != origin:
-                counts["CastSpell"] -= 1
                 self.seen.discard(attempt[0])
                 del self.cast_attempts[obj]
         for ann in state.get("annotations", []):
             if "AnnotationType_Scry" in ann.get("type", []):
                 counts["scries"] += 1
             if "AnnotationType_ZoneTransfer" in ann.get("type", []):
+                if any(
+                    d.get("key") == "category"
+                    and d.get("valueString") in (["Resolve"], ["Countered"])
+                    for d in ann.get("details", [])
+                ) or any(
+                    d.get("key") == "zone_src" and d.get("valueInt32") == [self.board.stack]
+                    for d in ann.get("details", [])
+                ):
+                    for obj in ann.get("affectedIds", []):
+                        committed.update((obj, originals.get(obj, obj)))
                 for detail in ann.get("details", []):
                     if detail.get("key") == "category":
                         for category in detail.get("valueString", []):
                             if category == "PlaySpell":
                                 category = "CastSpell"
-                            if category != "CastSpell" and self.cast_attempts:
-                                # Even without an action annotation, a move off
-                                # the stack commits the original spell.
-                                for obj in ann.get("affectedIds", []):
-                                    committed.add(originals.get(obj, obj))
                             if category in ("PlayLand", "CastSpell", "Draw"):
                                 for obj in ann.get("affectedIds", []):
                                     origin = (
@@ -275,22 +277,41 @@ class Evidence:
                                     )
                                     action = (self.key, category, turn, origin)
                                     if action not in self.seen:
-                                        counts[category] += 1
                                         self.seen.add(action)
                                         if category == "CastSpell" and obj in originals:
                                             self._remember_cast(state, ann, obj, action)
+                                            if obj in self.cast_attempts:
+                                                continue
+                                        counts[category] += 1
         for obj in committed:
-            self.cast_attempts.pop(obj, None)
+            attempt = self.cast_attempts.pop(obj, None)
+            if attempt:
+                counts["CastSpell"] += 1
+                if attempt[3]:
+                    counts[attempt[3]] += 1
 
     def _remember_cast(self, state, ann, obj, action):
         state_id = state.get("gameStateId")
-        if not isinstance(state_id, int):
+        if not isinstance(state_id, int) or state.get("type") == "GameStateType_Full":
             return
         origin = action[-1]
         for detail in ann.get("details", []):
             if detail.get("key") == "zone_src" and detail.get("valueInt32"):
                 source = (detail["valueInt32"][0], origin)
-                self.cast_attempts[obj] = action, source, state_id
+                card = next(
+                    (o for o in state.get("gameObjects", []) if o.get("instanceId") == obj), {}
+                )
+                actor = card.get("controllerSeatId")
+                arena = card.get("grpId")
+                identity = None
+                if (
+                    card.get("visibility") == "Visibility_Public"
+                    and not card.get("isFacedown")
+                    and actor in (1, 2)
+                    and arena
+                ):
+                    identity = f"{CAST}T{action[2]} · seat {actor} · {obj} · #{arena}"
+                self.cast_attempts[obj] = action, source, state_id, identity
                 break
 
 

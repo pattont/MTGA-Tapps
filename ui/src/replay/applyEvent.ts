@@ -340,6 +340,14 @@ export function applyEvent(state: BoardState, event: ReplayEvent): BoardState {
         revealedAt: draft.get(event.obj)?.revealedAt ?? event.seq,
       });
       break;
+    case 'stack_targets': {
+      const stack = draft.stack();
+      const index = stack.findIndex(item => item.stackId === event.stack_id);
+      if (index !== -1) {
+        stack[index] = { ...stack[index], targets: event.targets, targetSeats: event.target_seats };
+      }
+      break;
+    }
     case 'stack_push':
       draft.stack().push({
         stackId: event.stack_id,
@@ -349,6 +357,9 @@ export function applyEvent(state: BoardState, event: ReplayEvent): BoardState {
         controller: event.controller,
         text: event.text,
         targets: event.targets ?? [],
+        targetSeats: event.target_seats,
+        proposed: event.proposed,
+        abilityId: event.ability_id,
         pushedAt: event.seq,
       });
       break;

@@ -128,7 +128,8 @@ export function makeSampleStream(): ReplayStream {
   b.turnStart(5, OPPONENT);
   b.add('unsick', { objs: ['104'] });
   b.phaseTo('Phase_Main1');
-  b.cast('106', 'a1005', OPPONENT, 's7', ['215']);
+  b.cast('106', 'a1005', OPPONENT, 's7');
+  b.add('stack_targets', { stack_id: 's7', targets: ['215'], target_seats: [] });
   b.resolve('106', 'a1005', OPPONENT, 's7', 'battlefield');
   b.add('attach', { obj: '106', to: '215' });
   b.add('damage', { source: null, target_obj: null, target_seat: PLAYER, amount: 2, combat: false });

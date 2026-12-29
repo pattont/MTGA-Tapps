@@ -61,6 +61,9 @@ export interface StackItem {
   controller: number;
   text: string | null;
   targets: readonly ObjId[];
+  targetSeats?: readonly number[];
+  proposed?: boolean;
+  abilityId?: number;
   pushedAt: number;
 }
 

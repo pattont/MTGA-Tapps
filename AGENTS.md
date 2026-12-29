@@ -535,17 +535,26 @@ Primary code paths:
 - `src/mtga_tracker/tracker.py`: thin `CardTracker` composition/init class. Keep it small.
 - `src/mtga_tracker/tracker_runtime.py`: startup banner, live polling loop, stop/cleanup.
 - `src/mtga_tracker/tracker_lifecycle.py`: game start/end, match lifecycle, winner/outcome handling.
+  During the concession grace period a hand update alone cannot start another
+  game. Keep final GRE actions with the conceding game until a result or timeout.
+  A new match, later game number, mulligan prompt or return to turn one can
+  still establish the next start.
 - `src/mtga_tracker/tracker_events.py`: core GRE event orchestration and annotation dispatch.
 - `src/mtga_tracker/tracker_event_*.py`: focused event helpers for abilities, client actions, hidden (summarized) activations, life, reveals, targets, and turns.
 - `src/mtga_tracker/tracker_zone_transfers.py`: zone-transfer handling for draw/discard/mill/exile/destroy/return/play/cast.
+  Use the departing permanent’s controller for sacrifice actions, payment
+  checks, token sacrifices and forced removal losses. Pair the exact IDs via
+  the batch’s ObjectIdChanged map. Keep the owner for the graveyard and
+  replay payload. A pending spell or activation can accept a cost only
+  before ResolutionStart. See `tests/test_parser_costs.py`.
 - `src/mtga_tracker/tracker_zone_transfer_extras.py`: the rarer categories (surveil, warp, manifest, copy, library to graveyard).
 - `src/mtga_tracker/tracker_casts.py` holds numbered CastSpell/PlaySpell transfers
   while Arena asks for targets or payment. Accept once on the action, resolution
   or stack departure. A full state restoring the source cancels the proposal.
   Hold modal choices on that exact proposed stack instance until confirmation.
   Cancellation discards them. Independent triggered choices remain immediate.
-  A terminal state directly following a public opposing cast listed on the stack
-  preserves it. A new source object after a return gets a new stack ID under the
+  A public proposal still listed at concession is replay-only for either seat.
+  A new source object after a return gets a new stack ID under the
   same replay root. A stack copy resolving never adds a play to the deck.
 - `src/mtga_tracker/tracker_stack.py`: stack lifecycle tracking and resolution/fizzle/counter display.
   ResolutionComplete alone closes a pending ability once. Preserve the usual
@@ -560,9 +569,11 @@ Primary code paths:
   Both feed and replay accept a private RevealedCardCreated only with an
   explicit RevealedCard proxy and the local seat among this message's viewers.
   Never recover the viewer list or the proxy face from a snapshot.
-- `tracker_event_life._explain_prevented_gain` requires a single DisqualifiedEffect
-  between matching spell resolution markers, public objects and unambiguous
-  local card text. Leave ambiguous effects in diagnostics. Never change totals.
+- `card_visibility.visible_object` guards object identity before display and
+  storage. Keep target text as observed at the time. Never patch an earlier
+  hidden target from a later reveal. The current visible fact can supply its
+  own Live Feed or saved timeline link. DisqualifiedEffect alone cannot
+  establish a recipient or quantity. Never derive life changes from card text.
 - `src/mtga_tracker/tracker_combat.py`: attack/block/combat damage handling.
 - `src/mtga_tracker/tracker_opening_deck.py`: opening hand, mulligan, format, commander, deck metadata.
 - `src/mtga_tracker/tracker_analytics.py`: SQLite persistence helpers.
@@ -2110,6 +2121,10 @@ Primary code paths:
   A hand reveal (Thoughtseize) arrives as Arena proxies with new ids; capture stores the
   proxy's zone in `zone_from` and the builder gives each to a card in that hand
   (`_hand_card_for`), so it shows face up with Hindsight off.
+  With summarized messages, only an explicit departure of an unseen object from
+  an empty hand permits an anonymous inferred arrival in replay. Never infer
+  a draw or change library counts. Parser Validation retains independent
+  action checks when the replay validator reports a structural error.
   The builder moves a `token_create` row ahead of earlier rows of its turn that
   name the token (Mobilize attackers print before their creation).
   Identical tokens and lands stack in one battlefield slot (`layout.stackKey`),
@@ -3446,6 +3461,30 @@ Primary code paths:
 
 ## Commands
 
+### Coordinating local tests across sessions
+
+- During development run the affected files or test cases first. Keep the required
+  Python, dashboard and overlay coverage below. One session runs comprehensive
+  checks on the integrated snapshot before handoff or release. Record the checkout,
+  revision, local changes and result. Reuse results only for the same snapshot.
+- On macOS, unfiltered pytest runs targeting the repo or `tests/` automatically
+  take a per-user lock across worktrees and check localhost before running. Use
+  the full command below directly. File selections, `-k`, `-m`, `--lf` and collection
+  stay available for focused work. Do not use filters to bypass a busy slot.
+- On this Mac run other heavy foreground commands through
+  `python3 scripts/heavy.py -- COMMAND ...` from the repo root, including full
+  frontend suites, builds, large migration/backup exercises and bulk captures.
+  Use `--loopback` before `--` when a command needs a local server. Local Vitest
+  defaults to two workers. The wrapper is for POSIX systems. Use native commands
+  on Windows and leave CI commands unchanged.
+- BUSY (75) or a failed localhost check (77) means the check did not run.
+  Coordinate with the reported owner or resolve localhost access, then run the
+  outstanding check. Avoid concurrent retries. The OS releases the lock on exit.
+  Leave the lock file in place. The runner requests lower scheduling priority
+  where permitted and does not impose a CPU limit.
+
+### Setup and checks
+
 Use the repo virtualenv unless there is a clear reason not to. In a sandbox without one,
 create it first (`python3 -m venv venv && venv/bin/pip install -e '.[dev,gui]'`) or drop the
 `venv/bin/` prefix and use the ambient interpreter.
@@ -3454,10 +3493,13 @@ create it first (`python3 -m venv venv && venv/bin/pip install -e '.[dev,gui]'`)
 # Setup
 python3 -m venv venv && venv/bin/pip install -e '.[dev,gui]'   # add ,build for PyInstaller
 
-# Full Python suite as CI/agents run it (menu app needs a display; one env-specific deselect):
-venv/bin/python -m pytest tests -q --ignore=tests/test_menu_app.py \
-  --deselect "tests/test_log_parser.py::test_find_log_path_error_handling"
+# Focused example during editing
 venv/bin/python -m pytest tests/test_tracker_combat_winner.py -q
+
+# Full Python suite, with a profile of the slowest phases (menu app tested separately)
+venv/bin/python -m pytest tests -q --durations=25 --ignore=tests/test_menu_app.py \
+  --deselect "tests/test_log_parser.py::test_find_log_path_error_handling"
+QT_QPA_PLATFORM=offscreen venv/bin/python -m pytest tests/test_menu_app.py -q
 
 # Run
 venv/bin/python -m mtga_tracker.app                 # tracker + dashboard + menu bar
@@ -3477,24 +3519,24 @@ venv/bin/python scripts/parser_shadow.py --open
 venv/bin/python -m pytest tests/test_parser_shadow.py -q
 
 # Large-history checks (docs/PERFORMANCE.md); outputs hold real names, keep out of git
-venv/bin/python scripts/build_scaled_db.py --factor 10 --out <copy.sqlite3>   # reads the source read-only
-venv/bin/python scripts/dashboard_payloads.py dump --db <copy.sqlite3> --out <dir> [--src <other checkout>/src]
+python3 scripts/heavy.py -- venv/bin/python scripts/build_scaled_db.py --factor 10 --out <copy.sqlite3>   # reads the source read-only
+python3 scripts/heavy.py -- venv/bin/python scripts/dashboard_payloads.py dump --db <copy.sqlite3> --out <dir> [--src <other checkout>/src]
 venv/bin/python scripts/dashboard_payloads.py diff <dir-before> <dir-after>    # must print "0 differ"
 # (a dump's "last N days" count back from the newest game in the copy, so both sides agree whenever they run)
 
 # Frontend
 (cd ui && npm ci)
-(cd ui && npx vitest run)
-(cd ui && npx tsc -b && npm run lint)
-(cd ui && npm run build)
+python3 scripts/heavy.py -- npm --prefix ui test
+python3 scripts/heavy.py -- sh -c 'cd ui && npx tsc -b && npm run lint'
+python3 scripts/heavy.py -- npm --prefix ui run build
 (cd ui && npm run dev)      # Vite proxies /api to 127.0.0.1:8765 for hot-reload work
 
 # Optional offline replay export check after build (Chrome and overlay Playwright).
 # Use a replay_dump stream outside git. Omit --verify to measure speed, add --vp9 for VP9.
-node scripts/benchmark_replay_export.mjs /path/to/stream.json --verify
+python3 scripts/heavy.py -- node scripts/benchmark_replay_export.mjs /path/to/stream.json --verify
 ```
 
-The full suite is fast; run it after tracker changes. It includes `tests/deck_downloader/`.
+Run the full suite once after integrating tracker changes. It includes `tests/deck_downloader/`.
 UI changes require vitest, tsc, lint, and a fresh `npm run build` (the dashboard serves
 `ui/dist`, which is gitignored — rebuild and redeploy `dist` alongside source changes).
 
@@ -3542,8 +3584,7 @@ UI changes require vitest, tsc, lint, and a fresh `npm run build` (the dashboard
   uses the incremental `fast` cargo profile for iteration — seconds instead of a fat-LTO
   relink; never ship it. The macOS shell build scripts source `scripts/node_env.sh`, which
   loads the user's nvm default when Node is absent from a noninteractive shell's `PATH`.
-  The overlay's frontend and Rust tests:
-  `cd overlay && npm test && cargo test --manifest-path src-tauri/Cargo.toml`.
+  See Testing Expectations below for the overlay frontend and Rust test commands.
 - `.github/workflows/release.yml` builds both OS artifacts and attaches them to a **draft**
   GitHub Release on a `v*` tag. Manual branch runs upload Actions artifacts; manual tag
   runs use the draft-release path. Publishing the draft is the human "go" button; ordinary
@@ -3554,6 +3595,31 @@ UI changes require vitest, tsc, lint, and a fresh `npm run build` (the dashboard
   and can incur charges. See the hosted provider checks in `docs/AI_COACH.md`.
   See `docs/RELEASING.md`.
 
+### Gameplay capture rules
+
+Arena supplies the game state. Tapps records what the local player could
+observe. Apply these rules to capture, storage and every reader.
+
+1. Avoid card-specific behavior. Any unavoidable Arena logging defect
+   requires documented evidence, a narrow exception and a regression test.
+2. Prefer GRE actions, annotations, zones and object snapshots over rules
+   text. Track current stats and counter changes independently.
+3. Preserve observed facts when their cause or label is unknown. Keep the
+   controller, owner, source and target distinct. Protect hidden information
+   in both text and structured data at the time of the event.
+4. Never invent an outcome. A request proves intent, a start proves only
+   that resolution began, and a departure proves movement. Preserve unknown
+   outcomes and open items when evidence ends.
+5. Separate capture from presentation. Missing card metadata, translation,
+   display filters and console wording must not decide which facts survive.
+6. Support new mechanics through existing observations wherever possible.
+   Add a handler only for new evidence that existing paths cannot represent.
+7. Justify each inference with a real evidence gap, document its limits,
+   identify estimates to readers and test both confirming and conflicting
+   evidence. Keep estimates out of confirmed counts.
+
+See docs/plans/PARSER_STABILIZATION.md for the audit and current exceptions.
+
 ### Parallel parser validation
 
 `scripts/parser_shadow.py` and `scripts/parser_validation/` are source-only.
@@ -3563,15 +3629,22 @@ normal single-instance guard unchanged and the test listener loopback only.
 Only test bookmarks may be written over HTTP. Disable AI, updates, native
 jobs and desktop UI. The separate raw reader also powers the archive checker.
 Use submitted Bo3 lists over offered lists. `replay_checks.py` compares
-public identity changes and returns by turn and validates each stream.
+public identity changes, returns, controller changes by seat and targeted
+trigger resolutions by turn. Check each attack against the last observed
+controller. A game_end row must never resolve an open stack item. Wait for
+submission before naming later targets. Record the public push immediately,
+even without readable ability text. A stack_targets row updates object and
+seat lists by stack ID. Keep UserActionTaken for activations.
 Discard unconfirmed casts when Arena assigns the proposed stack ID to a
 different origin, including in the independent evidence reader. Hold eligible
 ZoneType_Pending triggers until a stack listing, stack object or resolution
 confirms them. A pending deletion alone creates no play or stack outcome.
 Exempt empty feeds and openers only for adjacent empty-hand start and
 concession states with a single silent game_end saved. Keep deck checks.
-Compare unknown stack outcomes across visible and silent rows. An uncertain
-exit on the candidate needs review even when both builds agree on the count.
+Count uncertain exits separately from evidence of errors. Compare committed
+casts by turn, acting seat, instance and public card when available. Group live
+trial progress by source fingerprint. Keep exclusions, missing evidence and
+shared discrepancies separate. Repeated offline runs never count.
 The validation launcher calls `paths.raise_open_file_limit()` like the
 desktop app. Test idle refreshes without relying on garbage collection
 or a raised limit. Do not commit local reports, logs, settings or test game history.
@@ -4036,7 +4109,9 @@ Preserve these behaviors unless the user explicitly changes requirements:
   play counters and the scoreboard's land count use `_cards_played(player=...)` (own plus
   borrowed), so console output is unchanged. A public battlefield
   `AnnotationType_ControllerChanged` prints a control change and preserves the
-  owner. Only casts and land plays reach the lists. Games
+  owner. A new controller on the same public, face-up battlefield instance
+  with unchanged owner and card ID also counts, once before the next attack.
+  Only casts and land plays reach the lists. Games
   stored before this rule keep a stolen card under the caster (about 1 game in 130).
 - Opponent colors use `colors.deck_color_evidence` over `cards.color_identity` and
   `mana_cost` (backfilled from Arena's local card DB at startup and game end).
@@ -4327,7 +4402,16 @@ Arena logs are not a simple chronological event stream. Be careful with inferred
   the usual final result. Life totals must not reverse an identified winner;
   unresolved positive-life endings stay Unknown. Apply broad defeat/forfeit
   text heuristics only to non-JSON entries so card names cannot end a game.
-- Costs can appear before/after the ability text in raw log order. For activated abilities, paid costs such as discard/tap should be associated with the activation.
+- A pending stack item can already be resolving. In tracker_stack._accepts_stack_cost,
+  require the paying seat and an unstarted spell or activated ability. Never call a
+  move caused by that item a casting cost after ResolutionStart, including across a
+  choice. Use this gate for self-returns too. Preserve separate removal and bounce counts.
+- tracker_startup.startup_position checks at most the last 2 MiB through the reader's
+  pinned launch offset. Recover a recent active opening only from its full first
+  state and matching connection deck or submitted Bo3 list through turn one.
+  A pending fresh submission can precede that state. The raw validation reader
+  starts at the same byte. If the opening is unavailable, wait for a new
+  GameStage_Start. Neither a turn-one diff nor a timeout proves a fresh game.
 - MTGA uses last-in-first-out stack resolution. A card can be cast/activated, then another spell/ability can be added above it and resolve first.
 - State-based actions may appear as zone transfers with categories like zero toughness or zero loyalty. These should be user-visible when they explain a death/removal.
 - Some effects are only visible through zone movement and object snapshots, not through clear English annotations.
@@ -4404,11 +4488,10 @@ Arena logs are not a simple chronological event stream. Be careful with inferred
   life paid, sacrifice) is summarized; an opponent's logs in full. The client's own
   `PerformActionResp` (`ActionType_Activate`: card and ability) is logged before it, so
   `tracker_event_hidden_activations.py` keeps it, and the next game-state messages (up to
-  `HIDDEN_ACTIVATION_MESSAGES`, before their life totals) confirm it by the card gone
-  from the battlefield listing or the ability's id (deleted naming the card, resolving
-  with its grpid, or the one affector no message introduced). It then prints the
-  activation, the cost's "Pay N life" and a sacrifice of the card itself, and maps the
-  ability id to the card so the fetched land's `by` names it. Unconfirmed, nothing.
+  `HIDDEN_ACTIVATION_MESSAGES`, before their life totals) must corroborate it
+  by ability identity or a unique search transfer with the source retired to
+  limbo. A retired instance alone cannot establish sacrifice or destination.
+  Keep payments unknown without evidence. Never subtract a printed cost.
 - An activated ability whose cost is chosen after activation (Station's creature to
   tap, a sacrifice choice) arrives as `AbilityInstanceCreated` in a
   `QueuedGameStateMessage` with no `UserActionTaken`; that annotation comes one
@@ -4416,9 +4499,10 @@ Arena logs are not a simple chronological event stream. Be careful with inferred
   1; 2 is triggered) lets the creation handler wait for it instead of printing a
   trigger. `DamageDealt` carries `type` 1 for combat damage, 2 otherwise; attackers
   and attacked planeswalkers are rarely in the damage/attack message, so name them
-  through `_lookup_object` snapshots. A spell leaving the stack with category `nil`
-  and no resolution fizzled (targets gone); one moved with `Resolve` resolved even
-  when Arena sent no `ResolutionStart` (`_note_spell_left_stack`).
+  through `_lookup_object` snapshots. ResolutionStart records only a start.
+  A matching completion or Resolve confirms success. A nil departure leaves
+  the reason unknown. Keep older attack, draw, echoed activation and exile
+  host repairs in the pre-v4 builder path.
 - Within one message, only an activation's `AbilityInstanceCreated` is processed
   ahead of other annotations (its costs follow it); a trigger keeps Arena's order,
   after the move that caused it (`_is_activation_annotation`). An ability can be
@@ -4738,8 +4822,10 @@ Open the affected editors and dialogs, including states reached only after a cli
 Check adjacent control heights, text and arrow insets, hover and keyboard focus,
 wrapping and clipping with realistic labels before calling the UI complete.
 
-For overlay changes, run `cd overlay && npm test && npm run build` and `cargo test` in
-`overlay/src-tauri`; `node scripts/screenshots.mjs` renders the rail/panel/flyout states
+For overlay changes, run `python3 scripts/heavy.py -- sh -c 'cd overlay && npm test && npm run build'`
+and `python3 scripts/heavy.py -- cargo test -j 2 --manifest-path overlay/src-tauri/Cargo.toml -- --test-threads=2`
+on macOS (use the underlying commands on Windows). From the overlay directory,
+`python3 ../scripts/heavy.py -- node scripts/screenshots.mjs` renders the rail/panel/flyout states
 against fixture payloads for a visual check (`overlay/shots/`, gitignored). The macOS and
 Windows-specific Rust (`arena.rs`, the `cfg(target_os)` blocks) only compiles on those
 platforms — CI builds both.

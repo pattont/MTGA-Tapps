@@ -33,12 +33,23 @@ lands and draws. For sideboarding it checks the outgoing main deck and
 sideboard when available. Opening hand identities, draw order and other
 stats are checked between the two databases. The action comparison uses
 visible rows, disregards elapsed prefixes and keeps repeated plays in order.
-**Unknown stack outcomes** also checks silent replay rows. An uncertain exit
-in the new capture needs review even if both trackers agree. A confirmed
-fizzle does not count as unknown.
-Replay checks compare public face and type changes, including observed
-power and toughness, and battlefield-to-hand moves against Arena by turn.
-A replay stream error or a possible duplicate left in exile needs review.
+**Unknown stack outcomes** counts uncertain departures across visible and silent
+rows. An unknown outcome alone adds no failure. A conflicting observed action
+still needs review. The reader compares confirmed casts by turn, controller,
+stack instance and public card ID when available. A proposed cast at concession
+can appear in replay without adding a play.
+Replay checks compare public face and type changes, observed power and
+toughness, battlefield-to-hand moves and changes of controller against
+Arena by turn. They also compare counts of resolved targeted triggers.
+The raw reader checks for a stack ability, targets and completion without
+an activation. It retains no target names. These counts alone cannot
+verify each target or the exact order of responses.
+A structural replay error is reported alongside any action checks the
+reader can still perform. The offline archive check compares visible draws
+with Arena's explicit draw transfers, even if both parser runs agree.
+An attack from the wrong side of the board, a resolution added by the
+game ending, a stream error or a possible duplicate left in exile needs
+review. Items still on the stack at concession can legitimately stay open.
 An unconfirmed cast attempt is cancelled if Arena reassigns its stack ID
 to a different card. A trigger that Arena drops from the pending zone before
 it reaches the stack does not count as an unknown exit. The checker accepts
@@ -97,8 +108,15 @@ or migrated by this command. Nothing is merged back automatically. The
 candidate uses the tracker's usual local data retention and the validation
 reports stay until you remove the test directory.
 
-The checker starts at the end of the log. It cannot validate games played
-while it was stopped. For a complete archived session, use
+Both readers in Parser Validation normally start at the end of the log.
+During mulligans or turn one they can recover the current game when its
+full opening state is at most five minutes old and the last 2 MiB include
+its submitted list. They can also pick up a fresh list just before the deal.
+If the opening cannot be verified, the candidate waits for the next game.
+An identified skipped game is marked **Joined mid-game** and stays outside
+the trial count. Completed games are never imported at launch.
+
+For a complete archived session, use
 `python scripts/check_gameplay_capture.py "<archived Player.log>"`.
 
 The archive checker reports `incomplete_tail` when the file ends during a
@@ -106,3 +124,25 @@ game without terminal evidence. It excludes only that open game. A missing
 earlier game or a game with a recorded ending still counts as
 `error_missing` and makes the check fail. An incomplete tail does not
 count toward completed games or the live comparison target.
+
+## Trial progress
+
+The validation page reports this build separately. The version includes a
+fingerprint of the Python tracker and comparison sources so two local edits
+on the same day start separate trials. Restart Parser Validation between
+games to load edits. Existing reports keep their original build labels.
+
+Each Arena match and game number counts once. Both saves and independent
+result, local seat, turn count and deck evidence are required. Waiting and
+excluded games stay outside the count. A missing save, duplicate, incomplete
+evidence, review or possible regression breaks the clear streak. A shared
+discrepancy means both readers stored the same answer and Arena disagreed.
+Check raw evidence before calling any difference a defect.
+
+The local `.parser-shadow/comparisons.json` includes the active build,
+reader errors, database findings and grouped `builds` with counts, format
+and best-of coverage, checked sideboards, exclusion reasons and repeated
+review categories. Zeroes can be absent. Never publish these files.
+The streak measures comparison results only. Check reader health, database
+integrity, format coverage and both installed platforms separately using
+the [stabilization checklist](plans/PARSER_STABILIZATION.md).

@@ -770,9 +770,9 @@ export function GameDetailPage({
       title: 'Land Destruction',
       rows: [
         ['Lands Destroyed', 'lands_lost'],
-        ['Lands Successfully Replaced', 'lands_replaced'],
-        ['Lands Lost To Destruction', 'lands_unreplaced'],
-        ['Land Replacement Rate', 'land_replacement_rate'],
+        ['Land drop in 2 turns', 'lands_replaced'],
+        ['No land drop in 2 turns', 'lands_unreplaced'],
+        ['Land drop rate', 'land_replacement_rate'],
       ],
     },
     {

@@ -135,6 +135,16 @@ export function sceneArrows(state: BoardState, layout: Layout): SceneArrow[] {
   for (const card of layout.cards) if (card.row !== 'pile' && card.row !== 'stack') placed.add(card.obj);
   const arrows: SceneArrow[] = [];
   for (const item of state.stack) {
+    for (const seat of new Set(item.targetSeats)) {
+      if (!state.seats[seat]) continue;
+      arrows.push({
+        id: `target:${item.stackId}:seat:${seat}`,
+        from: { kind: 'stack', stackId: item.stackId },
+        to: { kind: 'seat', seat },
+        seat: item.controller,
+        tone: 'target',
+      });
+    }
     item.targets.forEach((obj) => {
       // A counterspell's target is a spell on the stack: aim at its preview card.
       const spell = state.stack.find((other) => other !== item && other.kind === 'spell' && other.obj === obj);

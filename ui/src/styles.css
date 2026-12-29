@@ -10978,6 +10978,11 @@ a.settings-link-button {
   font-size: 0.8rem;
 }
 
+/* Live timestamps have no replay icon. Let hour-long times grow to fit. */
+.live-feed .timeline-event > .timeline-time {
+  flex-basis: 2.75rem;
+}
+
 .live-feed .timeline-chip {
   min-width: 64px;
   font-size: 0.62rem;

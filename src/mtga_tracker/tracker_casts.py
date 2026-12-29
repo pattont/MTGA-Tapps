@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .annotations import AnnotationDetails
+from .replay_capture import ReplayFact, replay_safe
 
 
 @dataclass
@@ -17,22 +18,39 @@ class ProposedCast:
     zones: dict
     turn: int
     state_id: int
-    modes: List[Tuple[Optional[int], str]] = field(default_factory=list)
+    modes: List[Tuple[Optional[int], str, List[int]]] = field(default_factory=list)
 
-    def on_final_stack(self, data: dict, opponent: int) -> bool:
-        """A concession can cut off the opponent's public cast before payment is logged."""
-        if (
-            (data.get("gameInfo") or {}).get("stage") != "GameStage_GameOver"
-            or data.get("prevGameStateId") != self.state_id
-            or self.card.get("visibility") != "Visibility_Public"
-            or opponent not in (1, 2)
-            or self.card.get("controllerSeatId") != opponent
-        ):
-            return False
-        zone = self.zones.get(self.card.get("zoneId"), {})
-        return zone.get("type") == "ZoneType_Stack" and self.card.get("instanceId") in (
-            zone.get("objectInstanceIds") or []
+
+@replay_safe()
+def _record_proposal(tracker, proposal, iid):
+    seat = proposal.card.get("controllerSeatId")
+    zone = proposal.zones.get(proposal.card.get("zoneId"), {})
+    if (
+        proposal.card.get("visibility") != "Visibility_Public"
+        or seat not in (1, 2)
+        or zone.get("type") != "ZoneType_Stack"
+        or iid not in (zone.get("objectInstanceIds") or [])
+    ):
+        return
+    root = tracker._canonical_instance_id(proposal.origin)
+    payload = {
+        "stack_kind": "spell",
+        "proposed": True,
+        "stack_id": tracker._replay_state().allocate_stack_id(root),
+    }
+    grp = tracker._replay_card_payload(proposal.card, payload)
+    tracker._record_silent_event(
+        ReplayFact(
+            "stack_push",
+            object_id=root,
+            arena_id=grp,
+            seat_id=seat,
+            controller_seat=seat,
+            zone_from=tracker._replay_zone_name(proposal.source_zone, proposal.zones),
+            zone_to="stack",
+            payload=payload,
         )
+    )
 
 
 def _begin_cast(tracker, origin: int, stack_id: int) -> None:
@@ -68,9 +86,11 @@ def confirmed_annotations(
     objects: Dict[int, dict],
     zones: Dict[int, dict],
     actions: Set[int],
-) -> List[dict]:
+) -> Tuple[List[dict], Dict[int, int]]:
     """Hold only the cast transfer while Arena is asking for targets or payment.
 
+    Return the batch's new-to-old IDs too, so other moves can identify the
+    departing permanent even after earlier renames have been collapsed.
     The ordinary handler must own every side effect, including the replay move.
     The later UserActionTaken may come after several diffs. A full state that
     puts the original card back cancels the proposal without a compensating row.
@@ -92,7 +112,10 @@ def confirmed_annotations(
         elif "AnnotationType_ZoneTransfer" in types and ids:
             if tracker._annotation_category(ann) in ("CastSpell", "PlaySpell"):
                 transfers.append((ids[0], index, ann))
-            else:
+            elif (
+                tracker._replay_zone_name(AnnotationDetails.from_annotation(ann).zone_src, zones)
+                == "stack"
+            ):
                 confirmed.update(ids)
         elif (
             "AnnotationType_ResolutionStart" in types
@@ -101,7 +124,7 @@ def confirmed_annotations(
             confirmed.update(ids)
 
     if not pending and not transfers:
-        return annotations
+        return annotations, originals
     # A stack departure can have its own fresh ID. Resolve it to the spell.
     confirmed.update(old for new, old in originals.items() if new in confirmed)
     for stack_id, proposal in list(pending.items()):
@@ -113,7 +136,7 @@ def confirmed_annotations(
         reassigned = stack_id in originals and originals[stack_id] != proposal.origin
         if restored or reassigned:
             _discard(tracker, stack_id, proposal)
-        elif stack_id in confirmed or proposal.on_final_stack(data, game.opponent_seat_id):
+        elif stack_id in confirmed:
             pending.pop(stack_id)
             _begin_cast(tracker, proposal.origin, stack_id)
             # Use the public cast snapshot, even if the confirming message
@@ -124,8 +147,8 @@ def confirmed_annotations(
                 game_objects_by_id={**objects, stack_id: proposal.card},
                 zones_by_id=proposal.zones,
             )
-            for seat, text in proposal.modes:
-                tracker._print_modal_choice(seat, text)
+            for seat, text, modes in proposal.modes:
+                tracker._print_modal_choice(seat, text, modes)
         elif proposal.turn != game.turn_number or any(
             originals.get(new) == proposal.origin and new != stack_id for new, _, _ in transfers
         ):
@@ -157,6 +180,10 @@ def confirmed_annotations(
             held.add(index)
         else:
             _begin_cast(tracker, origin, stack_id)
-    return (
-        [ann for index, ann in enumerate(annotations) if index not in held] if held else annotations
-    )
+    if (data.get("gameInfo") or {}).get("stage") == "GameStage_GameOver":
+        for iid, proposal in pending.items():
+            _record_proposal(tracker, proposal, iid)
+        pending.clear()
+    if held:
+        annotations = [ann for index, ann in enumerate(annotations) if index not in held]
+    return annotations, originals

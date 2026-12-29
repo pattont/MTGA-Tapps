@@ -181,7 +181,7 @@ def test_raw_truth_overrules_agreement_and_same_size_deck_change():
     ]
 
 
-def test_silent_unknown_stack_outcome_needs_review_even_when_both_agree(tmp_path):
+def test_silent_unknown_stack_outcome_is_tracked_separately(tmp_path):
     path = store(tmp_path / "game.db")
     with sqlite3.connect(path) as db:
         db.execute("INSERT INTO matches(id, session_id) VALUES ('m', 's')")
@@ -197,7 +197,7 @@ def test_silent_unknown_stack_outcome_needs_review_even_when_both_agree(tmp_path
     assert len(data["events"]) == 1
     raw = {"Result": "win", "Turns": 2, "Local seat": 1, "Main deck": {"7": 1}}
     data["facts"].update(raw, **{"Opening hand": ("Forest",)})
-    assert compare(data, data, raw)["status"] == "review"
+    assert compare(data, data, raw)["status"] == "match"
     data["facts"]["Unknown stack outcomes"] = 0
     assert compare(data, data, raw)["status"] == "match"
 
@@ -209,6 +209,9 @@ def test_missing_delayed_excluded_and_duplicate_games():
     assert report({**item, "excluded": "Practice"}, None, None, 20)["status"] == "excluded"
     prior = dict(at="time", facts={"Result": "win"})
     assert report(item, prior, None, 20)["status"] == "regression"
+    late = {**item, "excluded": "Joined mid-game"}
+    assert report(late, prior, None, 20)["status"] == "excluded"
+    assert report({**item, "excluded": "Practice"}, prior, None, 20)["status"] == "review"
     assert report({**item, "duplicate": True}, prior, None, 20)["status"] == "review"
 
 
@@ -359,7 +362,7 @@ def test_raw_cast_rollback_requires_restored_source_and_never_removes_committed_
     try_spell(173, 297, 65, 4)
     counts = reader.games["match", 1]
     restore(167, 64)
-    assert counts["CastSpell"] == 1
+    assert counts["CastSpell"] == 0 and 297 in reader.cast_attempts
     restore(173, 64)
     restore(173, 64)
     assert counts["CastSpell"] == 0
@@ -372,7 +375,7 @@ def test_raw_cast_rollback_requires_restored_source_and_never_removes_committed_
     try_spell(173, 314, 118, 6)  # A repeated transfer cannot reopen an accepted action.
     restore(173, 117)
     try_spell(167, 371, 288, 12)
-    assert counts["CastSpell"] == 2
+    assert counts["CastSpell"] == 1 and 371 in reader.cast_attempts
 
 
 def test_submitted_sideboard_overrides_offer_across_polls(tmp_path):
@@ -555,7 +558,7 @@ def test_raw_cast_reassigned_to_unrelated_move():
 
     transfer(101, 201, 3, "CastSpell")
     counts = reader.games["match", 1]
-    assert counts["CastSpell"] == 1
+    assert counts["CastSpell"] == 0 and 201 in reader.cast_attempts
     transfer(102, 201, 3, "Return")
     assert counts["CastSpell"] == 0
     transfer(101, 202, 4, "CastSpell", True)
@@ -638,3 +641,200 @@ def test_confirmed_pre_deal_concession_requires_intact_evidence(tmp_path):
         conn.execute("DELETE FROM game_events")
     result, archive = assess(hands)
     assert result["status"] == "review" and archive["error_opening_hand"] == 1
+
+
+def test_raw_evidence_tracks_public_control_and_resolved_targeted_triggers():
+    from scripts.parser_validation.replay_checks import CONTROL, TARGETED
+
+    raw = Evidence()
+    card = dict(
+        instanceId=90,
+        grpId=12,
+        ownerSeatId=1,
+        controllerSeatId=1,
+        zoneId=28,
+        visibility="Visibility_Public",
+    )
+    ability = dict(type="GameObjectType_Ability", zoneId=27)
+
+    def observe(objects, **kwargs):
+        raw.line(game_state(1, turnInfo={"turnNumber": 4}, gameObjects=objects, **kwargs))
+
+    def annotation(kind, *ids, **kwargs):
+        return dict(type=["AnnotationType_" + kind], affectedIds=list(ids), **kwargs)
+
+    observe([card])
+    observe([dict(card, controllerSeatId=2)])
+    observe([dict(card, visibility="Visibility_Private")])
+    observe(
+        [card, dict(ability, instanceId=101), dict(ability, instanceId=102)],
+        annotations=[annotation("UserActionTaken", 102)],
+        persistentAnnotations=[annotation("TargetSpec", 90, affectorId=i) for i in [101, 102]],
+    )
+    observe(
+        [],
+        annotations=[
+            annotation("ResolutionStart", 101, 102),
+            annotation("ResolutionComplete", 101, 102),
+        ],
+    )
+    observe(
+        [dict(ability, instanceId=102)], annotations=[annotation("AbilityInstanceCreated", 102)]
+    )
+    observe([], annotations=[annotation("ResolutionComplete", 102)])
+    counts = raw.games["match", 1]
+    assert counts[f"{CONTROL}T4 · seat 2"] == 1
+    assert not counts[f"{CONTROL}T4 · seat 1"]
+    assert counts[f"{TARGETED}T4"] == 1
+
+
+def test_stream_checks_controller_and_unconfirmed_end_resolution():
+    from scripts.parser_validation.replay_checks import CONTROL, TARGETED, PROBLEMS, stream_facts
+
+    rows = [
+        dict(
+            id=1,
+            event_subtype="stack_push",
+            payload_json=json.dumps(dict(stack_id="s1", stack_kind="trigger", target_seats=[2])),
+        ),
+        dict(id=2, event_subtype="stack_resolve", payload_json=json.dumps(dict(stack_id="s1"))),
+        dict(id=3, event_subtype="game_end"),
+    ]
+    move = {
+        "kind": "move",
+        "from": "hand",
+        "to": "battlefield",
+        "controller": 1,
+        "owner": 1,
+        "obj": 90,
+        "turn": 4,
+    }
+    events = [
+        move,
+        {**move, "from": "battlefield", "controller": 2},
+        dict(kind="attack", objs=[90], seat=2),
+        dict(kind="stack_push", stack_id="s1", target_seats=[2]),
+        dict(kind="stack_resolve", stack_id="s1", row_id=2, turn=4),
+    ]
+    stream = dict(cards={}, events=events)
+    facts = stream_facts(rows, stream)
+    assert facts[f"{CONTROL}T4 · seat 2"] == facts[f"{TARGETED}T4"] == 1
+    assert not facts[PROBLEMS]
+    events[2]["seat"] = 1
+    events[4]["row_id"] = 3
+    events[3]["target_seats"] = []
+    assert stream_facts(rows, stream)[PROBLEMS] == 3
+    events[3]["target_seats"] = [2]
+    assert stream_facts(rows, stream)[PROBLEMS] == 2
+
+
+def test_trial_separates_review_evidence_and_coverage(tmp_path):
+    from scripts.parser_validation.monitor import capture_build, trial
+
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    src = scripts / "parser_shadow.py"
+    src.write_text("a")
+    version = capture_build(tmp_path, "1.0+dev")
+    src.write_text("b")
+    assert version != capture_build(tmp_path, "1.0+dev")
+    raw = {
+        "Turns": 3,
+        "Local seat": 1,
+        "Result": "win",
+        "Main deck": {"1": 1},
+        "Sideboard": {"2": 1},
+    }
+    facts = {
+        **raw,
+        "Opening hand": ("Forest",),
+        "Best of": 3,
+        "Format": "Standard",
+        "Unknown stack outcomes": 1,
+    }
+    sample = dict(at="t", facts=facts, quality={}, events=[("cast", "a")])
+    entry = dict(number=2, seen=1, old="a", new="b", raw=raw, at="t")
+    good = report(entry, sample, sample, 30)
+    bad = report({**entry, "raw": {**raw, "Turns": 4}}, sample, sample, 30)
+    assert bad["inherited"] == ["Turns"]
+    summary = trial([good, dict(status="excluded"), bad, bad, good])
+    assert summary["formats"] == {"Standard": 4}
+    assert summary["counts"]["consecutive"] == 1
+    assert summary["counts"]["sideboards"] == summary["counts"]["unknown_outcomes"] == 4
+    assert summary["repeats"] == {"Turns": 2}
+
+
+def test_equal_cast_totals_do_not_hide_an_actor_change():
+    from scripts.parser_validation.replay_checks import CAST
+
+    expected = f"{CAST}T4 · seat 1 · 90 · #1004"
+    wrong = f"{CAST}T4 · seat 2 · 90 · #1004"
+    raw = {"Turns": 4, "Result": "win", "Local seat": 1, "Main deck": {"7": 1}, "Casts": 1}
+    common = {**raw, "Opening hand": ("Forest",)}
+    old = dict(facts=common, quality={}, events=[("cast", "a")])
+    new = dict(old, facts={**common, wrong: 1})
+    evidence = {**raw, expected: 1}
+    result = compare(old, new, evidence)
+    assert result["status"] == "review"
+    assert {r["label"] for r in result["rows"] if r["status"] == "review"} == {expected, wrong}
+    assert compare(old, dict(old, facts={**common, expected: 1}), evidence)["status"] == "match"
+
+
+def test_stream_checks_later_target_submission_by_stack_and_both_lists():
+    from scripts.parser_validation.replay_checks import PROBLEMS, stream_facts
+
+    data = dict(stack_id="s1", targets=[300], target_seats=[2])
+    rows = [dict(id=9, event_subtype="stack_targets", payload_json=json.dumps(data))]
+    event = dict(kind="stack_targets", row_id=9, stack_id="s1", targets=["300"], target_seats=[2])
+    stream = dict(cards={}, events=[event])
+    assert not stream_facts(rows, stream)[PROBLEMS]
+    for wrong in (dict(targets=[]), dict(target_seats=[]), dict(stack_id="s2")):
+        assert stream_facts(rows, dict(stream, events=[{**event, **wrong}]))[PROBLEMS]
+    assert stream_facts(rows, dict(stream, events=[]))[PROBLEMS]
+
+
+def test_stream_error_preserves_independent_replay_evidence(monkeypatch):
+    from mtga_tracker import replay_builder, replay_stream
+    from scripts.parser_validation.replay_checks import CAST, PROBLEMS, replay_facts
+
+    row = dict(
+        event_subtype="stack_push",
+        controller_seat=2,
+        arena_id=42,
+        turn_number=3,
+        payload_json=json.dumps(dict(stack_id="s1", stack_kind="spell", instance=123)),
+    )
+    rows = {"games": [{"replay_version": 4}], "game_events": [row]}
+    monkeypatch.setattr(replay_builder, "load_replay_rows", lambda db, game: rows)
+    monkeypatch.setattr(replay_builder, "build_recorded", lambda rows: dict(events=[], cards={}))
+    monkeypatch.setattr(replay_stream, "validate_stream", lambda stream: ["hand negative"])
+    facts = replay_facts(None, "g")
+    assert facts[f"{CAST}T3 · seat 2 · 123 · #42"] == 1
+    assert facts[PROBLEMS] == 2  # Invalid stream plus the absent stack push.
+
+
+def test_archive_catches_a_missing_draw_even_when_both_readers_missed_it(tmp_path):
+    from scripts.check_gameplay_capture import check
+
+    db = store(tmp_path / "test.db")
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO matches(id,session_id,raw_match_id) VALUES('m','s','match')")
+        conn.execute(
+            """INSERT INTO games(id,session_id,match_id,game_number,outcome,total_turns)
+                     VALUES('g','s','m',1,'loss',3)"""
+        )
+        conn.execute("INSERT INTO participants(id,game_id,role,seat_id) VALUES('p','g','player',1)")
+    log = tmp_path / "Player.log"
+    draw = {
+        "type": ["AnnotationType_ZoneTransfer"],
+        "affectedIds": [42],
+        "details": [{"key": "category", "valueString": ["Draw"]}],
+    }
+    log.write_text(game_state(1, turnInfo={"turnNumber": 3}, annotations=[draw]))
+    assert check(log, db)["error_visible_Draw"] == 1
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            """INSERT INTO game_events(session_id,game_id,event_time,event_type,text,visible)
+                     VALUES('s','g','t','draw','Opponent drew a card',1)"""
+        )
+    assert check(log, db)["error_visible_Draw"] == 0

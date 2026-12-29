@@ -150,25 +150,12 @@ class TrackerRuntimeMixin:
         # Check if we're launching mid-game
         self._check_if_mid_game()
 
-        # Safety: If waiting_for_next_game is set, give it a timeout.
-        # After 5 minutes, assume we can start tracking.
-        self.waiting_start_time = time.time() if self.waiting_for_next_game else None
-
         # A stop requested while the startup banner printed must still win.
         self.running = not getattr(self, "_stop_requested_early", False)
 
         last_log_activity = time.monotonic()
         try:
             while self.running:
-                # Safety: If we've been waiting for next game for more than 5 minutes, clear the flag.
-                if self.waiting_for_next_game and self.waiting_start_time:
-                    if time.time() - self.waiting_start_time > 300:
-                        self._print_line("\n" + "=" * 75)
-                        self._print_line("⚠️  TIMEOUT: Clearing waiting flag - starting to track")
-                        self._print_line("=" * 75 + "\n")
-                        self.waiting_for_next_game = False
-                        self.waiting_start_time = None
-
                 position_before = getattr(self.parser, "last_position", None)
                 self._process_new_events()
                 self._live_heartbeat()

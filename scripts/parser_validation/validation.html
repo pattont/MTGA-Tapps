@@ -363,6 +363,7 @@
       </div>
     </header>
     <div id="health" class="health"></div>
+    <div id="progress" class="health" hidden></div>
     <div id="notice" role="status">Connecting to the test reader…</div>
     <div id="cards" class="cards"></div>
     <div class="layout">
@@ -478,6 +479,23 @@
     }
     function render() {
       health();
+      const progress = el('progress');
+      const build = data.builds?.[data.version];
+      progress.hidden = !build;
+      if (build) {
+        const c = build.counts;
+        progress.textContent = [
+          'Build ' + data.version,
+          (c.eligible || 0) + ' eligible games',
+          (c.consecutive || 0) + ' consecutive clear games of 50',
+          (c.regression || 0) + ' possible regressions',
+          (c.review || 0) + ' to review',
+          (c.missing_evidence || 0) + ' missing evidence',
+          (c.unknown_outcomes || 0) + ' unknown stack outcomes',
+          (c.sideboards || 0) + ' verified sideboards',
+          ...Object.entries(build.formats).map(([format, count]) => format + ' ' + count),
+        ].join(' · ');
+      }
       const games = data.games;
       const subset = games.filter((g) => matches(g, filter));
       show(

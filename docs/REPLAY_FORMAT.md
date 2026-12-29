@@ -8,6 +8,12 @@ can supply the returning face on that same object. Never reveal a private
 hand from an object ID alone. Optional silent details described below do
 not change the console or the event ids of existing games.
 
+If a recorded game has summarized messages and an observed move takes a
+previously unseen object from an empty hand, introduce that object with an
+inferred, anonymous `limbo → hand` move immediately before its departure.
+Use reason `unknown` and report the limitation once. Preserve the departure,
+library count and draw statistics. The missing source and time are unknown.
+
 For a summarized local cast, a confirmed stack departure can carry
 `cast_origin` (the earlier exile root). Only join it to a matching public
 resolution with a fresh ID. An `untap` batch can carry a `resolving` ability
@@ -27,6 +33,9 @@ Independent payments use a silent `mana` row. No inferred production.
 Capture version 4 preserves row IDs and the version 3 payload vocabulary. Confirmed
 blocks use one visible row per assignment. Action seats follow controllers, life
 rows follow recipients, and move ownership can be explicit in payload.owner.
+For sacrifices the action seat and controller follow the departing permanent.
+If the graveyard object has reverted to its owner, keep that owner in
+`payload.owner` and use the same-message `ObjectIdChanged` link for control.
 The optional payload keys owner, affected_seat and cause preserve separate
 ownership, target and state-based death evidence. The additional control event
 uses a battlefield-to-battlefield move with reason `control`. An unconfirmed
@@ -43,6 +52,15 @@ An ability in Arena's pending zone becomes a trigger row only once observed
 on the stack or confirmed by resolution. A deletion before either signal
 produces no stack rows. A deletion after entry without a known outcome
 still carries the uncertainty flag.
+When a public permanent changes controller in place, a new controller in
+a snapshot of the same battlefield instance is sufficient evidence. Preserve
+the owner and object state. Emit only one move when Arena also explicitly
+reports the change. For a trigger selecting targets on the stack, record
+the push on entry and add later targets on submission. Keep activated
+abilities tied to UserActionTaken. A game can end with items still on the
+stack. Leave those items pending in the final position. Never synthesize a
+resolution, counter or fizzle from game_end or the end of the recording.
+
 Feed-only details use
 public projections and never expose hidden object snapshots. Scry rows keep the
 number looked at independent of observed order. Only the local player has
@@ -132,7 +150,9 @@ Columns added for replay (already in `ensure_schema`): `object_id INTEGER`,
 | `attach` | silent | `object_id`, `target_object_id` (NULL = unattached) | — |
 | `identity` | printed (`ability` "became") or silent | `object_id`, `arena_id` = new face | `{"name": "New Name", "type": "Creature", "power": 2, "toughness": 2, "face_down": false}` |
 | `stack_push` | printed (`cast`, `stack`, `ability`) | `object_id` = spell/ability source, `arena_id`, `seat_id` = controller, `zone_from` = `hand`/`graveyard`/… for spells | `{"stack_id": "s17", "stack_kind": "spell" \| "trigger" \| "activated", "name": "...", "text": "ability text", "targets": [45, 46], "power": 2, "toughness": 2}` (`power`/`toughness` for a creature spell, as on `move`) |
-| `stack_resolve` / `stack_fizzle` / `stack_countered` | printed (`stack_resolve`, `stack_fail`, `counter`) | — | `{"stack_id": "s17"}` |
+| `stack_start` | silent | start only, no change to the displayed stack | `{"stack_id":"s17"}` |
+| `stack_targets` | ability | later submission, replace both target lists in the viewer | `{"stack_id":"s17","targets":[45],"target_seats":[2]}` (missing lists are empty) |
+| `stack_resolve` / `stack_fizzle` / `stack_countered` | silent or printed (`stack_resolve`, `stack_fail`, `counter`) | — | `{"stack_id": "s17"}` |
 | `attack` | printed (`attack`) | `seat_id` = attacking seat | `{"object_ids": [1, 2], "target_seat": 2}` (or `"target_object_id"` for a planeswalker/battle) |
 | `block` | printed per confirmed pair from v4, silent on older games | `seat_id` = blocking seat | `{"pairs": [{"blocker": 9, "attacker": 1}]}` |
 | `damage` | printed (`combat_damage`, `damage`) | `object_id` = source, `target_object_id` or `seat_id` of the damaged player, `amount` | `{"combat": true, "target_seat": 2}` |
@@ -662,3 +682,18 @@ menu-bar items. A bookmark's Open in replay on the game page's Bookmarks block
 (returning to the game page) and in the Review page's Game details (a new
 tab). All hidden below 900 px; the bookmark lists themselves (turn, time and
 note) still show.
+
+## Evidence rules for new recorded games
+
+A spell push may include its Arena stack instance (`instance`) for comparison within a game. A stack push may include a public ability ID (`ability_id`), object targets
+and player targets (`target_seats`, Arena seat numbers). Descriptions are
+optional. A `stack_targets` event replaces both target lists by stack ID at submission time. A silent `stack_start` row marks the start of resolution and
+leaves the item open. Only completion or a Resolve transfer establishes
+success. A departure without an established outcome uses `stack_fizzle`
+with `uncertain: true`. This removes the item without attributing a cause.
+Concession does not close outstanding items. A public spell still awaiting
+commitment can carry `proposed: true` on its silent push. It is excluded
+from plays and statistics. Selected mode IDs live in `mode_ids` on a
+choice row. Moves can carry the original bounded category code alongside
+the normalized reason. All fields are optional for existing histories.
+Identity at each observation is limited to what the local seat can see.

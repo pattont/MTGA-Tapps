@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from .card_visibility import visible_object
 from .analytics_persistence import analytics_card_base_name
 from .replay_capture import replay_safe
 from .state import CardEvent
@@ -27,6 +28,19 @@ class TrackerStackMixin:
         except (TypeError, ValueError):
             return None
 
+    def _accepts_stack_cost(self, instance_id, seat, *, spell_only=False) -> bool:
+        # Pending lasts through resolution, including any prompts. Once Arena
+        # starts resolving this item, a move it causes is no longer a cast cost.
+        item = self.game_state.stack_items.get(self._stack_key(instance_id))
+        return bool(
+            item
+            and item.get("status") == "pending"
+            and not item.get("started")
+            and seat in (1, 2)
+            and item.get("seat") == seat
+            and (item.get("kind") == "spell" or (not spell_only and item.get("activated")))
+        )
+
     def _register_stack_item(
         self,
         instance_id: Optional[int],
@@ -48,7 +62,7 @@ class TrackerStackMixin:
         for key in pending_keys:
             self.game_state.stack_items[key]["show_lifecycle"] = True
         item = self.game_state.stack_items.get(stack_key)
-        if not isinstance(item, dict) or item.get("status") not in {"pending", "resolved", "countered", "fizzled"}:
+        if not isinstance(item, dict) or item.get("status") != "pending":
             stats = self._seat_stack_stats(seat_id)
             if stats is not None:
                 stats["put_on_stack"] += 1
@@ -60,16 +74,14 @@ class TrackerStackMixin:
             "status": "pending",
             "show_lifecycle": bool(pending_keys) or (isinstance(item, dict) and bool(item.get("show_lifecycle"))),
         }
-        # Replay: the cast/ability line just printed becomes this item's
-        # stack_push (stack id, source object, targets).
-        self._replay_stack_push(instance_id, stack_key, seat_id=seat_id, kind=kind)
+        if kind == "spell":
+            # A proposal can be confirmed in the same batch as submission.
+            # The push already carries that TargetSpec.
+            self.game_state.stack_items[stack_key]["targets"] = self._target_ids_for_instance(
+                instance_id
+            )
+            self._replay_stack_push(instance_id, stack_key, seat_id=seat_id, kind=kind)
         return stack_key
-
-    def _is_mana_ability_stack_item(self, item: Dict[str, Any]) -> bool:
-        """Return True for mana abilities that should not produce stack failure noise."""
-        if item.get("kind") != "ability":
-            return False
-        return self._is_mana_ability_text(str(item.get("label") or ""))
 
     def _emit_stack_item_status(
         self,
@@ -109,12 +121,6 @@ class TrackerStackMixin:
             status_text = "[resolution unknown]"
             style = "stack_unknown"
             stat_key = "unknown"
-        elif status == "fizzled_targets":
-            # Arena moved it off the stack unresolved: its targets were gone.
-            status_text = "[fizzled]"
-            style = "stack_fail"
-            stat_key = "fizzled"
-            status = "fizzled"
         else:
             return False
 
@@ -166,7 +172,7 @@ class TrackerStackMixin:
         self._file_played_card(event, seat_id, card_obj, cast_from=cast_from)
         self.game_state.seen_instance_ids.add(int(instance_id))
         self.game_state.seen_instance_ids.add(int(canonical_instance_id))
-        self._count_played_card_roles(seat_id, grp_id)
+        self._count_played_card_roles(seat_id, grp_id, canonical_instance_id)
 
     @staticmethod
     def _played_by_non_owner(seat_id: Any, card_obj: Optional[Dict[str, Any]]) -> bool:
@@ -243,7 +249,9 @@ class TrackerStackMixin:
             borrowed = (getattr(g, "borrowed_card_events", {}) or {}).get(int(seat_id), [])
         return list(own) + list(borrowed or [])
 
-    def _count_played_card_roles(self, seat_id: Optional[int], grp_id: Optional[int]) -> None:
+    def _count_played_card_roles(
+        self, seat_id: Optional[int], grp_id: Optional[int], source=None
+    ) -> None:
         """Bump removal/wipe/bounce played counters for a classified cast."""
         if grp_id is None:
             return
@@ -256,16 +264,14 @@ class TrackerStackMixin:
         if "wipe" in roles:
             stats["wipes_played"] += 1
         if "threshold_wipe" in roles:
-            # A conditional sweeper (Fire Magic, mass -X/-X, type-qualified
-            # destruction) is judged by its OUTCOME: snapshot the board's
-            # creatures now, decide wipe-vs-removal once the dust settles
-            # (next turn header / game end). Design ruling 2026-08-29: a
-            # wipe removes everything; killing part of the board is removal.
+            # This is an estimate of spell role, never proof of a kill.
             self.game_state.pending_threshold_wipes.append(
                 {
                     "seat_id": seat_id,
                     "turn": self.game_state.turn_number or 0,
                     "census": self._battlefield_creature_census(),
+                    "source": source,
+                    "departures": set(),
                 }
             )
         if "bounce" in roles:
@@ -285,17 +291,11 @@ class TrackerStackMixin:
             if battlefield is None and snap.get("zoneId") is None:
                 continue
             if "CardType_Creature" in (snap.get("cardTypes") or []):
-                census.add(int(instance_id))
+                census.add(self._canonical_instance_id(instance_id))
         return census
 
     def _settle_threshold_wipes(self, *, force: bool = False) -> None:
-        """Resolve pending conditional sweepers into wipe or removal.
-
-        Called at each new turn header (all of the previous turn's deaths
-        have been processed by then) and at game end. Board cleared — every
-        creature from the cast-time census gone — counts as a wipe;
-        any survivor (or an empty board at cast) counts as removal.
-        """
+        """Estimate a wipe only when the spell accounts for the entire census."""
         if not self.game_state.pending_threshold_wipes:
             return
         current_turn = self.game_state.turn_number or 0
@@ -308,8 +308,11 @@ class TrackerStackMixin:
             if stats is None:
                 continue
             census = entry.get("census") or set()
-            survivors = census & self._battlefield_creature_census()
-            if census and not survivors:
+            if (
+                census
+                and census <= entry["departures"]
+                and not census & self._battlefield_creature_census()
+            ):
                 stats["wipes_played"] += 1
             else:
                 stats["removal_played"] += 1
@@ -344,7 +347,7 @@ class TrackerStackMixin:
         merged.update(canonical_current)
         merged.update(snapshot_obj)
         merged.update(current_obj)
-        return merged
+        return visible_object(merged, self.game_state.player_seat_id)
 
     def _flush_pending_spell_cast(
         self,
@@ -405,7 +408,7 @@ class TrackerStackMixin:
             "cast",
         )
         self._register_stack_item(
-            canonical_source_id,
+            source_id,
             seat_id=determining_seat,
             label=f"[{track_name}]{target_str}",
             kind="spell",

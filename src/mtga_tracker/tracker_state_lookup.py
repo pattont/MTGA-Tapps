@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import sqlite3
 from typing import Any, Dict, List, Optional, Set
 
+from .card_visibility import visible_object
 from .annotations import _first_int
 from .replay_capture import ReplayFact, replay_safe, stat_value
 
@@ -43,8 +43,10 @@ class TrackerStateLookupMixin:
                 return inner
         return None
 
-    def _snapshot_game_objects(self, game_objects: List[Dict[str, Any]]) -> None:
-        """Persist latest known gameObject fields for later combat/summary lookups."""
+    def _snapshot_game_objects(self, game_objects: List[Dict[str, Any]]) -> List[int]:
+        """Remember snapshots and return public in-place controller changes."""
+        changed = []
+        battlefield = self.game_state.battlefield_zone_id or 28
         max_snapshots = 4000
         trim_batch = 200
         # Replay: tap and P/T changes ride the same loop (no second pass).
@@ -70,71 +72,30 @@ class TrackerStateLookupMixin:
             ):
                 previous = {}
                 self.game_state.instance_roots.pop(instance_id, None)
+            if (
+                obj.get("zoneId") == previous.get("zoneId") == battlefield
+                and obj.get("controllerSeatId") != previous.get("controllerSeatId")
+                and previous.get("controllerSeatId") in (1, 2)
+                and obj.get("ownerSeatId") == previous.get("ownerSeatId")
+                and obj.get("grpId") == previous.get("grpId")
+                and obj.get("visibility") == previous.get("visibility") == "Visibility_Public"
+                and not previous.get("isFacedown")
+            ):
+                changed.append(instance_id)
             snap = previous.copy()
             snap.update({k: v for k, v in obj.items() if v is not None})
+            snap = visible_object(snap, self.game_state.player_seat_id)
             self._maybe_log_identity_change(int(instance_id), previous, snap)
             self.game_state.object_snapshots[instance_id] = snap
             if capturing:
-                self._replay_observe_object(int(instance_id), obj)
+                self._replay_observe_object(
+                    int(instance_id), visible_object(obj, self.game_state.player_seat_id)
+                )
         # Keep snapshot map bounded across long sessions.
         if len(self.game_state.object_snapshots) > max_snapshots:
             for old_id in list(self.game_state.object_snapshots.keys())[:trim_batch]:
                 self.game_state.object_snapshots.pop(old_id, None)
-        if self.game_state.unresolved_target_ids:
-            self._resolve_pending_target_names()
-
-    def _register_unresolved_target(self, instance_id: Any) -> str:
-        """Remember a target we can only print as "[ID: N]" — the object was
-        still hidden when the line logged (e.g. a graveyard card Arena had
-        only listed by id). Once the object's identity arrives, the recorded
-        lines are patched in place (see _resolve_pending_target_names)."""
-        token = f"ID: {instance_id}"
-        try:
-            self.game_state.unresolved_target_ids[int(instance_id)] = token
-        except (TypeError, ValueError):
-            pass
-        return token
-
-    def _resolve_pending_target_names(self) -> None:
-        """Fill in "[ID: N]" placeholders whose objects have since revealed."""
-        for instance_id, token in list(self.game_state.unresolved_target_ids.items()):
-            obj = self._lookup_object(instance_id)
-            if not obj:
-                continue
-            label = self._object_display_label(obj, instance_id)
-            if not label or label.startswith("ID "):
-                continue
-            self.game_state.unresolved_target_ids.pop(instance_id, None)
-            self._patch_recorded_target(token, label)
-
-    def _patch_recorded_target(self, token: str, label: str) -> None:
-        """Rewrite an "[ID: N]" placeholder to the real card name everywhere
-        it was recorded: pending stack-item labels (so a later resolve line
-        prints correctly) and the persisted timeline/console rows."""
-        needle = f"[{token}]"
-        replacement = f"[{label}]"
-        for item in self.game_state.stack_items.values():
-            if isinstance(item, dict) and needle in str(item.get("label") or ""):
-                item["label"] = str(item["label"]).replace(needle, replacement)
-        # Rows not yet flushed from the per-message buffer get the same fix.
-        patch_buffered = getattr(self, "_replay_patch_buffered_text", None)
-        if patch_buffered is not None:
-            patch_buffered(needle, replacement)
-        try:
-            game_id = self._current_game_id() if self.game_state.game_start_time else None
-        except Exception:
-            game_id = None
-        if not game_id:
-            return
-        try:
-            self._analytics_store().patch_event_texts(
-                session_id=self.session_id,
-                game_id=game_id,
-                needle=needle,
-                replacement=replacement,
-            )
-        except (AttributeError, OSError, sqlite3.Error):
-            return
+        return changed
 
     def _remove_deleted_instances(self, deleted_instance_ids: Any) -> None:
         """Purge deleted object ids from snapshot and combat caches."""
@@ -222,6 +183,7 @@ class TrackerStateLookupMixin:
 
     def _object_display_name(self, obj: Dict[str, Any], instance_id: Optional[int]) -> str:
         """Return best-effort card/permanent display name for a game object."""
+        obj = visible_object(obj, self.game_state.player_seat_id)
         grp_id = obj.get("grpId") or obj.get("overlayGrpId") or obj.get("objectSourceGrpId")
         if obj.get("type") == "GameObjectType_Ability" and obj.get("objectSourceGrpId"):
             # An ability's grpId is the ability itself ("Card #168506" for

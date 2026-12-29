@@ -30,7 +30,7 @@ class TrackerRevealsMixin:
             return "Return"
         return category
 
-    def _return_departures(self, annotations, objects, zones) -> Dict[int, dict]:
+    def _return_departures(self, annotations, objects, zones, originals) -> Dict[int, dict]:
         """Pair visible battlefield departures with their new hand ids for this batch only.
 
         Arena can omit the destination object and supply a reveal proxy instead.
@@ -45,11 +45,6 @@ class TrackerRevealsMixin:
         ]
         if not returns:
             return {}
-        departures = {}
-        for ann in annotations:
-            if "AnnotationType_ObjectIdChanged" in (ann.get("type") or []):
-                ids = AnnotationDetails.from_annotation(ann)
-                departures[ids.new_instance_id] = objects.get(ids.orig_instance_id)
         cards = {}
         proxies = Counter()
         # A double-faced permanent can return on its other face. Only a
@@ -82,7 +77,7 @@ class TrackerRevealsMixin:
         for ann in returns:
             move = AnnotationDetails.from_annotation(ann)
             new = ann["affectedIds"][0]
-            old = departures.get(new)
+            old = objects.get(originals.get(new))
             if not old or self._replay_zone_name(move.zone_src, zones) != "battlefield":
                 continue
             if self._replay_zone_name(move.zone_dest, zones) != "hand":

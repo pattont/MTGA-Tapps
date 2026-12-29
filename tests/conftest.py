@@ -1,6 +1,8 @@
 """Suite-wide test isolation."""
 
 from datetime import datetime
+from pathlib import Path
+import sys
 
 import pytest
 
@@ -13,6 +15,25 @@ from mtga_tracker import (
     log_timestamp,
     settings,
 )
+
+
+def pytest_configure(config):
+    """Coordinate local macOS full runs, including direct python -m pytest."""
+    if sys.platform != "darwin" or config.option.collectonly:
+        return
+    if config.option.keyword or config.option.markexpr or config.getoption("lf", default=False):
+        return
+    root = config.rootpath.resolve()
+    if not any(Path(arg).resolve() in (root, root / "tests") for arg in config.args):
+        return
+
+    from scripts.heavy import CheckBlocked, acquire
+
+    try:
+        lock = acquire("pytest", loopback=True)
+    except CheckBlocked as exc:
+        pytest.exit(str(exc), returncode=exc.code)
+    config.add_cleanup(lock.close)
 
 
 @pytest.fixture(autouse=True)

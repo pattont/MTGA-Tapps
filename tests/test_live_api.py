@@ -286,9 +286,7 @@ def test_patched_event_text_reaches_delta_polls(tmp_path):
     assert not any("[ID: 301]" in text for text in texts)
 
 
-def test_unresolved_target_patches_on_reveal(tmp_path):
-    """Tracker side: a snapshot carrying the hidden object's identity
-    rewrites the recorded line and any pending stack label."""
+def test_later_reveal_cannot_rewrite_earlier_target(tmp_path):
     from mtga_tracker.state import GameState
     from mtga_tracker.tracker_state_lookup import TrackerStateLookupMixin
 
@@ -329,16 +327,21 @@ def test_unresolved_target_patches_on_reveal(tmp_path):
             return store
 
     stub = Stub()
-    assert stub._register_unresolved_target(301) == "ID: 301"
-    # Snapshot arrives with the reveal; the placeholder resolves everywhere.
     stub._snapshot_game_objects(
-        [{"instanceId": 301, "grpId": 94149, "cardTypes": ["CardType_Instant"]}]
+        [
+            {
+                "instanceId": 301,
+                "grpId": 94149,
+                "visibility": "Visibility_Public",
+                "cardTypes": ["CardType_Instant"],
+            }
+        ]
     )
-    assert stub.game_state.unresolved_target_ids == {}
-    assert stub.game_state.stack_items[448]["label"] == "[Flashback (Instant)] -> [Boros Charm]"
+    assert stub._object_display_label(stub._lookup_object(301), 301) == "Boros Charm"
+    assert "ID: 301" in stub.game_state.stack_items[448]["label"]
     row = store.connect().execute("SELECT text FROM game_events WHERE game_id = 'G1'").fetchone()
     store.close()
-    assert row[0] == "Opponent: cast [Flashback (Instant)] -> [Boros Charm]"
+    assert row[0] == "Opponent: cast [Flashback (Instant)] -> [ID: 301]"
 
 
 def test_live_color_index_survives_missing_arena_color_column():

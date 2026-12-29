@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from datetime import datetime
@@ -10,6 +11,67 @@ from collections import Counter
 from .compare import additions, compare, heartbeat, latest, read_db, snapshot, source_facts
 
 SETTLE_SECONDS = 15
+
+
+def capture_build(root, version):
+    """Identify local edits even when two builds share a dirty git version."""
+    digest = hashlib.sha256()
+    files = [root / "scripts/parser_shadow.py"]
+    for directory in ("src/mtga_tracker", "scripts/parser_validation"):
+        files.extend(sorted((root / directory).glob("*.py")))
+    for path in files:
+        if path.name != "_version.py":
+            digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+            digest.update(path.read_bytes() + b"\0")
+    return f"{version.split('+')[0]}+{digest.hexdigest()[:12]}"
+
+
+def trial(games):
+    """Newest first, one entry per Arena match/game. Never certify a release."""
+    counts = Counter()
+    formats, lengths, failures, exclusions = Counter(), Counter(), Counter(), Counter()
+    consecutive = True
+    for game in games:
+        status = game["status"]
+        counts[status] += 1
+        if status == "excluded":
+            exclusions.update(game.get("notes") or ["Unspecified"])
+        if status in ("waiting", "excluded"):
+            continue
+        if not game["evidence"]:
+            counts["missing_evidence"] += 1
+        if game["duplicate"]:
+            counts["duplicates"] += 1
+        if game["inherited"]:
+            counts["inherited"] += 1
+        if game["old_id"] and game["new_id"] and game["evidence"] and not game["duplicate"]:
+            counts["eligible"] += 1
+            formats[game["format"] or "Unknown"] += 1
+            lengths[str(game["best_of"] or "Unknown")] += 1
+            counts["sideboards"] += int(game["sideboard_checked"])
+            counts["checks"] += game["checks"]
+        else:
+            consecutive = False
+        if status in ("regression", "review"):
+            consecutive = False
+            failures.update(
+                {
+                    row["label"].split(" · T")[0]
+                    for row in game["rows"]
+                    if row["status"] in ("review", "regression")
+                }
+                or {"Other review"}
+            )
+        counts["unknown_outcomes"] += game["unknown_outcomes"]
+        if consecutive:
+            counts["consecutive"] += 1
+    return dict(
+        counts=counts,
+        formats=formats,
+        best_of=lengths,
+        exclusions=exclusions,
+        repeats={name: n for name, n in failures.items() if n > 1},
+    )
 
 
 def is_online(row):
@@ -42,7 +104,7 @@ def report(entry, old, new, now):
             quality=new["quality"] if new else {},
         )
     raw = entry.get("raw", {})
-    if entry.get("excluded") and not old and not new:
+    if entry.get("excluded") and not new and (not old or entry["excluded"] == "Joined mid-game"):
         item.update(status="excluded", notes=[entry["excluded"]])
     elif old and new:
         item.update(compare(old, new, raw))
@@ -73,6 +135,24 @@ def report(entry, old, new, now):
     if entry.get("duplicate"):
         item["status"] = "review"
         item["notes"].append("More than one game has the same Arena match and game number.")
+    facts = new["facts"] if new else {}
+    item.update(
+        evidence={"Turns", "Result", "Local seat", "Main deck"} <= raw.keys(),
+        checks=sum(key in facts for key in raw if key != "Ended before deal"),
+        best_of=facts.get("Best of"),
+        sideboard_checked="Sideboard" in raw and raw["Sideboard"] == facts.get("Sideboard"),
+        unknown_outcomes=facts.get("Unknown stack outcomes", 0),
+        duplicate=bool(entry.get("duplicate")),
+        inherited=[
+            key
+            for key, value in raw.items()
+            if old
+            and new
+            and key != "Ended before deal"
+            and key in old["facts"]
+            and old["facts"][key] == facts.get(key) != value
+        ],
+    )
     return item
 
 
@@ -185,7 +265,17 @@ class Monitor:
             {**item, "rows": [row for row in item["rows"] if row["status"] != "match"]}
             for item in (self.results[k] for k in ordered)
         ]
-        latest_report = {"games": summary, "audit": self.audit if self.audit_due is None else None}
+        grouped = {self.version: []}
+        for item in summary:
+            grouped.setdefault(item["version"] or "unversioned", []).append(item)
+        builds = {key: trial(items) for key, items in grouped.items()}
+        latest_report = {
+            "games": summary,
+            "audit": self.audit if self.audit_due is None else None,
+            "builds": builds,
+            "current": self.version,
+            "reader_errors": evidence.errors,
+        }
         if latest_report != self.last_summary:
             target = self.path.with_name("comparisons.json")
             tmp = target.with_suffix(".tmp")
@@ -196,6 +286,7 @@ class Monitor:
             health=health,
             audit=self.audit if self.audit_due is None else None,
             version=self.version,
+            builds=builds,
             errors=evidence.errors,
             activity=self.log_activity,
             games=[self.results[key] for key in ordered],

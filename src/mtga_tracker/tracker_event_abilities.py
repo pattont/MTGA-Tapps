@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Set
 
 from .annotations import AnnotationDetails
-from .replay_capture import ReplayFact
+from .replay_capture import ReplayFact, replay_safe
 from .revealed_cards import is_known_card_name
 
 
@@ -18,88 +18,151 @@ class TrackerAbilitiesMixin:
         affector_id: Optional[int],
         game_objects_by_id: Dict[int, Dict[str, Any]],
         user_action_instance_ids: Optional[Set[int]],
+        *,
+        selecting_targets: bool = False,
     ) -> None:
         """Track ability instance source and emit non-user-action ability text when useful."""
         if not affected_ids or affector_id is None:
             return
         ability_instance_id = int(affected_ids[0])
-        # A fresh creation may reuse an ID after an omitted deletion.
-        self.game_state.pending_triggers.pop(ability_instance_id, None)
-        self.game_state.ability_instance_sources[ability_instance_id] = int(affector_id)
-        if ability_instance_id in (user_action_instance_ids or set()):
+        game = self.game_state
+        iid = ability_instance_id
+        game.pending_triggers.pop(iid, None)
+        game.ability_instance_sources[iid] = int(affector_id)
+        if iid in (user_action_instance_ids or ()):
             return
-
-        ability_obj = self._lookup_object(ability_instance_id, game_objects_by_id)
-        source_obj = self._lookup_object(int(affector_id), game_objects_by_id)
-        source_grp_id = source_obj.get("grpId") or ability_obj.get("objectSourceGrpId")
-        owner_seat = (
-            ability_obj.get("controllerSeatId")
-            or ability_obj.get("ownerSeatId")
-            or source_obj.get("controllerSeatId")
-            or source_obj.get("ownerSeatId")
+        ability = self._lookup_object(iid, game_objects_by_id)
+        source = self._lookup_object(int(affector_id), game_objects_by_id)
+        grp = ability.get("grpId")
+        if self._is_activated_ability_grp(grp):
+            # A deferred activation is confirmed by UserActionTaken.
+            return
+        seat = (
+            ability.get("controllerSeatId")
+            or source.get("controllerSeatId")
+            or ability.get("ownerSeatId")
+            or source.get("ownerSeatId")
         )
-        ability_grp_id = ability_obj.get("grpId")
-        if self._is_activated_ability_grp(ability_grp_id):
-            # Arena can put an activated ability on the stack one message before
-            # its UserActionTaken (Station: the creature to tap is chosen in
-            # between). That annotation prints it; printing here too doubled it.
+        if not self._is_tracked_seat(seat):
             return
-        ability_text = self._ability_text_for(source_grp_id, ability_grp_id)
-        if (
-            source_grp_id is not None
-            and owner_seat in (self.game_state.player_seat_id, self.game_state.opponent_seat_id)
-            and self._should_log_ability_text(source_obj, ability_text)
-        ):
-            card_name = self.card_db.get_card_name(int(source_grp_id))
-            normalized_ability_text = self._normalize_ability_text(ability_text)
-            self.game_state.ability_instance_action_texts[ability_instance_id] = (
-                normalized_ability_text
+        stacked = self._on_public_stack(iid, ability)
+        if not stacked:
+            # Bare creations include mana production and cancelled triggers.
+            # A pending object may be promoted by a later listing or resolution.
+            if ability.get("zoneId") is not None or selecting_targets:
+                game.pending_triggers[iid] = (seat, grp)
+            elif grp:
+                self._describe_unstacked(seat, source, grp)
+            return
+        self._emit_stack_ability(iid, seat, grp, source, selecting=selecting_targets)
+
+    def _on_public_stack(self, iid, ability):
+        return (
+            self._replay_zone_name(ability.get("zoneId")) == "stack"
+            or iid in self.game_state.listed_stack
+        )
+
+    def _describe_unstacked(self, seat, source, grp, targets=None):
+        # Older sparse messages can supply a useful label, but no stack evidence.
+        text = self._ability_text_for(source.get("grpId"), grp)
+        if self._should_log_ability_text(source, text):
+            name = self.card_db.get_card_name(source["grpId"])
+            self._emit_ability_event(
+                "",
+                seat,
+                name,
+                text,
+                target_text=self._ability_target_suffix(targets, {}),
+                turn_override=self._flush_pending_active_turn_header()
+                or self._ability_turn_override(seat),
             )
-            label = f"[{card_name}] - {normalized_ability_text}"
-            pending_zone = self.game_state.pending_zone_id
-            if pending_zone is not None and ability_obj.get("zoneId") == pending_zone:
-                # Arena can discard a trigger before it ever reaches the stack.
-                self.game_state.pending_triggers[ability_instance_id] = (owner_seat, label)
-                return
-            self._emit_trigger(ability_instance_id, owner_seat, label)
 
-    def _emit_trigger(self, ability_instance_id: int, owner_seat: int, label: str) -> None:
-        active_turn_override = self._flush_pending_active_turn_header()
-        turn_override = active_turn_override or self._ability_turn_override(owner_seat)
-        if active_turn_override is None:
-            self._flush_pending_turn_header_for_seat(owner_seat)
-        self._print_event(
-            self._format_actor_event("", owner_seat, label, turn_override=turn_override),
-            "ability",
+    def _emit_stack_ability(self, iid, seat, grp, source, *, activated=False, selecting=False):
+        game = self.game_state
+        key = self._stack_key(iid)
+        if game.stack_items.get(key, {}).get("status") == "pending":
+            return
+        source_grp = source.get("grpId")
+        text = self._ability_text_for(source_grp, grp)
+        description = self._normalize_ability_text(text) or (
+            "Activated ability" if activated else "Triggered ability"
         )
+        name = self.card_db.get_card_name(source_grp) if source_grp else None
+        label = f"[{name}] - {description}" if is_known_card_name(name) else description
+        targets = [] if selecting else self._target_ids_for_instance(iid)
+        label += self._ability_target_suffix(targets, {})
+        active = self._flush_pending_active_turn_header()
+        turn = active or self._ability_turn_override(seat)
+        if active is None:
+            self._flush_pending_turn_header_for_seat(seat)
         self._register_stack_item(
-            ability_instance_id,
-            seat_id=owner_seat,
-            label=label,
-            kind="ability",
-            turn_override=turn_override,
+            iid, seat_id=seat, label=label, kind="ability", turn_override=turn
+        )
+        item = game.stack_items[key]
+        item["activated"] = activated
+        item["targets"] = targets
+        fact = self._replay_stack_push(
+            iid, key, seat_id=seat, kind="ability", ability=(grp, description, activated, targets)
+        )
+        self._print_event_fact(
+            self._format_actor_event("", seat, label, turn_override=turn), "ability", fact
         )
 
     def _promote_trigger(self, instance_id: int) -> None:
-        trigger = self.game_state.pending_triggers.pop(instance_id, None)
-        if trigger:
-            self._emit_trigger(instance_id, *trigger)
-
-    def _observe_trigger_stack(self, zones: dict, objects: dict) -> None:
         game = self.game_state
-        for zone_id, zone in zones.items():
-            if zone.get("type") == "ZoneType_Pending":
-                game.pending_zone_id = zone_id
-            elif zone.get("type") == "ZoneType_Stack" and game.pending_triggers:
-                # Arena lists the top first. Replay pushes from the bottom up.
-                for instance in reversed(zone.get("objectInstanceIds") or []):
-                    self._promote_trigger(instance)
+        trigger = game.pending_triggers.pop(instance_id, None)
+        if trigger:
+            seat, grp = trigger
+            source = self._lookup_object(game.ability_instance_sources.get(instance_id))
+            self._emit_stack_ability(instance_id, seat, grp, source)
+
+    @replay_safe()
+    def _submitted_targets(self, iid):
+        key = self._stack_key(iid)
+        item = self.game_state.stack_items.get(key)
+        targets = self._target_ids_for_instance(iid)
+        if not item or item["status"] != "pending" or not targets or item.get("targets") == targets:
+            return
+        item["targets"] = targets
+        stack_id = self._replay_state().stack_ids.get(key)
+        if not stack_id:
+            return
+        payload = {"stack_id": stack_id}
+        self._replay_targets(payload, targets)
+        # Name only targets visible now. Keep the original action intact.
+        seat = item["seat"]
+        label = "selected targets" + self._ability_target_suffix(targets, {})
+        self._print_event_fact(
+            self._format_actor_event("", seat, label),
+            "ability",
+            ReplayFact("stack_targets", seat_id=seat, controller_seat=seat, payload=payload),
+        )
+
+    def _observe_trigger_stack(self, zones: dict, objects: dict, annotations: list) -> None:
+        game = self.game_state
+        game.listed_stack = [
+            iid
+            for z in zones.values()
+            if z.get("type") == "ZoneType_Stack"
+            for iid in reversed(z.get("objectInstanceIds") or [])
+        ]
         if not game.pending_triggers:
             return
-        for instance in list(game.pending_triggers):
-            obj = objects.get(instance) or {}
-            if self._replay_zone_name(obj.get("zoneId")) == "stack":
-                self._promote_trigger(instance)
+        for ann in annotations:
+            if isinstance(ann, dict) and any(
+                tag in (ann.get("type") or [])
+                for tag in (
+                    "AnnotationType_UserActionTaken",
+                    "AnnotationType_AbilityInstanceCreated",
+                )
+            ):
+                for iid in ann.get("affectedIds") or []:
+                    game.pending_triggers.pop(iid, None)
+        for iid in game.listed_stack:
+            self._promote_trigger(iid)
+        for iid in list(game.pending_triggers):
+            if self._on_public_stack(iid, objects.get(iid) or {}):
+                self._promote_trigger(iid)
 
     def _ability_text_for(self, source_grp_id: Any, ability_grp_id: Any) -> Optional[str]:
         """Return an ability's text, looked up on its source card first.
@@ -111,7 +174,13 @@ class TrackerAbilitiesMixin:
         """
         if source_grp_id is None or ability_grp_id is None:
             return None
-        text = self.card_db.get_card_ability_text(int(source_grp_id), int(ability_grp_id))
+        try:
+            return self._ability_label(int(source_grp_id), int(ability_grp_id))
+        except (LookupError, TypeError, ValueError, OSError):
+            return None
+
+    def _ability_label(self, source_grp_id, ability_grp_id):
+        text = self.card_db.get_card_ability_text(source_grp_id, ability_grp_id)
         if text:
             return text
         get_text = getattr(self.card_db, "get_ability_text", None)
@@ -142,14 +211,33 @@ class TrackerAbilitiesMixin:
         source = self.game_state.ability_instance_sources.pop(ability_instance_id, None)
         if source is not None:
             self.game_state.deleted_ability_sources[ability_instance_id] = source
-        self.game_state.ability_instance_action_texts.pop(ability_instance_id, None)
         self.game_state.instance_target_ids.pop(ability_instance_id, None)
+
+    def _ability_target_suffix(self, target_ids: List[int], game_objects_by_id: dict) -> str:
+        target_str = ""
+        if target_ids:
+            target_names = []
+            for t_id in target_ids:
+                if t_id == self.game_state.player_seat_id:
+                    target_names.append("[you]")
+                elif t_id == self.game_state.opponent_seat_id:
+                    target_names.append("[opponent]")
+                else:
+                    t_obj = self._lookup_object(t_id, game_objects_by_id)
+                    if t_obj:
+                        target_names.append(f"[{self._object_display_label(t_obj, t_id)}]")
+                    else:
+                        target_names.append(f"[ID {t_id}]")
+            if target_names:
+                target_str = f" -> {', '.join(target_names)}"
+        return target_str
 
     def _handle_user_action_taken(
         self,
         affected_ids: List[int],
         details: List[Dict[str, Any]],
         game_objects_by_id: Dict[int, Dict[str, Any]],
+        actor=None,
     ) -> None:
         """Handle explicit user action annotations for activated abilities."""
         if not affected_ids:
@@ -170,6 +258,7 @@ class TrackerAbilitiesMixin:
                     target_ids.extend([tid for tid in target_list if tid is not None])
 
         ability_instance_id = int(affected_ids[0])
+        self.game_state.pending_triggers.pop(ability_instance_id, None)
         if not target_ids:
             target_ids = self._target_ids_for_instance(ability_instance_id)
         if self._flush_pending_spell_cast(ability_instance_id, game_objects_by_id):
@@ -180,55 +269,29 @@ class TrackerAbilitiesMixin:
             if source_instance_id is not None
             else {}
         )
-        source_grp_id = source_obj.get("grpId")
-        owner_seat = source_obj.get("ownerSeatId")
-        ability_text = self._ability_text_for(source_grp_id, ability_grp_id)
-        if not (
-            source_obj
-            and owner_seat in (self.game_state.player_seat_id, self.game_state.opponent_seat_id)
-            and self._should_log_ability_text(source_obj, ability_text)
-        ):
+        if source_instance_id is None:
             return
-
-        dedupe_key = (ability_instance_id, int(ability_grp_id), int(source_instance_id))
-        if dedupe_key in self.game_state.logged_ability_actions:
+        ability = self._lookup_object(ability_instance_id, game_objects_by_id)
+        seat = (
+            actor
+            if self._is_tracked_seat(actor)
+            else (
+                ability.get("controllerSeatId")
+                or source_obj.get("controllerSeatId")
+                or ability.get("ownerSeatId")
+                or source_obj.get("ownerSeatId")
+            )
+        )
+        if not self._is_tracked_seat(seat):
             return
-        self.game_state.logged_ability_actions.add(dedupe_key)
-        active_turn_override = self._flush_pending_active_turn_header()
-        if active_turn_override is None:
-            self._flush_pending_turn_header_for_seat(owner_seat)
-        card_name = self.card_db.get_card_name(int(source_grp_id))
-        normalized_ability_text = self._normalize_ability_text(ability_text)
-        self.game_state.ability_instance_action_texts[ability_instance_id] = normalized_ability_text
-        target_str = ""
+        grp = ability_grp_id or ability.get("grpId")
+        if not self._on_public_stack(ability_instance_id, ability):
+            if grp and ability_instance_id not in self.game_state.instant_abilities:
+                self._describe_unstacked(seat, source_obj, grp, target_ids)
+            return
         if target_ids:
-            target_names = []
-            for t_id in target_ids:
-                if t_id == self.game_state.player_seat_id:
-                    target_names.append("[you]")
-                elif t_id == self.game_state.opponent_seat_id:
-                    target_names.append("[opponent]")
-                else:
-                    t_obj = self._lookup_object(t_id, game_objects_by_id)
-                    if t_obj:
-                        target_names.append(f"[{self._object_display_label(t_obj, t_id)}]")
-                    else:
-                        target_names.append(f"[ID {t_id}]")
-            if target_names:
-                target_str = f" -> {', '.join(target_names)}"
-        turn_override = active_turn_override or self._ability_turn_override(owner_seat)
-        label = f"[{card_name}] - {normalized_ability_text}{target_str}"
-        self._print_event(
-            self._format_actor_event("", owner_seat, label, turn_override=turn_override),
-            "ability",
-        )
-        self._register_stack_item(
-            ability_instance_id,
-            seat_id=owner_seat,
-            label=label,
-            kind="ability",
-            turn_override=turn_override,
-        )
+            self.game_state.instance_target_ids[ability_instance_id] = target_ids
+        self._emit_stack_ability(ability_instance_id, seat, grp, source_obj, activated=True)
 
     def _handle_resolution_start(
         self,
@@ -236,78 +299,29 @@ class TrackerAbilitiesMixin:
         details: List[Dict[str, Any]],
         game_objects_by_id: Dict[int, Dict[str, Any]],
     ) -> None:
-        """Handle stack item and ability resolution annotations."""
-        resolution_grp_id = None
-        for detail in details:
-            if detail.get("key") == "grpid":
-                resolution_grp_id = detail.get("valueInt32", [None])[0]
-                break
-        ability_instance_id = int(affected_ids[0]) if affected_ids else None
-        if ability_instance_id is not None:
-            stack_item = self.game_state.stack_items.get(self._stack_key(ability_instance_id))
-            if isinstance(stack_item, dict) and stack_item.get("kind") == "spell":
-                self._emit_stack_item_status(ability_instance_id, "resolved")
-                return
-        source_instance_id = (
-            self.game_state.ability_instance_sources.get(ability_instance_id)
-            if ability_instance_id is not None
-            else None
-        )
-        if resolution_grp_id is None or source_instance_id is None:
-            return
-
-        source_obj = self._lookup_object(source_instance_id, game_objects_by_id)
-        source_grp_id = source_obj.get("grpId")
-        owner_seat = source_obj.get("ownerSeatId")
-        ability_text = self._ability_text_for(source_grp_id, resolution_grp_id)
-        if not (
-            owner_seat in (self.game_state.player_seat_id, self.game_state.opponent_seat_id)
-            and self._should_log_ability_text(source_obj, ability_text)
-        ):
-            return
-
-        dedupe_key = (ability_instance_id, int(resolution_grp_id), int(source_instance_id))
-        normalized_ability_text = self._normalize_ability_text(ability_text)
-        target_ids = self._target_ids_for_instance(ability_instance_id)
-        target_id = target_ids[0] if target_ids else None
-        target_obj = self._lookup_object(target_id, game_objects_by_id) if target_id else {}
-        target_objs = (
-            self._target_objects_for_annotation(target_ids, game_objects_by_id)
-            if target_ids
-            else []
-        )
-        target_str = self._format_target_suffix(target_id, target_obj, target_objs)
-        if "target" not in normalized_ability_text.lower():
-            # One mode of a modal trigger resolves at a time; a mode that
-            # targets nothing must not borrow another mode's target.
-            target_str = ""
-        resolution_label = f"[{self.card_db.get_card_name(int(source_grp_id))}] - {normalized_ability_text}{target_str}"
-        if self._emit_stack_item_status(
-            ability_instance_id,
-            "resolved",
-            resolution_label=resolution_label,
-        ):
-            self.game_state.logged_ability_resolutions.add(dedupe_key)
-            return
-        if dedupe_key in self.game_state.logged_ability_resolutions:
-            return
-        prior_text = self.game_state.ability_instance_action_texts.get(ability_instance_id)
-        if prior_text == normalized_ability_text:
-            self.game_state.logged_ability_resolutions.add(dedupe_key)
-            return
-        self.game_state.logged_ability_resolutions.add(dedupe_key)
-        active_turn_override = self._flush_pending_active_turn_header()
-        if active_turn_override is None:
-            self._flush_pending_turn_header_for_seat(owner_seat)
-        card_name = self.card_db.get_card_name(int(source_grp_id))
-        self._emit_ability_event(
-            "✨",
-            owner_seat,
-            card_name,
-            ability_text,
-            target_text=target_str,
-            turn_override=active_turn_override or self._ability_turn_override(owner_seat),
-        )
+        """Starting resolution can open a choice, even just before concession."""
+        for instance in affected_ids or ():
+            key = self._stack_key(instance)
+            item = self.game_state.stack_items.get(key)
+            if not item:
+                source = self._lookup_object(
+                    self.game_state.ability_instance_sources.get(instance), game_objects_by_id
+                )
+                grp = next(
+                    (
+                        d["valueInt32"][0]
+                        for d in details
+                        if d.get("key") == "grpid" and d.get("valueInt32")
+                    ),
+                    None,
+                )
+                seat = source.get("controllerSeatId") or source.get("ownerSeatId")
+                if self._is_tracked_seat(seat) and grp:
+                    # Instance-wide targets cannot identify which mode used them.
+                    self._describe_unstacked(seat, source, grp)
+            if item and item["status"] == "pending" and not item.get("started"):
+                item["started"] = True
+                self._record_replay_stack_status(key, "started")
 
     def _handle_scry_annotation(
         self,
@@ -606,7 +620,7 @@ class TrackerAbilitiesMixin:
                                 t_name = (
                                     self.card_db.get_card_name(t_grp_id)
                                     if t_grp_id
-                                    else f"[{self._register_unresolved_target(t_id)}]"
+                                    else f"[ID: {t_id}]"
                                 )
                                 t_owner_seat = obj.get("ownerSeatId")
                                 t_owner = (
@@ -617,7 +631,7 @@ class TrackerAbilitiesMixin:
                                 target_names.append(f"{t_name} ({t_owner})")
                                 break
                         else:
-                            target_names.append(f"[{self._register_unresolved_target(t_id)}]")
+                            target_names.append(f"[ID: {t_id}]")
 
                 if target_names:
                     target_str = f" targeting {', '.join(target_names)}"

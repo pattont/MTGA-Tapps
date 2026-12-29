@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 
 from scripts.parser_validation.compare import heartbeat, latest, read_db
 from scripts.parser_validation.evidence import RawTail
-from scripts.parser_validation.monitor import Monitor, is_online
+from scripts.parser_validation.monitor import Monitor, capture_build, is_online
 
 
 def choose_primary(explicit, candidates):
@@ -125,7 +125,6 @@ def launch(args, primary, folder):
             super().reset_position()
             if self._identity is None:
                 raise ValueError("Cannot read Player.log.")
-            self.starting_point = self._identity, self.last_position
 
     class Candidate(CardTracker):
         def _start_opponent_archetype_lookup(self, *args, **kwargs):
@@ -135,7 +134,11 @@ def launch(args, primary, folder):
             pass
 
         def _check_if_mid_game(self):
-            super()._check_if_mid_game()
+            skipped = super()._check_if_mid_game()
+            if skipped:
+                exclusions.put((skipped, "Joined mid-game"))
+            # Pin the same opening before the tracker thread starts consuming it.
+            reader.starting_point = reader._identity, reader.last_position
             ready.set()
 
         def _print_game_summary(self):
@@ -193,7 +196,9 @@ def launch(args, primary, folder):
                     if not thread.is_alive():
                         raise RuntimeError("Candidate failed to start.")
                 tail = RawTail(log, *reader.starting_point)
-                monitor = Monitor(primary, shadow, folder / "games.json", tail, __version__)
+                monitor = Monitor(
+                    primary, shadow, folder / "games.json", tail, capture_build(ROOT, __version__)
+                )
                 monitor.cursors.update(old=start, new=prior)
                 url = f"http://127.0.0.1:{server.server_port}/validation"
                 web = threading.Thread(target=server.serve_forever, daemon=True)

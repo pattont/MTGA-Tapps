@@ -559,3 +559,57 @@ passed audit. Check these fixes on the same input before merging.
   Python passed 3,159 tests and five subtests with one skip and the
   documented deselection. All 28 offscreen desktop tests passed. Black
   and whitespace checks passed. No UI or database schema changes.
+
+### December 26 replay review
+
+- Detect public controller changes on the same permanent even when Arena
+  omits the return annotation. Verify the next attack against the board.
+- Capture targeted triggers on the stack before responses and retain
+  their targets and resolution order.
+- Preserve unresolved items at game end. Check the comparison tool and
+  replay all six games in whole-file and split reads.
+
+### December 26 verification
+
+Tested the parser-integration working tree based on cf07f0d, including
+the existing local test coordination changes. Used private temporary
+databases throughout. Kept the running readers and saved games unchanged.
+
+- Game 3, turns 6–7. The Wrath of Khan and Zack Fair target the same
+  Samut. Zack Fair resolves first. One public control change appears in
+  each direction, with the second before the opponent's attack. Neither
+  change adds a play.
+- Across five games, nine late notes became nine targeted trigger pushes
+  with nine observed resolutions. The six feeds gained seven visible
+  lines in total. A further check caught Thor entering the stack while
+  selecting a target and four older examples with modes chosen first.
+  Preserve submitted targets across these message boundaries.
+- Game 1, turn 10. Impractical Joke remains on the stack at concession.
+  Both explicit and missing game-end rows have regression coverage.
+  The six games have 185 pushes, 184 resolutions and zero uncertain exits.
+- Both scratch databases for the six games passed the database audit.
+  All 1,357 events matched between reads, including 622 visible lines.
+  Against the previous capture, all compared tables outside game_events
+  agreed, including results, turn timings, hands, decklists and card stats.
+- Eleven archived logs yielded 53 completed games. Whole and 24,573-byte
+  reads agreed on 12,378 events. The live feed and timeline checks covered
+  5,321 visible events and 1,384 details. All 104 checked replay changes
+  agreed with Arena. No missing games or stream errors.
+- Python passed 3,169 tests and five subtests with one skip and the
+  documented deselection. All 28 offscreen menu tests passed. Formatted
+  the changed Python lines at 100 columns. No UI or schema changes.
+  Next live check starts with a fresh Parser Validation process between
+  matches. Older captures retain their original recorded events.
+
+## December 27 evidence audit and stabilization
+
+Continue in `parser-integration`, the current comparison checkout.
+The [audit and stabilization checklist](PARSER_STABILIZATION.md) records
+the seven capture rules adopted in AGENTS.md, the December 27 findings,
+additional archived and synthetic cases, baseline tests and release checks.
+Keep mechanic-specific expansion on hold while addressing those findings.
+The audit replayed 60 completed games offline. They do not count toward
+the live trial. All seven findings now have candidate changes and permanent regression
+coverage. See [implementation and verification](PARSER_STABILIZATION.md#implementation-and-verification)
+for the simplification, additional findings and results. The new build needs
+its own live trial and installed-platform checks before release.

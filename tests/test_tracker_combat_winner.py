@@ -2701,6 +2701,7 @@ def test_triggered_ability_on_new_active_turn_flushes_active_header(capsys):
         100: {"instanceId": 100, "grpId": 200, "ownerSeatId": 1, "controllerSeatId": 1},
         500: {
             "instanceId": 500,
+            "zoneId": 27,
             "grpId": 900,
             "objectSourceGrpId": 200,
             "ownerSeatId": 1,
@@ -2751,7 +2752,8 @@ def test_resolution_annotations_print_before_same_payload_life_change(capsys):
                 "type": ["AnnotationType_ResolutionStart"],
                 "affectedIds": [500],
                 "details": [{"key": "grpid", "valueInt32": [900]}],
-            }
+            },
+            {"type": ["AnnotationType_ResolutionComplete"], "affectedIds": [500]},
         ],
     }
 
@@ -8017,7 +8019,8 @@ def _threshold_setup():
 
 def test_threshold_sweeper_that_clears_the_board_counts_as_wipe():
     tracker = _threshold_setup()
-    tracker._count_played_card_roles(1, 999)
+    tracker._count_played_card_roles(1, 999, 700)
+    tracker.game_state.pending_threshold_wipes[0]["departures"].update({101, 102})
     stats = tracker._seat_stats(1)
     assert stats["wipes_played"] == 0 and stats["removal_played"] == 0  # deferred
     # Both creatures die before the next turn header.
@@ -8031,7 +8034,8 @@ def test_threshold_sweeper_that_clears_the_board_counts_as_wipe():
 
 def test_threshold_sweeper_with_a_survivor_counts_as_removal():
     tracker = _threshold_setup()
-    tracker._count_played_card_roles(1, 999)
+    tracker._count_played_card_roles(1, 999, 700)
+    tracker.game_state.pending_threshold_wipes[0]["departures"].update({101, 102})
     # One creature survives the sweep.
     tracker.game_state.object_snapshots.pop(101)
     tracker.game_state.turn_number = 6
@@ -8043,7 +8047,8 @@ def test_threshold_sweeper_with_a_survivor_counts_as_removal():
 
 def test_threshold_sweeper_settles_at_game_end_not_same_turn():
     tracker = _threshold_setup()
-    tracker._count_played_card_roles(1, 999)
+    tracker._count_played_card_roles(1, 999, 700)
+    tracker.game_state.pending_threshold_wipes[0]["departures"].update({101, 102})
     # Same turn: no verdict yet, deaths may still be streaming in.
     tracker._settle_threshold_wipes()
     stats = tracker._seat_stats(1)
@@ -8787,3 +8792,11 @@ def test_result_tail_does_not_borrow_winner_from_other_game(tmp_path):
     path.write_text(final("current", [1, 2, 1]))
     tracker._try_resolve_winner_from_log_tail()
     assert tracker.game_state.winner_seat == 2
+
+
+def test_unrelated_departures_do_not_make_a_wipe():
+    tracker = _threshold_setup()
+    tracker._count_played_card_roles(1, 999, 700)
+    tracker.game_state.object_snapshots.clear()
+    tracker._settle_threshold_wipes(force=True)
+    assert tracker._seat_stats(1)["wipes_played"] == 0
