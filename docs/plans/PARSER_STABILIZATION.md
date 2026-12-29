@@ -2,10 +2,9 @@
 
 December 27, 2026 · [Gameplay capture plan](PARSER_FIXES.md) · [Parallel validation](../PARSER_VALIDATION.md)
 
-**Implemented for a new live trial in parser-integration.** The findings below
-describe the original audit. See [implementation and verification](#implementation-and-verification)
-for the candidate changes and outstanding release checks. Keep the candidate
-separate and leave mechanic-specific features on hold.
+**Offline integration passed on December 29.** [Local integration for 0.9](#local-integration-for-09)
+supersedes the earlier plan to keep the parser separate for another live trial.
+The original audit and trial results follow. Keep mechanic-specific features on hold.
 
 ## What was checked
 
@@ -467,3 +466,37 @@ the resolved targeted trigger. All 23 replay streams passed validation.
   the existing validation database read-only. The original game 7 history
   remains unchanged. The restored events were verified in scratch databases.
   The next Parser Validation launch starts live testing of this fingerprint.
+
+## Local integration for 0.9
+
+December 29, 2026. Tested a clean checkout of `release/0.9-rc` at `2b85bd6`
+in MTGA-Tapps-rc09. It merges the local main source snapshot `54115df`
+and parser-integration snapshot `37474f6`. Both are saved on local backup
+branches. Local tool settings and scratch screenshots remain outside the merge.
+The follow-up commit changes only these plan notes.
+
+- All 16 archived sessions passed whole-file and incremental checks. The 101
+  games covered 26,949 stored events, 1,153 turns, 1,477 action checks and
+  eight sideboards. The paged feed matched the saved timeline and details.
+  In the last batch game 7 retained all 28 draws and the final resolution.
+  Game 10 retained 14 casts and the targeted trigger.
+- On disposable copies, upgraded a v0.8.0 fixture and 1,479 main games and
+  reopened 82 validation games at schema 56. SQLite integrity and tracker
+  audits passed, checked history stayed unchanged and a new synthetic game
+  saved and replayed on each. No new foreign key exceptions. Existing session
+  references include silent event rows and one missing historical session on
+  main affecting 3,644 console lines and four events. No live repair.
+- Python passed 3,323 tests and five subtests, with two skips and the standard
+  deselection. Offscreen desktop passed 38 and offline native decks passed 33.
+  Dashboard passed 2,398 tests, typecheck, lint and production build. Overlay
+  passed 192 frontend and 57 Rust tests and built successfully.
+- Checked both themes and narrow and wide layouts with a local fixture.
+  Live Feed and Game Detail agreed at all three detail levels. The Stream Kit
+  overlay loaded and the replay export comparison matched 198 of 198 frames.
+  The fast macOS development bundle passed executable and Deck Finder checks
+  with seven providers. It is for local verification only.
+- Next, play on the merged main checkout after a normal tracker restart.
+  Check live capture through game end, saved results, timeline and replay,
+  including Bo3 transitions. Verify installed macOS and Windows builds
+  before publication. These checks did not restart either reader, tag a
+  release or publish an update.
