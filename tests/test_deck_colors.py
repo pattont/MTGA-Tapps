@@ -104,7 +104,8 @@ def test_an_expired_index_is_served_while_it_rebuilds_in_the_background(monkeypa
         return fresh
 
     monkeypatch.setattr(dc, "_build", slow_build)
-    monkeypatch.setattr(dc, "_BUILT", 0.0)
+    # A fresh CI runner's monotonic clock can still be below the cache TTL.
+    monkeypatch.setattr(dc, "_BUILT", time.monotonic() - dc._TTL_SECONDS - 1)
     monkeypatch.setattr(dc, "_REFRESHING", False)
 
     # An Arena deck read never waits on the rebuild: it gets the current index.
