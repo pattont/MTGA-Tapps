@@ -183,9 +183,17 @@ async function checkPanelFit(page, windows) {
     if (!inter || !getComputedStyle(name).fontFamily.includes('Tapps Panel')) throw new Error('Missing offline card font');
     const icon = el.querySelector('.mana img');
     const number = el.querySelector('.mana .gen');
-    if (!icon?.naturalWidth || !number || parseFloat(getComputedStyle(number).fontSize) < 10 ||
-        [icon, number].some(pip => pip.getBoundingClientRect().height < 12)) {
-      throw new Error('Missing or undersized mana at 85%');
+    if (!icon?.naturalWidth || !number || parseFloat(getComputedStyle(number).fontSize) < 10.5 ||
+        parseFloat(getComputedStyle(name).fontSize) !== 14.5) {
+      throw new Error('Missing mana or undersized Windows card text');
+    }
+    for (const pip of [icon, number]) {
+      const box = pip.getBoundingClientRect();
+      const row = pip.closest('.row').getBoundingClientRect();
+      // At 85%, 13px symbols leave just over four pixels above the divider.
+      if (box.height < 11 || box.height >= 12 || row.bottom - box.bottom < 4) {
+        throw new Error('Crowded or undersized Windows mana at 85%');
+      }
     }
   }, windows);
   if (windows) await page.locator('.panel').evaluate(panel => {

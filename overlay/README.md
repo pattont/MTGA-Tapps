@@ -133,8 +133,8 @@ move to 1,100 once. Other custom heights stay as saved.
 
 The expanded Windows panels include Inter for consistent card names
 and numbers even when the font isn't installed. At 85% scale,
-standard rows show mana symbols about 12 pixels tall. Compact rows use
-smaller symbols to leave room for the card name. The turn sits beside
+mana symbols are about 11 pixels tall. Comfortable rows use the same
+vertical padding as macOS. Compact fits more cards on screen. The turn sits beside
 the matchup so the deck name has more room above it.
 
 On macOS the overlay moves the bar with the pointer while you hold its

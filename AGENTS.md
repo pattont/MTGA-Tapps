@@ -45,8 +45,9 @@ Repo layout:
   both overlay and Stream Kit so the ellipsis does not clip descenders.
   Only the Windows overlay panels use `overlay/src/windowsPanel.css`, scoped
   by the shell's `platform` command. Use the reports' local Inter fonts
-  with their license. Standard card names and mana symbols use 14.5 px
-  before scaling. Put the turn beside the matchup, below the controls.
+  with their license. Comfortable rows keep 14.5 px card names, 13 px
+  mana symbols and 5 px vertical padding per side before scaling. Size
+  mana digits independently. Put the turn beside the matchup, below the controls.
   At fractional Windows DPI reserve one base pixel before scaling to cover
   the native window rounding down to a physical pixel.
   Keep macOS, Stream Kit and minimized views on their existing typography.

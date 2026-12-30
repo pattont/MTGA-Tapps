@@ -115,8 +115,7 @@
 [data-platform="windows"] .fm-numbers { font-size: var(--panel-detail); letter-spacing: -0.025em; overflow: visible; }
 [data-platform="windows"] .fm-numbers b { font-size: var(--panel-title); }
 
-/* Keep the name and cost together at the same row height. Reserve the
-   same space for missing costs. Inline lists leave more room for names. */
+/* Comfortable rows inherit the same 5px top and bottom padding as macOS. */
 [data-platform="windows"] .row .nm {
   font-size: var(--panel-title);
   line-height: 17px;
@@ -124,22 +123,19 @@
   font-weight: 600;
 }
 
-[data-platform="windows"] .row .body {
-  padding-block: 2.5px;
-}
-
 [data-platform="windows"] .density-compact .row .body { padding-block: 2px; }
 [data-platform="windows"] .density-compact .row .nm { font-size: 13.5px; line-height: 15px; }
 
+/* Keep the cost line even for an unknown cost. Size the digits separately
+   so the smaller circles don't make the numbers harder to read. */
 [data-platform="windows"] .mana {
-  --pip: 14.5px;
+  --pip: 13px;
+  --mana-text: 13px;
   height: var(--pip);
 }
 
-[data-platform="windows"] .density-compact .mana,
-[data-platform="windows"] .dt-row .mana,
-[data-platform="windows"] :is(.sb-row, .plan-row, .revealed-row) .mana {
-  --pip: 13px;
+[data-platform="windows"] .density-comfortable .row:not(.revealed-row) .mana {
+  --mana-text: var(--panel-title);
 }
 
 [data-platform="windows"] .mana img {
@@ -154,12 +150,12 @@
   border-radius: 999px;
   background: #d6dfe3;
   color: #171d23;
-  font-size: calc(var(--pip) * 0.74);
+  font-size: calc(var(--mana-text) * 0.74);
   text-shadow: none;
 }
 
 [data-platform="windows"] .mana .gen.hybrid {
   padding-inline: 3px;
-  font-size: calc(var(--pip) * 0.65);
+  font-size: calc(var(--mana-text) * 0.65);
   letter-spacing: -0.02em;
 }
