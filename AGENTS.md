@@ -265,6 +265,10 @@ Repo layout:
   in any saved order. Newly seen cards pulse only the name on Bar.
   The opponent name grows with its text, limited by the monitor
   width at the selected scale (`--bar-limit`), never the current window.
+  `BarApp.fitBar` shortens the name first. If the controls or Customize
+  tray still exceed the display, reduce only the bar's effective scale.
+  Report the proportionally reduced dimensions to the native shell,
+  which still multiplies by the saved scale. Never persist that reduction.
   `minimal` is the same bar window (items, `barOrder`, Customize, buttons, edges) drawn
   as one line of icons and 22 px text (including draw status, rank, percent
   signs and library totals, via `--minimal-text-size`) on a

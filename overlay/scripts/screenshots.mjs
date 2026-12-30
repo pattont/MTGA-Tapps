@@ -461,8 +461,12 @@ await shot('minimal-customize-all', 'game', { width: 1200, height: 120 }, async 
 await shot('minimal-customize-nobg', 'game', { width: 1100, height: 120 }, async (page) => { await board(page); await customize(page); }, BAR, minimalOn({ minimalOpacity: 0 }));
 await shot('minimal-customize-drag', 'game', { width: 1100, height: 120 }, async (page) => { await board(page); await customize(page); const box = await page.locator('.bar [data-item="land"]').boundingBox(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x - 60, box.y + 6, { steps: 4 }); }, BAR, minimalOn());
 for (const [style, on] of [['bar', barOn], ['minimal', minimalOn]]) {
+  await shot(`${style}-large-customize`, 'game', { width: 1366, height: 240 },
+    customize, BAR, on({ scale: 170 }));
+  await shot(`${style}-large-name-limit`, 'barLong', { width: 1366, height: 110 },
+    board, BAR, on({ scale: 200, barOrder: everyPill }));
   await shot(`${style}-default-long-name`, 'barLong', { width: 1366, height: 54 }, board, BAR, on());
-  await shot(`${style}-name-limit`, 'barLong', { width: 1366, height: 54 }, board, BAR, on({ barOrder: everyPill }));
+  await shot(`${style}-name-limit`, 'barLong', { width: 1366, height: 54 }, board, BAR, on({ scale: 100, barOrder: everyPill }));
 }
 // Either bar attached to a screen edge (dock::bar_frame; the shell says which edges in BarInfo.attached).
 // The viewport stands for a piece of the screen here: the page is pinned to the edges named, as the window would be.

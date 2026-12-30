@@ -153,8 +153,10 @@ overlay checks the settled level and position once. The overlay log records
 the level and gap in points before and after that check.
 
 At the default size Bar and Minimal are about 44 logical pixels tall. Both styles use the eye icon to indicate
-whether a panel is open. The bar grows with the opponent deck name until
-it reaches the monitor width. The button tooltip carries the full name.
+whether a panel is open. The bar shortens long opponent deck names to fit
+the monitor. The button tooltip carries the full name. If the controls
+or Customize tray still need more room, the bar scales down to fit.
+Your panel size and saved Scale stay the same.
 
 Left to right: the logo, the items of `barOrder` (`deck` and `opponent`
 are the panel buttons, which open and fold the two panels where they dock

@@ -1,6 +1,6 @@
 import { LiveBookmark, useLiveBookmark } from './liveBookmark';
 import { previewGame } from './preview';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { rootLook } from './App';
 import { NO_EDGES, edgeClasses, type BarItemId } from './barModel';
 import { Bar } from './components/Bar';
@@ -19,6 +19,35 @@ export function measureBar(shell: HTMLElement): { width: number; height: number;
     height: shell.offsetHeight,
     rowWidth: (row ? row.offsetWidth : shell.offsetWidth) + 1,
     rowHeight: row ? row.offsetHeight : shell.offsetHeight,
+  };
+}
+
+/** The screen is the only constraint. Measuring against the current window
+ * would prevent a short bar from growing when more items appear. */
+export function fitBar(shell: HTMLElement, screenWidth: number, scale: number) {
+  const available = Math.floor(screenWidth * 100 / scale);
+  // Shorten the opponent name first, leaving enough for a recognizable
+  // prefix. Never squeeze the color symbols into the next control.
+  shell.style.removeProperty('--bar-limit');
+  const name = shell.querySelector<HTMLElement>('.bar-name');
+  if (name && available > 0 && shell.offsetWidth >= available) {
+    const fixed = shell.offsetWidth - name.offsetWidth;
+    shell.style.setProperty('--bar-limit', `${Math.max(available - 1, fixed + 90)}px`);
+  }
+  const size = measureBar(shell);
+  if (available <= 0 || size.width <= available) return { scale, size };
+
+  // Scale the entire bar and tray together. The shell still multiplies its
+  // measurements by the user's saved scale, so report the fitted base sizes.
+  const ratio = available / size.width;
+  return {
+    scale: scale * ratio,
+    size: {
+      width: available,
+      height: Math.ceil(size.height * ratio),
+      rowWidth: Math.ceil(size.rowWidth * ratio),
+      rowHeight: Math.ceil(size.rowHeight * ratio),
+    },
   };
 }
 
@@ -106,11 +135,13 @@ export function BarApp() {
   // The window follows the content: wider with a long deck name, shorter
   // between games, a second row while customizing.
   const lastSize = useRef('');
-  useEffect(() => {
-    const shell = rootRef.current?.querySelector<HTMLElement>('.bar-shell');
-    if (!shell || typeof ResizeObserver === 'undefined') return;
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const shell = root?.querySelector<HTMLElement>('.bar-shell');
+    if (!settings || !root || !shell || typeof ResizeObserver === 'undefined') return;
     const report = () => {
-      const size = measureBar(shell);
+      const { size, scale } = fitBar(shell, window.screen.availWidth, settings.scale);
+      root.style.setProperty('--scale', String(scale / 100));
       const key = `${size.width}x${size.height}/${size.rowWidth}x${size.rowHeight}`;
       if (key === lastSize.current) return;
       lastSize.current = key;
@@ -120,8 +151,12 @@ export function BarApp() {
     };
     const observer = new ResizeObserver(report);
     observer.observe(shell);
+    window.addEventListener('resize', report);
     report();
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', report);
+    };
   }, [settings, payload, info.trayAbove, info.attached, info.deckOpen, info.opponentOpen, customizing]);
 
   const dragStart = useCallback((event: MouseEvent) => {
@@ -150,14 +185,12 @@ export function BarApp() {
   const bookmark = useLiveBookmark(payload, !info.preview && info.visible);
   if (!settings) return <div ref={rootRef} class="root" />;
 
-  const screenWidth = window.screen.availWidth;
-  const barLimit = screenWidth > 0 ? `${Math.floor(screenWidth * 100 / settings.scale) - 1}px` : undefined;
   // The minimal bar has a slider of its own (half by default), since plain
   // text wants a lighter ground than the rail and the bar.
   const ownOpacity = settings.minimized === 'minimal' ? (settings.minimalOpacity ?? 0.5) : settings.railOpacity;
   const look = rootLook(settings, ownOpacity, ownOpacity);
   return (
-    <div ref={rootRef} class={`root bar-root${edgeClasses(info.attached)} ${look.background}`} {...look.attrs} style={{ '--bar-limit': barLimit, '--tint-alpha': look.tintAlpha, '--rail-alpha': look.railAlpha, '--scale': settings.scale / 100 } as never}>
+    <div ref={rootRef} class={`root bar-root${edgeClasses(info.attached)} ${look.background}`} {...look.attrs} style={{ '--tint-alpha': look.tintAlpha, '--rail-alpha': look.railAlpha, '--scale': settings.scale / 100 } as never}>
       <Bar
             bookmark={payload?.live_bookmark || bookmark.notice ? <LiveBookmark control={bookmark} showIcon={settings.showBookmarkIcon} /> : undefined}
         payload={payload}

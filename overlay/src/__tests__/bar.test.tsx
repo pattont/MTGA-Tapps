@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, tintAlpha } from '../App';
-import { BarApp, measureBar } from '../BarApp';
+import { BarApp, fitBar, measureBar } from '../BarApp';
 import { OpponentApp } from '../OpponentApp';
 import { Bar } from '../components/Bar';
 import { restoredDefaults } from '../components/Flyout';
@@ -504,6 +504,11 @@ describe('BarApp', () => {
     sized(row, 463, 38);
     // A pixel wider than measured: the shell rounds the scaled size down.
     expect(measureBar(shell)).toEqual({ width: 664, height: 80, rowWidth: 464, rowHeight: 38 });
+    expect(fitBar(shell, 1366, 200)).toEqual({ scale: 200, size: measureBar(shell) });
+    expect(fitBar(shell, 664, 200)).toEqual({
+      scale: 100,
+      size: { width: 332, height: 40, rowWidth: 232, rowHeight: 19 },
+    });
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
     const fake = fakeShell({ ...defaultSettings(), minimized: 'bar' });
     render(<BarApp />);
