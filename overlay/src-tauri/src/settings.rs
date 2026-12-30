@@ -205,8 +205,8 @@ pub struct Settings {
     /// The minimal bar's own slider: it is plain text over the game, so it
     /// wants a lighter ground than the rail and the bar (half by default).
     pub minimal_opacity: f64,
-    /// Size of everything, percent (50–200). The page lays out at its base
-    /// size and is scaled; the window grows to match.
+    /// Window scale (50–200). The flyout shows 85 as 100%. Preserve all
+    /// saved sizes, including the previous default of 100.
     pub scale: u32,
     /// The panel never grows taller than this (logical pixels, after
     /// Scale); the list scrolls inside it instead. Always capped by the
@@ -279,7 +279,7 @@ impl Default for Settings {
             opacity: 0.83,
             rail_opacity: 0.84,
             minimal_opacity: 0.5,
-            scale: 100,
+            scale: 85,
             panel_max_height: 1100,
             dock: Dock::Left,
             opponent_only_dock: Dock::Right,
@@ -422,7 +422,7 @@ impl Settings {
         }
         self.return_after_seconds = self.return_after_seconds.clamp(1, 60);
         if self.scale == 0 {
-            self.scale = 100;
+            self.scale = defaults.scale;
         }
         self.scale = self.scale.clamp(50, 200);
         if self.panel_max_height == 0 {
@@ -511,6 +511,17 @@ mod tests {
         assert!(json.contains(r#""minimized":"minimal""#));
         let back: Settings = serde_json::from_str(&json).unwrap();
         assert_eq!(back.minimized, Minimized::Minimal);
+    }
+
+    #[test]
+    fn scale_defaults_to_the_recommended_size_without_resizing_saved_windows() {
+        let missing: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(missing.scale, 85);
+        assert_eq!(Settings { scale: 0, ..missing }.clamped().scale, 85);
+        for scale in 50..=200 {
+            let old = Settings { scale, settings_version: 3, ..Settings::default() };
+            assert_eq!(old.migrated().clamped().scale, scale);
+        }
     }
 
     #[test]

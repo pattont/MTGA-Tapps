@@ -215,7 +215,7 @@ export interface Settings {
   railOpacity: number;
   /** The minimal bar's own background slider, 0–1 (0.5 by default). */
   minimalOpacity: number;
-  /** Size of everything, percent (50–200). */
+  /** Window scale (50–200). The flyout shows 85 as 100% on both platforms. */
   scale: number;
   /** The panel's height cap in logical pixels (after Scale); the screen caps it too. */
   panelMaxHeight: number;

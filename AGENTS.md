@@ -40,6 +40,11 @@ Repo layout:
   id, because Arena reports a rank change after the game's result.
   Max panel height (`panelMaxHeight`) defaults to 1100 logical px after scaling.
   Settings version 4 moves the previous 850 px default once in `Settings::migrated`.
+  Scale is relative to the recommended size on both platforms. Only the
+  flyout converts percentages (`scale.ts`, 60–235% in 5% steps). Keep
+  `overlay.json`, CSS and native window calculations in the original
+  50–200 units. Default to 85 (shown as 100%) and keep every saved size.
+  The Default button beside Scale resets only that preference.
   Round scaled content height up before applying the user and display caps.
   Keep the card name's vertical padding and matching negative margins in
   both overlay and Stream Kit so the ellipsis does not clip descenders.
@@ -252,7 +257,7 @@ Repo layout:
   opens below the bar when it fits and above otherwise (`dock::bar_frame`,
   `BarInfo.trayAbove`), so the bar's own row does not move. There is no Bo3
   match-score pill: the payload has none. Turn follows Opponent by default. The opponent rail flashes its Opp label on new cards.
-  Bar and Minimal are 52 px tall at 100% scale. In Customize both rows use
+  Bar and Minimal have a base height of 52 px (about 44 px at the default size). In Customize both rows use
   42 px pills and action buttons. Bar uses smaller stacked labels and figures
   inside the pills. Check both styles with `node scripts/screenshots.mjs customize`.
   Both styles show open state with the

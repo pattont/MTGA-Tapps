@@ -72,7 +72,10 @@ async function shot(name, fixture, size, steps, path = '/', settings = null, bar
       return bounds.top >= 0 && bounds.bottom <= innerHeight && bounds.left >= 0 && bounds.right <= innerWidth
         && controls.every((control) => {
           const box = control.getBoundingClientRect();
-          return box.height === controls[0].getBoundingClientRect().height
+          // Equal 42px controls on different rows round a few millionths
+          // apart after a fractional transform. Check both sizes.
+          return control.offsetHeight === 42
+            && Math.abs(box.height - controls[0].getBoundingClientRect().height) < 0.01
             && [...control.querySelectorAll('.k, .v, .bar-edit-name')].every((part) => {
               const rect = part.getBoundingClientRect();
               return rect.top >= box.top + 4 && rect.bottom <= box.bottom - 4;
@@ -190,9 +193,9 @@ async function checkPanelFit(page, windows) {
     for (const pip of [icon, number]) {
       const box = pip.getBoundingClientRect();
       const row = pip.closest('.row').getBoundingClientRect();
-      // At 85%, 13px symbols leave just over four pixels above the divider.
+      // At the default size, 13px symbols leave just over four pixels above the divider.
       if (box.height < 11 || box.height >= 12 || row.bottom - box.bottom < 4) {
-        throw new Error('Crowded or undersized Windows mana at 85%');
+        throw new Error('Crowded or undersized Windows mana at default scale');
       }
     }
   }, windows);
@@ -245,7 +248,7 @@ async function checkPanelFit(page, windows) {
 }
 for (const os of ['macos', 'windows']) {
   await shot(`panel-fit-${os}`, 'game', { width: 496, height: 850 },
-    page => checkPanelFit(page, os === 'windows'), '/', { scale: 85, dock: 'left' });
+    page => checkPanelFit(page, os === 'windows'), '/', { dock: 'left' });
 }
 await shot('panel-hover', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); await page.hover('.list-body .row:nth-of-type(4)'); });
 await shot('panel-sideboard', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); await page.click('.land-row'); await page.click('.side-row'); await page.mouse.move(10, 10); });
@@ -295,7 +298,31 @@ await shot('panel-nobg', 'game', { width: 583, height: 560 }, async (page) => { 
 await shot('panel-op100', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); await page.click('button[aria-label="Settings"]'); await page.evaluate(() => { const el = document.querySelector('input[aria-label="Expanded panel background opacity"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, '100'); el.dispatchEvent(new Event('input', { bubbles: true })); }); await page.click('button[aria-label="Close settings"]'); });
 await shot('panel-op20', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); await page.click('button[aria-label="Settings"]'); await page.evaluate(() => { const el = document.querySelector('input[aria-label="Expanded panel background opacity"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, '20'); el.dispatchEvent(new Event('input', { bubbles: true })); }); await page.click('button[aria-label="Close settings"]'); });
 await shot('panel-nobg-flyout', 'game', { width: 583, height: 560 }, async (page) => { await board(page); await openPanel(page); await page.click('button[aria-label="Settings"]'); });
-await shot('panel-scale150', 'game', { width: 845, height: 720 }, async (page) => { await board(page); await openPanel(page); await page.click('button[aria-label="Settings"]'); await page.evaluate(() => { const el = document.querySelector('input[aria-label="Scale, percent"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, '150'); el.dispatchEvent(new Event('input', { bubbles: true })); }); await page.click('button[aria-label="Close settings"]'); });
+await shot('panel-scale150', 'game', { width: 845, height: 720 }, async (page) => {
+  await board(page);
+  await openPanel(page);
+  await page.click('button[aria-label="Settings"]');
+  const slider = page.getByRole('slider', { name: 'Scale, percent' });
+  async function checkScale(percent, factor) {
+    const actual = await slider.evaluate(el => [
+      el.valueAsNumber, Number(getComputedStyle(el.closest('.root')).getPropertyValue('--scale')),
+    ]);
+    if (actual[0] !== percent || actual[1] !== factor) throw new Error(`Expected ${percent}% at ${factor}, got ${actual}`);
+  }
+  await checkScale(118, 1);
+  await slider.press('ArrowRight');
+  await checkScale(120, 1.02);
+  await page.getByRole('button', { name: 'Reset scale to 100%' }).click();
+  await checkScale(100, 0.85);
+  await slider.evaluate(el => {
+    el.value = '150';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await checkScale(150, 0.85);
+  await slider.dispatchEvent('change');
+  await checkScale(150, 1.28);
+  await page.click('button[aria-label="Close settings"]');
+}, '/', { scale: 100 });
 await shot('panel-all-lands', 'game', { width: 583, height: 640 }, async (page) => { await openPanel(page); await page.click('button[aria-label="Settings"]'); await page.click('text=Every land'); await page.click('button[aria-label="Close settings"]'); });
 // Today's record footer: the Full style (the record widget's layout), and between games.
 // The page cannot resize this viewport the way the overlay window follows its list, so these

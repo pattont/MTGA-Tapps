@@ -1,6 +1,7 @@
 import { RailEditor } from './RailEditor';
 import { useState } from 'preact/hooks';
 import { isBarStyle } from '../barModel';
+import { DEFAULT_SCALE, SCALE_STEP, scalePercent, windowScale } from '../scale';
 import { defaultSettings } from '../tauri';
 import type { Settings } from '../types';
 import { Close } from './Icons';
@@ -77,6 +78,11 @@ export function chordFromEvent(event: KeyboardEvent): string | null {
 
 export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props) {
   const [pendingScale, setPendingScale] = useState<number | null>(null);
+  const scale = pendingScale ?? scalePercent(settings.scale);
+  const applyScale = (value: number) => {
+    setPendingScale(null);
+    if (value !== settings.scale) onChange({ ...settings, scale: value });
+  };
   const hotkeys = platform === 'macos' ? settings.hotkeysMacos : settings.hotkeysWindows;
   const solid = settings.highContrast === true;
   // The tracker's Settings chose the bar: the rail's rows are the bar's then.
@@ -111,24 +117,35 @@ export function Flyout({ settings, platform, onChange, onClose, onQuit }: Props)
           <Close />
         </button>
       </div>
-      <label class="r sizing">
-        <span>Scale</span>
+      <div class="r sizing">
+        <span class="scale-label">
+          <label for="overlay-scale">Scale</label>
+          <button type="button" aria-label="Reset scale to 100%" title="Reset scale to 100%"
+            disabled={settings.scale === DEFAULT_SCALE} onClick={() => applyScale(DEFAULT_SCALE)}>Default</button>
+        </span>
         {/* Applied on release: a live rescale moves the slider under the cursor. */}
         <input
           type="range"
-          min="50"
-          max="200"
-          step="5"
-          value={pendingScale ?? settings.scale}
-          onInput={(event) => setPendingScale(Number((event.currentTarget as HTMLInputElement).value))}
-          onChange={(event) => {
-            setPendingScale(null);
-            onChange({ ...settings, scale: Number((event.currentTarget as HTMLInputElement).value) });
+          id="overlay-scale"
+          min={Math.min(60, scale)}
+          max="235"
+          step={scale % SCALE_STEP === 0 ? SCALE_STEP : 1}
+          value={scale}
+          onInput={({ currentTarget }) => {
+            // Start between ticks for saved sizes like 118%. The first arrow
+            // reaches the adjacent tick (115 or 120) without skipping it.
+            const value = currentTarget.valueAsNumber;
+            const snap = value < scale ? Math.floor : Math.ceil;
+            const tick = snap(value / SCALE_STEP) * SCALE_STEP;
+            currentTarget.valueAsNumber = tick;
+            setPendingScale(tick);
           }}
+          onChange={(event) => applyScale(windowScale(Number(event.currentTarget.value)))}
           aria-label="Scale, percent"
+          aria-valuetext={`${scale}%`}
         />
-        <span class="v">{pendingScale ?? settings.scale}%</span>
-      </label>
+        <span class="v">{scale}%</span>
+      </div>
       <label class="r sizing">
         <span>Max panel height</span>
         <input

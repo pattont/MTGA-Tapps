@@ -110,6 +110,7 @@
 
 ### In-game overlay and Stream Kit
 
+- **Scale** now starts at **100%** on Windows and macOS, the size previously labeled 85%. Upgrading keeps your saved size. Choose **Default** beside Scale to try the recommended size without resetting your other preferences.
 - Choose **Rail**, **Bar** or **Minimal** under **Settings → In-game overlay**. Preview a sample game without opening Arena, reorder or hide statistics and adjust background opacity separately for minimized and open panels. Drag the Bar or Minimal logo and release to snap to the nearest top or bottom edge. On macOS, both close the gap left by the menu bar when snapped to the top. At the top edge, Customize opens below the bar, even if you drag it there with Customize already open. The bookmark shortcut works even if you hide the icon.
 - **Deck tracker** offers a compact list with copies left, cost and draw odds. The opponent panel groups library, hand, graveyard and land counts with card names colored by type. Switch games to review earlier plays and reveals in a Best-of-3. Stream Kit supports the same history in **What they’re on** through OBS Interact.
 - The **Sideboard popup** shows a saved matchup plan or prior swaps between games, including play and draw advice. Drag or minimize it while you sideboard. It closes on submission or match exit. Fixed stale counts after equal-size swaps and false warnings after drawing a card put back during a mulligan.

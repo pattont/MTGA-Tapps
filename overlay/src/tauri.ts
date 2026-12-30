@@ -5,6 +5,7 @@
  */
 
 import { DEFAULT_BAR_ORDER, DEFAULT_OPP_RAIL } from './barModel';
+import { DEFAULT_SCALE } from './scale';
 import type { BarInfo, LayoutInfo, Settings } from './types';
 
 type Unlisten = () => void;
@@ -142,7 +143,7 @@ export function defaultSettings(): Settings {
     opacity: 0.83,
     railOpacity: 0.84,
     minimalOpacity: 0.5,
-    scale: 100,
+    scale: DEFAULT_SCALE,
     panelMaxHeight: 1100,
     dock: 'left',
     opponentOnlyDock: 'right',

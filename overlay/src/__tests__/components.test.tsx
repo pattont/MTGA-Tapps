@@ -6,6 +6,7 @@ import { Flyout } from '../components/Flyout';
 import { rankText } from '../components/TodayRecord';
 import { App, hoverSide, measureContentHeight, rootLook, tintAlpha } from '../App';
 import { __setShell, defaultSettings } from '../tauri';
+import { scalePercent, windowScale } from '../scale';
 import { brawlState, drawQuality, inGamePayload, idlePayload, offlinePayload, todayRecord } from './fixtures';
 
 afterEach(cleanup);
@@ -504,9 +505,40 @@ describe('Flyout', () => {
   });
   it('groups sizing and background sliders', () => {
     render(<Flyout settings={defaultSettings()} platform="windows" onChange={() => undefined} onClose={() => undefined} onQuit={() => undefined} />);
-    const labels = Array.from(document.querySelectorAll('.fly label.r > span:first-child')).map((el) => el.textContent);
+    const labels = Array.from(document.querySelectorAll('.fly .scale-label label, .fly label.r > span:first-child')).map((el) => el.textContent);
     expect(labels.slice(0, 4)).toEqual(['Scale', 'Max panel height', 'Rail', 'Open panels']);
     expect(screen.getByText('1100 px')).toBeTruthy();
+  });
+
+  it('round trips every scale tick and reads saved sizes without moving them', () => {
+    for (let tick = 60; tick <= 235; tick += 5) {
+      expect(scalePercent(windowScale(tick))).toBe(tick);
+    }
+    for (let raw = 50; raw <= 200; raw++) {
+      expect(windowScale(scalePercent(raw))).toBe(raw);
+    }
+  });
+
+  it.each(['windows', 'macos'])('shows the recommended size as 100%% on %s and resets scale alone', platform => {
+    const onChange = vi.fn();
+    const props = { platform, onChange, onClose: noop, onQuit: noop };
+    const current = { ...defaultSettings(), scale: 100, opacity: 0.4, panelMaxHeight: 720 };
+    const { rerender } = render(<Flyout settings={current} {...props} />);
+    const slider = screen.getByLabelText('Scale, percent') as HTMLInputElement;
+    const reset = screen.getByRole('button', { name: 'Reset scale to 100%' }) as HTMLButtonElement;
+    expect(slider.getAttribute('aria-valuetext')).toBe('118%');
+    expect(slider.value).toBe('118');
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(reset);
+    expect(onChange).toHaveBeenCalledWith({ ...current, scale: 85 });
+    rerender(<Flyout settings={defaultSettings()} {...props} />);
+    expect(slider.value).toBe('100');
+    expect(reset.disabled).toBe(true);
+    fireEvent.input(slider, { target: { value: '150' } });
+    expect(slider.getAttribute('aria-valuetext')).toBe('150%');
+    expect(onChange).toHaveBeenCalledTimes(1);
+    fireEvent.change(slider);
+    expect(onChange).toHaveBeenLastCalledWith({ ...defaultSettings(), scale: 128 });
   });
 
   it("switches today's record between off, one line and full", () => {
@@ -631,7 +663,7 @@ describe('Flyout', () => {
     expect(next.opacity).toBe(0.83);
     expect(next.railOpacity).toBe(0.84);
     expect(next.minimalOpacity).toBe(0.5);
-    expect(next.scale).toBe(100);
+    expect(next.scale).toBe(85);
     expect(next.panelMaxHeight).toBe(1100);
     expect(next.dock).toBe('left');
     expect(next.sessionRecord).toBe('split');

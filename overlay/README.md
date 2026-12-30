@@ -122,6 +122,13 @@ position you choose as long as it fits. Customize opens toward the middle
 of the screen. Windows waits for the mouse button to be released, even if
 you pause during a drag.
 
+On Windows and macOS, **Scale** starts at **100%**, the size previously
+shown as 85%. The slider runs from 60% to 235% in 5% steps. It changes
+the size of both panels, the rails, the bars and the sideboard popup.
+The size changes when you release the slider. Use **Default** beside Scale
+to return to 100% without resetting anything else. Upgrading keeps your
+saved size. For example, the previous 100% now reads 118%.
+
 Both expanded panels measure their fixed sections and full card list
 directly. Rounding only the total keeps the panel still when Windows
 display scaling puts a section boundary between pixels. The window rounds
@@ -132,7 +139,7 @@ available screen height. Older settings at the previous 850 px default
 move to 1,100 once. Other custom heights stay as saved.
 
 The expanded Windows panels include Inter for consistent card names
-and numbers even when the font isn't installed. At 85% scale,
+and numbers even when the font isn't installed. At the default size,
 mana symbols are about 11 pixels tall. Comfortable rows use the same
 vertical padding as macOS. Compact fits more cards on screen. The turn sits beside
 the matchup so the deck name has more room above it.
@@ -145,7 +152,7 @@ would lower it below the menu bar. After a top snap, resize or show, the
 overlay checks the settled level and position once. The overlay log records
 the level and gap in points before and after that check.
 
-At 100% scale Bar and Minimal are 52 px tall. Both styles use the eye icon to indicate
+At the default size Bar and Minimal are about 44 logical pixels tall. Both styles use the eye icon to indicate
 whether a panel is open. The bar grows with the opponent deck name until
 it reaches the monitor width. The button tooltip carries the full name.
 
